@@ -70,6 +70,7 @@ class AgentTrace(unittest.TestCase):
         self.assertEqual([t["name"] for t in self.turns], ["turn 1", "turn 2"])
         self.assertEqual([c["kind"] for c in self.turns[0]["children"]], ["llm_request", "reasoning", "tool", "tool"])
         self.assertEqual([c["kind"] for c in self.turns[1]["children"]], ["output", "llm_request"])
+        self.assertEqual(self.turns[1]["children"][0]["name"], "agent reply")
 
     def test_a_tool_runs_from_when_it_began_not_when_it_was_announced(self):
         tool = self.turns[0]["children"][2]
@@ -83,10 +84,29 @@ class AgentTrace(unittest.TestCase):
 
     def test_a_model_call_keeps_the_relays_clock_and_tokens(self):
         llm = self.turns[0]["children"][0]
-        self.assertEqual((llm["source"], trace.parse(self.doc).rows[2].span.label), ("relay", "m"))
+        self.assertEqual((llm["source"], trace.parse(self.doc).rows[2].span.label), ("relay", "Model call: bash"))
         self.assertEqual(llm["duration_ns"], 2 * 10**9)
         self.assertEqual(llm["tokens"], {"input_tokens": 10, "output_tokens": 4, "cache_read_tokens": 2, "reasoning_tokens": 1})
         self.assertEqual(llm["attributes"]["tool_calls"], "bash")
+
+    def test_a_model_call_is_named_by_what_it_produced(self):
+        def llm(text="", tools="", model="m"):
+            return {"kind": "llm_request", "content": {"output": text}, "attributes": {"model": model, **({"tool_calls": tools} if tools else {})}}
+        spans = [llm(tools="airline__get_reservation_details"), llm("May I have your user ID?"), llm("Flight upgrade")]
+        job._name_calls(spans, [{"source": "agent", "message": "May I have your user ID? Thanks."}, {"source": "user", "message": "Flight upgrade"}])
+        self.assertEqual([s["name"] for s in spans], ["Model call: get reservation details", "Model call: reply", "Model call: other"])
+        two = [llm("a"), llm("b", model="n")]
+        job._name_calls(two, [])
+        self.assertEqual([s["name"] for s in two], ["Model call: other · m", "Model call: other · n"])
+        # an MCP tool reads the same in every agent's spelling, once with how many times
+        spelled = [llm(tools="airline_search_direct_flight, airline_search_direct_flight"), llm(tools="mcp.airline.get_user_details")]
+        job._name_calls(spelled, [], ["airline"])
+        self.assertEqual([s["name"] for s in spelled], ["Model call: search direct flight ×2", "Model call: get user details"])
+        tools = [job._step_spans(1, {"timestamp": "2026-01-01T00:00:00Z", "tool_calls": [{"function_name": name}]}, "acp", ["airline"])[0]
+                 for name in ("airline_get_user_details", "mcp.airline.get_user_details", "bash")]
+        self.assertEqual([t["attributes"]["tool_name"] for t in tools], ["airline: get user details"] * 2 + ["bash"])
+        warned = job._step_spans(1, {"timestamp": "2026-01-01T00:00:00Z", "source": "system", "message": "warning: no metadata\nmore"}, "acp")
+        self.assertEqual((warned[0]["name"], warned[0]["kind"]), ("warning: no metadata", "system"))
 
     def test_the_reader_draws_it_and_the_totals_add_up(self):
         parsed = trace.parse(self.doc)
@@ -100,6 +120,23 @@ class AgentTrace(unittest.TestCase):
         llm = doc["spans"][0]["children"][0]
         self.assertEqual((llm["attributes"]["status"], llm["attributes"]["error"]), (429, "rate limited"))
         self.assertEqual(doc["totals"]["wall_ns"], 10**9)
+
+
+    def test_asking_for_the_model_list_is_not_an_llm_call(self):
+        doc = timeline(calls=[{"t0": T, "t1": T + 1, "path": "/models", "status": 200, "reply": {}}, call(0.5, 2.5)])
+        listing = next(s for s in raw_spans_of(doc["spans"]) if s["span_id"] == "llm-1")
+        self.assertEqual((listing["name"], listing["kind"]), ("list models", "model_list"))
+        self.assertEqual(trace.parse(doc).totals.llm_ns, 2 * 10**9)
+
+    def test_the_simulated_users_calls_sit_between_turns_as_the_agent_waiting(self):
+        traj = job.trajectory_from_events(list(EVENTS), [call(0.5, 2.5)], AGENT, "m", "j/u")
+        doc = job.trace_from_run(traj, [call(0.5, 2.5)], AGENT, (T, T + 30), [call(12, 19, model="sim")])
+        user = next(c for c in doc["spans"][0]["children"] if c["kind"] == "simulated_user")
+        self.assertEqual((user["parent_span_id"], user["duration_ns"], user["attributes"]["model"]), ("session", 7 * 10**9, "sim"))
+        self.assertNotIn("tokens", user)                                       # the benchmark's, never the agent's
+        parsed = trace.parse(doc)
+        self.assertEqual(parsed.totals.idle_ns, 7 * 10**9)
+        self.assertEqual(parsed.totals.llm_ns, 2 * 10**9)
 
 
 class OtherTrace(unittest.TestCase):
@@ -404,8 +441,10 @@ class ShortTitle(unittest.TestCase):
     def test_a_path_reads_as_its_last_part_and_the_whole_title_is_kept(self):
         for title, short in (("Fetching file:///var/tmp/run/x__u1/workspace/calc.py", "Fetching calc.py"),
                              ("Reading x__u1/workspace/test_calc.py", "Reading test_calc.py"),
-                             ("pytest -q", "pytest -q"), ("Tool Call", "Tool Call")):
-            self.assertEqual(job._short_title(title), short)
+                             ("pytest -q", "pytest -q"), ("Tool Call", "Tool Call"),
+                             ("sed -i '/def f/a x' a.py", "sed -i '/def f/a x' a.py"), ("sed 's/foo/bar/g' x", "sed 's/foo/bar/g' x"),
+                             ("cat src/app.py", "cat app.py"), ("ls /start/,/end/p", "ls /start/,/end/p")):
+            self.assertEqual(trajectory.short_title(title), short)
         doc = timeline([ev(0, "tool_call", toolCallId="a", title="Reading /a/b/c.py", status="completed")])
         tool = doc["spans"][0]["children"][0]
         self.assertEqual(tool["attributes"]["tool_name"], "Reading c.py")

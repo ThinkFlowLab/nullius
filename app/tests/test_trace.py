@@ -156,6 +156,16 @@ class Layout(unittest.TestCase):
         self.assertEqual(max(r.depth for r in tr.rows), MAX_DEPTH)
 
 
+    def test_the_active_row_steps_where_the_bars_start_and_end(self):
+        tr = trace.parse(doc(span("a", start=0, end=1_000), span("b", start=300, end=2_000)))
+        a, b = by_id(tr, "a"), by_id(tr, "b")
+        steps = [(st.left_pct, st.left_pct + st.width_pct, st.counts) for st in tr.activity.steps]
+        self.assertEqual(steps, [(a.left_pct, b.left_pct, {"tool": 1}),
+                                 (b.left_pct, a.left_pct + a.width_pct, {"tool": 2}),
+                                 (a.left_pct + a.width_pct, b.left_pct + b.width_pct, {"tool": 1})])
+        self.assertEqual(tr.activity.peak, 2)
+
+
 class SpansWithoutAnEnd(unittest.TestCase):
     """One known instant is not a zero-length measurement."""
 
@@ -471,16 +481,6 @@ class LargeTraces(unittest.TestCase):
 
 
 class Legend(unittest.TestCase):
-    def test_kinds_present_are_ordered_and_deduplicated(self):
-        self.assertEqual(
-            trace.load(RICH).kinds_present,
-            ["llm_request", "output", "tool", "session", "group"],
-        )
-
-    def test_unknown_kinds_still_appear(self):
-        tr = trace.parse(doc(span("a", kind="wat")))
-        self.assertEqual(tr.kinds_present, ["wat"])
-
     def test_qualities_present_are_in_confidence_order(self):
         self.assertEqual(trace.load(RICH).qualities_present, ["measured", "inferred"])
 

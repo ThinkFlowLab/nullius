@@ -23,10 +23,6 @@ disagree with the reported totals threefold.
 **A fold that guesses.** Matching on overlap alone would put one call's blocks
 under another whenever two calls overlap. Usage is a hard constraint wherever
 both sides report it.
-
-**A view and a saved file that disagree.** `filtered_document` folds too, or
-hiding a call would take its blocks with it on screen and leave them behind on
-disk.
 """
 
 import unittest
@@ -282,25 +278,6 @@ class TheFoldMovesNoNumber(unittest.TestCase):
 
     def test_folding_twice_changes_nothing(self):
         self.assertEqual(fold_llm_requests(self.after), self.after)
-
-
-class SavingSeesTheSameTree(unittest.TestCase):
-    """`filtered_document` folds too."""
-
-    def test_hiding_a_call_takes_the_blocks_it_adopted(self):
-        out = trace.filtered_document(capture(*reply()), trace.Filter.of(span_ids=[CALL]))
-        self.assertEqual([str(s.get("span_id")) for s in raw_spans_of(out["spans"])],
-                         ["interaction", "session:s"])
-        self.assertEqual(out["filtered"]["spans_removed"], 3)
-
-    def test_what_is_left_matches_what_the_page_shows(self):
-        source = capture(*reply())
-        filt = trace.Filter.of(["reasoning"])
-        out = trace.filtered_document(source, filt)
-        self.assertEqual(
-            [str(s.get("span_id")) for s in raw_spans_of(out["spans"])],
-            [r.span.span_id for r in trace.parse(source, filt).rows],
-        )
 
 
 if __name__ == "__main__":

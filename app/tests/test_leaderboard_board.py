@@ -9,7 +9,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from tests.test_leaderboard_labels import BENCH, GOOD, run
-from nullius.leaderboard import board, cli, labels, projection
+from nullius.leaderboard import board, cli, labels, projection, weights
 
 AGENTS = [{"key": key, "label": key.capitalize(), "company": "Maker", "_version": "1", "_default": "1"} for key in ("codex", "goose", "idle")]
 BENCHMARKS = [dict(b, label="Shop") for b in BENCH]
@@ -74,6 +74,21 @@ class Board(unittest.TestCase):
         self.assertEqual([(r["agent"], r["rank"]) for r in every["rows"]],
                          [(agent, {"capabilities": None, "domains": None}) for agent in ("codex", "goose", "idle")])
         self.assertEqual(every["rows"][1]["shared"]["overall"]["capabilities"]["resolved"], 1)      # the shared view is still held
+
+    def test_twin_rows_are_told_apart_by_what_differs_on_the_page_and_in_the_command(self):
+        one, two = (of("codex", name, {"a": "resolved", "c": "agent_error"}) for name in ("one", "two"))
+        one.identity, two.identity = dict(one.identity, provider="openrouter"), dict(two.identity, provider="openai", limits={"timeout": 2.0, "strict": True})
+        got = board.build([one, two, *self.jobs[1:]], AGENTS, BENCHMARKS, {"shop": GOOD})
+        # the model is the same, so it says nothing; a row alone says nothing at all
+        self.assertEqual(sorted(r["differs"] for r in got["rows"]), ["", "openai timeout 2 strict true", "openrouter"])
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
+                patch.object(cli.service, "document", return_value=dict(got, notice="")), redirect_stdout(out):
+            self.assertEqual(cli.main([root]), 0)
+        self.assertEqual(sorted(line.split("\t")[1] for line in out.getvalue().splitlines() if "\t" in line),
+                         ["Codex · openai timeout 2 strict true", "Codex · openrouter", "Goose"])
+        # Overall's benchmarks, as each axis's
+        self.assertIn("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1 of 3\n    Shop v1: 50% · mean score 50% · 2 tasks · runs one\n", out.getvalue())
 
     def test_the_cohort_is_applied_before_anything_is_scored(self):
         alone, rows = build(self.jobs, rows=[next(r["key"] for r in build(self.jobs)[0]["rows"] if r["agent"] == "codex")])
@@ -305,7 +320,7 @@ class Unsupported(unittest.TestCase):
             self.assertEqual(cli.main([root, "--suite", got["suite"], "--never-run", "show"]), 0)
         heads = [line.split("\t") for line in out.getvalue().splitlines() if "\t" in line]
         # the row's figure is the Suite score its rank is of; an agent never run, shown, has neither
-        self.assertEqual([(h[0], h[1], h[-1]) for h in heads], [("1", "Codex", "80%"), ("2", "Goose", "60%"), ("", "Idle", "—")])
+        self.assertEqual([(h[0], h[1], h[-1]) for h in heads], [("1", "Codex", "80.0%"), ("2", "Goose", "60.0%"), ("", "Idle", "–")])
         self.assertEqual([(r["agent"], r["suite"], r["rank"]["capabilities"]) for r in got["rows"] if not r["has_runs"]], [("idle", None, None)])
 
     def test_a_run_of_the_member_wins_over_a_record_and_a_change_of_the_record_is_read_again(self):
@@ -361,6 +376,29 @@ class Unsupported(unittest.TestCase):
         goose = next(r for r in rows if r["agent"] == "goose")
         self.assertEqual((goose["every"]["overall"]["capabilities"]["n"], goose["suite"]), (3, None))
         self.assertNotIn("unsupported", str(got))
+
+
+class Formats(unittest.TestCase):
+    """The command's numbers are what ``board.js`` prints for the same values."""
+    def test_no_value_is_an_en_dash(self):
+        self.assertEqual((weights.percent(None), weights.headline(None), weights.amount("cost", None)), ("–", "–", "–"))
+
+    def test_a_headline_always_has_one_decimal(self):
+        self.assertEqual((weights.headline(.5), weights.headline(.508), weights.percent(.5)), ("50.0%", "50.8%", "50%"))
+        self.assertEqual(weights.headline(1 / 16), "6.3%")                     # a tie up, as toFixed
+
+    def test_a_time_is_minutes_and_seconds_rounded_first(self):
+        self.assertEqual([weights.amount("time", v) for v in (311.0788793103448, 119.6, 0)], ["5m 11s", "2m 00s", "0m 00s"])
+
+    def test_a_cost_keeps_two_figures_below_ten_cents(self):
+        self.assertEqual([weights.amount("cost", v) for v in (0.05023074137931034, 0.0995, 0.125, 1.234, 0, 0.0042, 0.00004)],
+                         ["$0.050", "$0.10", "$0.13", "$1.23", "$0.00", "$0.0042", "<$0.0001"])
+
+    def test_a_count_is_whole_and_a_half_rounds_up(self):
+        self.assertEqual([weights.amount(f, v) for f, v in (("steps", 9.666666666666666), ("calls", 10.5), ("steps", 2))], ["10", "11", "2"])
+
+    def test_a_weight_has_three_significant_figures(self):
+        self.assertEqual([weights.weight(v) for v in (0.123456, 1, 2.5, 0, 1234, 0.9996)], ["0.123", "1", "2.5", "0", "1230", "1"])
 
 
 if __name__ == "__main__":

@@ -223,10 +223,8 @@ def find_span(roots: list, span_id: str):
 def raw_spans_of(spans: list, depth: int = 0):
     """Depth-first walk of raw span dicts, straight from the document.
 
-    The filter and everything that saves a file work on raw dicts rather than on
-    parsed :class:`Span`s: a saved trace has to keep every field the producer
-    wrote — including the content this reader redacts — and a round trip through
-    the parser would quietly drop whatever it does not render.
+    The filter works on raw dicts rather than on parsed :class:`Span`s, so a
+    round trip through the parser never drops a field it does not render.
     """
     for raw in spans:
         if not isinstance(raw, dict):

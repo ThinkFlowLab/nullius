@@ -8,16 +8,14 @@
 {% import "traces/_charts.html" as ui %}
 
 {# Every filter control is a link to this same page with a different `hide` set,
-   so a filtered view has a URL — shareable, bookmarkable, and exactly what
-   save-trace writes out. `viewing` rides along so toggling a chip while reading a
-   saved view does not silently drop back to the producer's capture.
+   so a filtered view has a URL — shareable and bookmarkable.
 
    `cf` is the charts' own legend state, which is a different query key and a
    different thing: it changes what one chart draws, never what the trace
    contains. It defaults to the current one so a control that only means to
    change `hide` carries the legend through untouched, and vice versa. #}
 {% macro view_url(f, cf=none) -%}
-{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name, trace=viewing or none, tab='trace',
+{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name, tab='trace',
            **view_query(f, cf if cf is not none else chart_filter)) }}
 {%- endmacro %}
 
@@ -31,19 +29,19 @@
 
 {% from 'runs/_ending.html' import ending %}
 {% set sub %}
-  <span class="tag oc-{{ trial.outcome }}">{{ trial.outcome_label }}</span>
-  {# The recorded exception type, beside the label that came from it. For an
+  {# The recorded exception type the Outcome card's label came from. For an
      Unknown it says which class the classifier has no side for, named for triage. #}
   {% if trial.exception_type %}<span class="mono faint exception-type"
     title="{% if trial.outcome == 'unknown' %}Harbor recorded this exception on the trial and the classifier has no side for it, so the trial counts and is charged to nobody. To place it, add the name to _AGENT_EXCEPTIONS or _INFRA_EXCEPTIONS in app/nullius/runs/classify.py.{% else %}Harbor recorded this exception on the trial; the outcome label follows from it.{% endif %}">{{ trial.exception_type }}</span>{% endif %}{% endset %}
 {{ page_head(trial.task_base, sub=sub, mono=true) }}
 {# an earlier try of an attempt: evidence only, never judged #}
 {% set replaced = trial.trial_name != attempt.trial_name %}
-{# How this trial went: the dataset's own
+{# How this trial went: its outcome, always, then the dataset's own
    checks, the reward or the score, the agent's time and its steps. A value the trial does not
-   have has no cell, and a block with no cell is not drawn. #}
+   have has no cell. #}
 {% set vocab = trial.vocab %}
 {% set cells %}
+  <div class="th-outcome"><span class="k">Outcome</span><span class="n oc-{{ trial.outcome }}">{{ trial.outcome_label }}</span></div>
   {%- if vocab.gained and (trial.f2p_pass or trial.f2p_fail) %}<div><span class="k">{{ vocab.gained }}</span><span class="n"><span class="ok">{{ trial.f2p_pass }}</span><small>/{{ trial.f2p_fail }}</small></span></div>{% endif -%}
   {%- if vocab.held and (trial.p2p_pass or trial.p2p_fail) %}<div><span class="k">{{ vocab.held }}</span><span class="n"><span class="ok">{{ trial.p2p_pass }}</span><small>/{{ trial.p2p_fail }}</small></span></div>{% endif -%}
   {%- if vocab.has_patch and trial.patch_exists is not none %}<div><span class="k">Patch applied</span><span class="n">{{ 'Yes' if trial.patch_applied else 'No' }}</span></div>{% endif -%}
@@ -51,10 +49,9 @@
   {%- if trial.score is not none %}<div title="{% if trial.n_parts %}The mean score of its {{ trial.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it"><span class="k">Score</span><span class="n">{{ '%.2f'|format(trial.score) }}</span></div>{% endif -%}
   {%- if trial.dur_agent is not none %}<div><span class="k">Agent time</span><span class="n">{{ trial.dur_agent|secs }}{% if trial.ended_by == 'time' %}{{ ending(trial, true) }}{% endif %}</span></div>{% endif -%}
   {%- if steps_of %}<div title="The benchmark's own count of this trial's steps, of its limit"><span class="k">Steps</span><span class="n">{{ steps_of.steps }}<small> of {{ steps_of.limit }}</small>{% if trial.ended_by == 'steps' %}{{ ending(trial, true) }}{% endif %}</span></div>{% endif -%}
-  {%- if traj and not traj.error and not steps_of %}<div><span class="k">Trace steps</span><span class="n">{{ traj.n_steps }}</span></div>{% endif -%}
+  {%- if traj and not traj.error and not steps_of %}<div><span class="k">Steps</span><span class="n">{{ traj.n_steps }}</span></div>{% endif -%}
   {%- if trial.ended_tag and not (trial.ended_by == 'time' and trial.dur_agent is not none) and not (trial.ended_by == 'steps' and steps_of) %}<div><span class="k">Stopped by</span><span class="n stop">{{ ending(trial) }}</span></div>{% endif -%}
 {% endset %}
-{% if attempts or tries %}
 {% if attempts %}
 <div class="attempt-head">
   <span class="attempt-count">{{ attempt_count(attempts) }}</span>
@@ -62,10 +59,7 @@
 </div>
 {% endif %}
 {% if tries %}{{ try_tabs(job, tries, trial, request.args.get('workspace')) }}{% endif %}
-{% if cells|trim %}<div class="trial-head"><div class="th-strip">{{ cells }}</div></div>{% endif %}
-{% elif cells|trim %}
 <div class="trial-head"><div class="th-strip">{{ cells }}</div></div>
-{% endif %}
 
 {% set fell_short = stop_reason or evidence or detail or trial.is_regression or trial.f2p_failures %}
 <nav class="trial-tabs" role="tablist" aria-label="Trial evidence">
@@ -114,15 +108,20 @@
   {% if traj and not traj.error and traj.calls %}
   <div class="panel" id="task-tools">
     <h3 style="margin-top:0">Tool calls</h3>
+    {# One call is its table row: the strip and the chips would only repeat it. #}
+    {% set several = traj.calls|length > 1 or not traj.name_freq %}
+    {% if several %}
     <div class="flow">
       {% for c in traj.calls %}
         <span class="flow-cell cat-{{ c.category }}{% if c.failure %} failed{% endif %}"
               title="#{{ c.step_id }} {{ c.category }}{% if c.target %} · {{ c.target[:70] }}{% endif %}{% if c.failure %}: FAILED{% endif %}"></span>
       {% endfor %}
     </div>
+    {% endif %}
     {# Tool summary. Grouped by category, never by the agent's own tool names:
        OpenCode writes `bash`, Claude Code `Bash`, another agent a
        sentence, so a count by name compares nothing across agents. #}
+    {% if several %}
     <div class="legend tool-summary" style="margin:.6rem 0 0" aria-label="Tool calls by category">
       {% for cat, n in traj.category_freq.most_common() %}
         <span class="chip cat-{{ cat }}" data-category="{{ cat }}" data-count="{{ n }}"
@@ -130,6 +129,7 @@
       {% endfor %}
       {% if traj.n_failed_calls %}<span class="chip failed-chip">failed <b>{{ traj.n_failed_calls }}</b></span>{% endif %}
     </div>
+    {% endif %}
     {% if traj.name_freq %}
     {# Each tool once, under the server that offers it. #}
     <div class="usage-tools-table"><table class="grid compact tool-names" style="margin-top:.6rem">
@@ -328,46 +328,77 @@
 </div>
 {% endif %}
 
+<div class="trace-top">
+{# A share, not a timeline: where the uncovered time falls is unknown, since
+   the spans are stamped in the container and `wall_ns` on the host. Hidden
+   only when unknowable; `wall_ns` is the agent's own window, not the trial
+   total. #}
+{% if trace.coverage_pct %}
 <div class="panel">
-  <h3 style="margin-top:0" title="Hiding a span also hides its children. The breakdown is recomputed; producer totals stay unchanged.">Filter</h3>
-  {% if viewing %}
-  <p class="muted small" style="margin:-.15rem 0 .8rem">Saved view: <span class="mono">{{ viewing }}</span>.
-    <a class="linkish" href="{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name) }}">Back to trace.json</a></p>
-  {% endif %}
-  {{ ui.facet_chips(trace.facets, filt, chart_filter, view_url) }}
-  {% if trace.hidden_spans %}
-  {# Hidden one at a time rather than by label — these need their own controls,
-     since no chip above represents them. #}
-  <div class="legend facets" style="margin:.55rem 0 0">
-    {% for sid, label in trace.hidden_spans %}
-    <a class="chip off" href="{{ view_url(filt.toggled_span(sid)) }}" title="Show this span again">
-      {{ label }} <span class="mono faint">{{ sid[:12] }}</span></a>
+  <dl class="pane-stats trace-coverage">
+    <div><dt>Trace coverage</dt>
+      <dd><span class="cov-gauge">
+          <svg viewBox="0 0 128 70" aria-hidden="true">
+            <path d="M12,64 A52,52 0 0 1 116,64" pathLength="100" class="cov-track"/>
+            <path d="M12,64 A52,52 0 0 1 116,64" pathLength="100" class="cov-fill"
+                  stroke-dasharray="{{ '%.2f'|format(trace.coverage_pct) }} 100"/>
+          </svg>
+          <span>{{ trace.coverage_pct|share }}</span></span>
+        <span class="muted small">{{ trace.instrumented_ns|nsdur }}/{{ trace.totals.wall_ns|nsdur }}</span></dd></div>
+  </dl>
+</div>
+{% endif %}
+<div class="panel">
+  <h3 style="margin-top:0">Time breakdown
+    {% if trace.zero_measured %}<span class="muted">· inferred, not measured</span>{% endif %}</h3>
+  {% if trace.totals.segments %}
+  <div class="bar strip tb-strip">
+    {% for s in trace.totals.segments %}
+    <span class="seg tt-{{ s.key }}" style="flex:{{ s.ns }}"
+          title="{{ s.label }}: {{ s.ns|nsdur }} · {{ s.pct|share }} of the {{ trace.totals.wall_ns|nsdur }} {{ clocked }}"></span>
     {% endfor %}
   </div>
+  {# Shares are of the wall clock, not of the segments' own sum, so categories
+     that don't close read as short of 100% instead of being rescaled to fill it. #}
+  <div class="legend" style="margin-bottom:0">
+    {% for s in trace.totals.segments %}
+    {% if s.key == 'unaccounted' %}
+    <span class="chip tt-{{ s.key }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></span>
+    {% else %}
+    <a class="chip tt-{{ s.key }}" href="{{ view_url(filt.showing(s.key, trace.facets)) }}"
+       title="{{ 'Show every label again' if filt.shows(s.key, trace.facets) else 'Turn off every label that is not ' ~ s.label }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></a>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {%- else %}
+  <p class="muted" style="margin:0">The trace reports no totals.</p>
   {% endif %}
+
+
+</div>
+</div>
+
+<div class="panel">
+  <h3 style="margin-top:0" title="Hiding a span also hides its children.">Filter</h3>
+  {{ ui.facet_chips(trace.facet_groups, trace.facets, filt, chart_filter, view_url) }}
+  {# What the filter hides, one chip a kind, fold or label, and the calls hidden one
+     at a time, which no chip above represents. Each brings its spans back. #}
   {% if filt.active %}
-  <p class="muted small" style="margin:.75rem 0 0">
-    <b>{{ trace.shown }}</b> span{{ '' if trace.shown == 1 else 's' }} shown ·
-    <b>{{ trace.hidden_count }}</b> left out ·
-    <a class="linkish" href="{{ view_url(filt.cleared()) }}">Clear <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
-  </p>
-  {% endif %}
-  {% if filt.active %}
-  <form class="wf-save" method="post"
-        action="{{ url_for('save_trace', job_id=job.job_id, trial_name=trial.trial_name) }}">
-    <input type="hidden" name="csrf" value="{{ csrf_token() }}">
-    {# The view is reproduced from these, not from a session — the file written is
-       the file this page is showing. #}
-    {% for name in filt.names %}<input type="hidden" name="hide" value="{{ name }}">{% endfor %}
-    {% for sid in filt.span_ids %}<input type="hidden" name="hide_span" value="{{ sid }}">{% endfor %}
-    {% if filt.zoom %}<input type="hidden" name="zoom" value="{{ filt.zoom }}">{% endif %}
-    {% if viewing %}<input type="hidden" name="trace" value="{{ viewing }}">{% endif %}
-    <label for="save-as" title="Saves the filtered spans and recomputed totals in a new file; original trace and totals are preserved.{% if trace.zoomed %} Zoom is not saved.{% endif %}">Save this view as</label>
-    <input id="save-as" type="text" name="filename" value="{{ default_save_name }}" required
-           pattern="[A-Za-z0-9][A-Za-z0-9._-]*" spellcheck="false" autocomplete="off"
-           title="A plain filename: letters, digits, dot, dash and underscore">
-    <button class="btn sm" type="submit">Save</button>
-  </form>
+  <div class="facet-group left-out">
+    <div class="facet-head small"><b>Left out</b></div>
+    <div class="legend facets">
+      {% for o in trace.left_out %}
+      <a class="chip k-{{ o.kind }}" href="{{ view_url(filt.toggled_names(o.names)) }}"{% if o.names|length == 1 %} data-name="{{ o.names[0] }}"{% endif %}
+         title="Show {{ o.name }} again">{{ o.name }}{% if o.extra %} <span class="muted">{{ o.extra }}</span>{% endif %}
+        <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
+      {% endfor %}
+      {% for sid, label in trace.hidden_spans %}
+      <a class="chip" href="{{ view_url(filt.toggled_span(sid)) }}" title="Show this call again">{{ label }}
+        <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
+      {% endfor %}
+      <a class="btn sm ghost" href="{{ view_url(filt.cleared()) }}">Clear</a>
+    </div>
+  </div>
   {% endif %}
 </div>
 
@@ -379,72 +410,9 @@
 {{ ui.charts_panel(charts, chart_filter, filt, view_url) }}
 {% endif %}
 
-<div class="panel">
-  <h3 style="margin-top:0">Time breakdown
-    {% if trace.zero_measured %}<span class="muted">· inferred, not measured</span>{% endif %}</h3>
-  {% if trace.totals.segments %}
-  <div class="bar strip">
-    {% for s in trace.totals.segments %}
-    <span class="seg tt-{{ s.key }}" style="flex:{{ s.ns }}"
-          title="{{ s.label }}: {{ s.ns|nsdur }} · {{ s.pct|share }} of the {{ trace.totals.wall_ns|nsdur }} {{ clocked }}"></span>
-    {% endfor %}
-  </div>
-  {# Shares are of the wall clock, not of the segments' own sum, so categories
-     that don't close read as short of 100% instead of being rescaled to fill it. #}
-  <div class="legend" style="margin-bottom:0">
-    {% for s in trace.totals.segments %}
-    <span class="chip tt-{{ s.key }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b> <span class="faint">{{ s.pct|share }}</span></span>
-    {% endfor %}
-  </div>
-  <p class="muted small">Producer-reported totals; nested spans are not added together.{% if trace.totals.unaccounted_ns %} Unaccounted is time outside instrumented spans.{% endif %}</p>
-  {%- else %}
-  <p class="muted" style="margin:0">The trace reports no totals.</p>
-  {% endif %}
-
-  {% if filt.active %}
-  <h3>Without the {{ trace.hidden_count }} span{{ '' if trace.hidden_count == 1 else 's' }} left out
-    <span class="muted" style="font-weight:400">· recomputed here</span></h3>
-  {# Each Δ is against the same partition run over the unfiltered tree, so it is
-     the filter's effect alone — not the gap between this arithmetic and the
-     producer's. #}
-  {% set changed = trace.view.compared_to(trace.baseline) %}
-  {% if changed %}
-  <div class="bar strip">
-    {% for s in changed %}{% if s.ns %}
-    <span class="seg tt-{{ s.key }}" style="flex:{{ s.ns }}" title="{{ s.label }}: {{ s.ns|nsdur }} · {{ s.pct|share }}{% if s.delta_ns %} · {{ s.delta_ns|nsdelta }} against the unfiltered run{% endif %}"></span>
-    {% endif %}{% endfor %}
-  </div>
-  <div class="legend" style="margin-bottom:0">
-    {% for s in changed %}
-    <span class="chip tt-{{ s.key }}">{{ s.label }} <b>{{ s.ns|nsdur }}</b>
-      <span class="faint">{{ s.pct|share }}</span>
-      {% if s.delta_ns %}<span class="delta">{{ s.delta_ns|nsdelta }}</span>{% endif %}</span>
-    {% endfor %}
-  </div>
-  <p class="muted small">Recomputed from {{ trace.view.span_count }} remaining span{{ '' if trace.view.span_count == 1 else 's' }}. Deltas compare the same partition before and after filtering; hidden time becomes Unaccounted, not shorter wall time.</p>
-  {%- else %}
-  <p class="muted" style="margin:0">Nothing is left to break down.</p>
-  {% endif %}
-  {% endif %}
-
-  {% if trace.coverage_pct %}
-  {% set uncovered = trace.totals.wall_ns - trace.instrumented_ns %}
-  <h3>Coverage</h3>
-  <div class="bar strip">
-    <span class="seg cov-in" style="flex:{{ trace.instrumented_ns }}"
-          title="Instrumented: {{ trace.instrumented_ns|nsdur }}"></span>
-    {% if uncovered > 0 %}
-    <span class="seg cov-out" style="flex:{{ uncovered }}"
-          title="Not instrumented: {{ uncovered|nsdur }}: startup, queueing and teardown the agent emitted no spans for"></span>
-    {% endif %}
-  </div>
-  {# `wall_ns` is the run the trace itself measures — the agent's own window,
-     not the trial total, which also carries image pull, setup and the verifier. #}
-  <p class="muted small">Coverage: <b>{{ trace.instrumented_ns|nsdur }}</b> of {{ trace.totals.wall_ns|nsdur }} {{ clocked }} ({{ '%.1f'|format(trace.coverage_pct) }}%). The axis spans the capture, not the whole run.</p>
-  {% endif %}
-
+<div class="panel wf-panel">
   {% if trace.has_spans %}
-  <h3>Waterfall</h3>
+  <h3 style="margin-top:0">Waterfall</h3>
   <style>
     /* The zoom control mirrors `.wf-hide` (style.css): present in the DOM at
        all times so the keyboard path exists, visible on hover or focus. */
@@ -476,6 +444,12 @@
       · width <b>{{ trace.axis.span_ns|nsdur }}</b>. Offsets start at the zoomed span.</span>
     <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
   </p>
+  {% elif trace.windowed %}
+  <p class="wf-zoomchip">
+    <span class="chip on">Zoomed to <b>{{ trace.zoom_offset_ns|nsoff }}</b> to <b>{{ (trace.zoom_offset_ns + trace.axis.span_ns)|nsoff }}</b></span>
+    <span class="muted small">{{ trace.rows|length }} of {{ trace.shown }} span{{ '' if trace.shown == 1 else 's' }}</span>
+    <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
+  </p>
   {% elif trace.zoom_lost %}
   <p class="wf-zoomchip">
     <span class="chip off">No span <span class="mono">{{ trace.zoom_lost[:24] }}</span> in this view</span>
@@ -484,9 +458,10 @@
   </p>
   {% endif %}
   <div class="wf-toolbar">
-    <button class="linkish" id="wf-toggle-all" type="button">Collapse all</button>
-    <span class="muted small">{{ trace.rows|length }} span{{ '' if trace.rows|length == 1 else 's' }}{% if trace.run_id %} · <span class="mono">{{ trace.run_id }}</span>{% endif %}
-      · alt-click a bar to leave it out · shift-click, or <span class="mono">⤢</span>, to zoom the axis to it</span>
+    {% set pf = url_for('trace_perfetto', job_id=job.job_id, trial_name=trial.trial_name, **filt.query) %}
+    <button class="btn sm ghost" id="wf-toggle-all" type="button">Collapse all</button>
+    <a class="btn sm ghost" href="{{ pf }}{{ '&' if '?' in pf else '?' }}download=1">Download</a>
+    <button class="btn sm" id="wf-perfetto" type="button" data-src="{{ pf }}" data-title="{{ trial.trial_name }}">Open in Perfetto</button>
   </div>
   <div class="wf-head">
     <div>Span</div>
@@ -495,6 +470,32 @@
     </div>
     <div class="wf-dur">Duration</div>
   </div>
+  <span class="wf-resize" role="separator" aria-orientation="vertical" aria-label="Span name width" tabindex="0"></span>
+  {% set turns = trace.rows|selectattr('span.kind', 'equalto', 'user_message')|list %}
+  {% if turns|length > 1 %}
+  <div class="wf-row wf-turns">
+    <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Turns</span></div>
+    <div class="wf-turns-track">
+      {% for r in turns %}<span class="wf-turn small" data-span="{{ r.span.span_id }}" style="--left:{{ r.left_pct }}%;--width:{{ r.width_pct }}%">{{ loop.index }}</span>{% endfor %}
+    </div>
+    <div class="wf-dur"></div>
+  </div>
+  {% endif %}
+  {% set act = trace.activity %}
+  {% if act.steps %}
+  <div class="wf-row wf-activity">
+    <div class="wf-gutter"><span class="wf-chev-gap"></span><span class="wf-label">Active</span></div>
+    <div class="wf-activity-track" data-window-url="{{ view_url(filt.unzoomed()) }}"
+         data-from="{{ trace.axis.start_ns - trace.extent.start_ns }}" data-span="{{ trace.axis.span_ns }}"><span class="wf-activity-sel" hidden></span><svg class="wf-activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none" role="img"
+         aria-label="Calls running at once, at most {{ act.peak }}">
+      {% for st in act.steps %}{% set y = namespace(v=100) %}
+      <g><title>{{ st.at_ns|nsoff }} · {% for k in act.categories if st.counts.get(k) %}{{ k|category_name }} {{ st.counts[k] }}{{ ' · ' if not loop.last }}{% endfor %}</title>
+        {%- for k in act.categories if st.counts.get(k) %}{% set h = 100 * st.counts[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ '%.4f'|format(st.left_pct) }}" y="{{ '%.2f'|format(y.v) }}" width="{{ '%.4f'|format(st.width_pct) }}" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
+      </g>{% endfor %}
+    </svg></div>
+    <div class="wf-dur"></div>
+  </div>
+  {% endif %}
   {# One global axis: every bar is positioned against the whole trace, so a
      child that starts before its parent renders early instead of being
      clamped into a tidy lie. Zoomed, the axis is the one span's extent and
@@ -529,14 +530,13 @@
   <p class="muted small">{{ trace.truncated }} more span{{ '' if trace.truncated == 1 else 's' }} {{ 'is' if trace.truncated == 1 else 'are' }} not shown: render limit reached.</p>
   {% endif %}
 
-  <div class="legend" style="margin:.7rem 0 .2rem">
-    {% for k in trace.kinds_present %}<span class="chip k-{{ k }}"{% if k == 'group' %} title="A group wraps its contents and adds no time. Hiding it hides its contents."{% endif %}>{{ k }}</span>{% endfor %}
-  </div>
-  <div class="legend" style="margin:0">
+  {% if trace.qualities_present not in ([], ["measured"]) %}
+  <div class="legend" style="margin:.7rem 0 0">
     {% for q in trace.qualities_present %}<span class="chip q-{{ q }}">{{ q }}</span>{% endfor %}
   </div>
+  {% endif %}
   {%- else %}
-  <h3>Waterfall</h3>
+  <h3 style="margin-top:0">Waterfall</h3>
   <p class="muted" style="margin:0">Every span is filtered out; nothing to draw.</p>
   {% endif %}
 </div>
@@ -544,10 +544,8 @@
 {# Content is fetched for the selected normalised span only. A large trace
    must not inline every prompt/result into hidden DOM. #}
 {% if trace.has_spans %}
-<div class="panel wf-detail" id="wf-detail"
-     data-endpoint="{{ url_for('trace_span_data', job_id=job.job_id, trial_name=trial.trial_name) }}">
-  <p class="muted" style="margin:0">Select a span.</p>
-</div>
+<div class="panel wf-detail" id="wf-detail" hidden
+     data-endpoint="{{ url_for('trace_span_data', job_id=job.job_id, trial_name=trial.trial_name) }}"></div>
 {% endif %}
 {% endif %}
 {% if not trace %}<div class="panel"><h2>No trace recorded</h2><p class="muted">No trace was captured. A recorded trajectory may be available in Conversation; missing timings are not reconstructed.</p></div>{% endif %}
@@ -582,14 +580,53 @@
   /* Every filter and zoom control is a link to this page with another query. Followed here, it puts in the
      Trace tab that URL renders and keeps the page around it: no reload, no jump. */
   const panel = document.getElementById('trial-trace');
+  let latest = 0, pending = null;
+  /* A click while a view is still coming carries a link built for the page on screen.
+     What it changes (labels, spans, chart kinds) is applied to the pending view
+     instead, so two quick clicks both count. */
+  function onPending(href) {
+    if (!pending) return href;
+    const here = new URL(location.href), next = new URL(href), base = new URL(pending);
+    const keys = ['hide', 'hide_span', 'chart_off'];
+    const rest = u => [...u.searchParams].filter(([k]) => !keys.includes(k)).sort().join('&');
+    if (rest(here) !== rest(next)) return href;
+    for (const key of keys) {
+      const was = new Set(here.searchParams.getAll(key)), now = new Set(next.searchParams.getAll(key));
+      const out = new Set(base.searchParams.getAll(key));
+      was.forEach(v => { if (!now.has(v)) out.delete(v); });
+      now.forEach(v => { if (!was.has(v)) out.add(v); });
+      base.searchParams.delete(key);
+      [...out].sort().forEach(v => base.searchParams.append(key, v));
+    }
+    return base.href;
+  }
+  // Collapsing, selecting or redrawing can shorten the page; were the browser to
+  // pull the scroll up to fit, what was just clicked would jump. The layout keeps
+  // at least its present bottom: the shell, not the page, so the menu stays put.
+  const holdPage = () => {
+    const shell = document.querySelector('.shell') || document.documentElement;
+    shell.style.minHeight = Math.max(parseFloat(shell.style.minHeight) || 0, scrollY + innerHeight) + 'px';
+  };
   async function showView(url, push = true) {
+    const mine = ++latest;
+    pending = url;
+    panel.setAttribute('aria-busy', 'true');
     let fresh = null;
     try {
       const r = await nulliusFetch(url, {cache: 'no-store'});
       if (r.ok) fresh = new DOMParser().parseFromString(await r.text(), 'text/html').getElementById('trial-trace');
     } catch {}
+    if (mine !== latest) return;      // a later click owns the page now
+    pending = null;
+    panel.removeAttribute('aria-busy');
     if (!fresh) { location.href = url; return; }
     const y = scrollY;
+    holdPage();
+    // A fold stays as the reader left it, whatever its labels now say.
+    const folds = new Map([...panel.querySelectorAll('details[data-fold]')].map(d => [d.dataset.fold, d.open]));
+    fresh.querySelectorAll('details[data-fold]').forEach(d => {
+      if (folds.has(d.dataset.fold)) d.open = folds.get(d.dataset.fold);
+    });
     panel.replaceChildren(...fresh.childNodes);
     if (push) history.pushState(null, '', url);
     bindWaterfall();
@@ -600,7 +637,37 @@
     if (!a || e.ctrlKey || e.metaKey || e.shiftKey || a.target) return;
     if (a.pathname !== location.pathname || a.search === location.search) return;
     e.preventDefault();
-    showView(a.href);
+    // Answer the click now, before the filtered page arrives: the chip turns, and the
+    // rows that label filters fade out.
+    if (a.closest('.left-out')) {
+      // A Left out chip fades, and the labels it brings back turn on above.
+      a.classList.add('leaving');
+      const name = a.dataset.name;
+      if (name) panel.querySelectorAll('.facet-groups a.chip[data-name]').forEach(c => {
+        if (c.dataset.name === name) c.classList.remove('off');
+      });
+    } else if (a.classList.contains('chip')) {
+      a.classList.toggle('off');
+      // and the Left out row gains or loses its chip, before the view arrives
+      const row = panel.querySelector('.left-out .legend'), name = a.dataset.name;
+      if (row && name) {
+        const there = [...row.querySelectorAll('a.chip[data-name]')].find(c => c.dataset.name === name);
+        if (there) there.classList.add('leaving');
+        else if (a.classList.contains('off')) {
+          const chip = document.createElement('a');
+          chip.className = a.className.replace(/\boff\b/, '').trim();
+          chip.dataset.name = name;
+          chip.textContent = name + ' ';
+          chip.insertAdjacentHTML('beforeend', '<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>');
+          row.insertBefore(chip, row.querySelector('.btn'));
+        }
+      }
+      const href = a.getAttribute('href');
+      panel.querySelectorAll('.wf-row[data-label-filter]').forEach(r => {
+        if (r.getAttribute('data-label-filter') === href) r.classList.add('wf-leaving');
+      });
+    }
+    showView(onPending(a.href));
   });
   addEventListener('popstate', () => showView(location.href, false));
 
@@ -611,10 +678,58 @@
   tip.hidden = true;
   document.body.appendChild(tip);
 
+  let nameWatch;
   function bindWaterfall() {
   tip.hidden = true;
   const wf = document.getElementById('wf');
   if (!wf) return;
+
+  // The name column's width: its edge is a line down every row, dragged or
+  // arrowed, and kept for the next trace.
+  const sizer = document.querySelector('.wf-resize');
+  const area = wf.parentElement;
+  const head = area.querySelector('.wf-head');
+  const nameWidth = () => head.firstElementChild.getBoundingClientRect().width;
+  // A hidden tab has no width: the kept width waits for one, and a narrower
+  // window takes it back to 60% without forgetting it.
+  const fitName = px => Math.round(Math.max(120, area.clientWidth ? Math.min(px, area.clientWidth * .6) : px));
+  let wanted = 0;
+  try { wanted = +localStorage.getItem('wf-name') || 0; } catch {}
+  const place = () => {
+    if (wanted) area.style.setProperty('--wf-name', fitName(wanted) + 'px');
+    if (!sizer) return;
+    const gap = parseFloat(getComputedStyle(head).columnGap) || 0;
+    sizer.style.top = head.offsetTop + 'px';
+    sizer.style.height = (wf.offsetTop + wf.offsetHeight - head.offsetTop) + 'px';
+    sizer.style.left = (head.offsetLeft + nameWidth() + gap / 2) + 'px';
+  };
+  const setName = px => {
+    wanted = fitName(px);
+    try { localStorage.setItem('wf-name', wanted); } catch {}
+    place();
+  };
+  place();
+  nameWatch?.disconnect();
+  nameWatch = new ResizeObserver(place);
+  nameWatch.observe(wf);
+  if (sizer && !sizer.dataset.bound) {
+    sizer.dataset.bound = '1';
+    sizer.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      sizer.setPointerCapture(e.pointerId);
+      sizer.classList.add('dragging');
+      const left = head.getBoundingClientRect().left;
+      const move = m => setName(m.clientX - left);
+      sizer.addEventListener('pointermove', move);
+      sizer.addEventListener('lostpointercapture', () => { sizer.removeEventListener('pointermove', move); sizer.classList.remove('dragging'); }, { once: true });
+    });
+    sizer.addEventListener('keydown', e => {
+      const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      setName(nameWidth() + step);
+    });
+  }
 
   const rows = Array.from(wf.querySelectorAll('.wf-row'));
   // Span ids are opaque: log-derived ones look like `block:<uuid>:0`. A colon is
@@ -669,6 +784,7 @@
   const select = (id, push) => {
     const row = byId.get(id);
     if (!row) return;
+    holdPage();
     // A deep link can point inside a collapsed subtree, which would otherwise
     // show nothing at all. Walk up and open every ancestor first.
     let parent = byId.get(row.dataset.parent);
@@ -700,6 +816,7 @@
     const chev = e.target.closest('.wf-chev');
     if (chev) {
       const row = chev.closest('.wf-row');
+      holdPage();
       setCollapsed(row, !row.classList.contains('collapsed'));
       applyVisibility();
       return;
@@ -710,11 +827,36 @@
     }
   });
 
+  // Perfetto's own way to receive a trace from another page: open it, wait for its
+  // PONG, post the bytes. It reads them in the browser; nothing is uploaded.
+  const perfettoBtn = document.getElementById('wf-perfetto');
+  if (perfettoBtn) perfettoBtn.addEventListener('click', async () => {
+    const ORIGIN = 'https://ui.perfetto.dev';
+    const win = window.open(ORIGIN);
+    if (!win) { nulliusNotify('The browser blocked the Perfetto tab.', {error: true}); return; }
+    let buffer;
+    try {
+      const r = await nulliusFetch(perfettoBtn.dataset.src, {cache: 'no-store'});
+      if (!r.ok) throw new Error(r.status);
+      buffer = await r.arrayBuffer();
+    } catch { win.close(); nulliusNotify('The trace could not be read.', {error: true}); return; }
+    const ping = setInterval(() => win.postMessage('PING', ORIGIN), 100);
+    const onPong = (e) => {
+      if (e.source !== win || e.data !== 'PONG') return;
+      clearInterval(ping); removeEventListener('message', onPong);
+      win.postMessage({perfetto: {buffer, title: perfettoBtn.dataset.title, fileName: perfettoBtn.dataset.title + '.perfetto-trace'}}, ORIGIN);
+    };
+    addEventListener('message', onPong);
+    setTimeout(() => { clearInterval(ping); removeEventListener('message', onPong); }, 120000);
+  });
+
   const toggleAll = document.getElementById('wf-toggle-all');
   let allCollapsed = false;
   toggleAll.addEventListener('click', () => {
     allCollapsed = !allCollapsed;
-    rows.forEach(r => { if (kids.has(r.dataset.span)) setCollapsed(r, allCollapsed); });
+    holdPage();
+    // The top row stays open: collapsed, it would leave one bar and nothing to compare.
+    rows.forEach(r => { if (kids.has(r.dataset.span)) setCollapsed(r, allCollapsed && byId.has(r.dataset.parent)); });
     applyVisibility();
     toggleAll.textContent = allCollapsed ? 'Expand all' : 'Collapse all';
   });
@@ -732,6 +874,77 @@
     tip.style.top = (box.bottom + 6) + 'px';
   });
   wf.addEventListener('mouseleave', () => { tip.hidden = true; });
+
+  // The Active row points into the waterfall: a moment on it marks the rows whose
+  // bar crosses it, and a click selects the first call among them. Read off the
+  // rows' own placement, so it is the server's arithmetic and nothing new.
+  const track = document.querySelector('.wf-activity-track');
+  if (track) {
+    const placed = rows.map(r => {
+      const left = parseFloat(r.style.getPropertyValue('--left')) || 0;
+      return [r, left, left + Math.max(parseFloat(r.style.getPropertyValue('--width')) || 0, 0)];
+    });
+    const CALLS = ['k-llm_request', 'k-tool', 'k-reasoning'];
+    let at = [];
+    const mark = (e) => {
+      const box = track.getBoundingClientRect();
+      const pct = Math.min(100, Math.max(0, (e.clientX - box.left) / box.width * 100));
+      const px = 100 / box.width;   // one pixel, so a call too short to see is still found
+      at = placed.filter(([, a, b]) => a <= pct + px && b >= pct - px).map(([r]) => r);
+      wf.style.setProperty('--at', pct + '%');
+      track.style.setProperty('--at', pct + '%');
+      wf.classList.add('wf-at'); track.classList.add('wf-at');
+      rows.forEach(r => r.classList.toggle('at', at.includes(r)));
+    };
+    const clear = () => {
+      at = [];
+      wf.classList.remove('wf-at'); track.classList.remove('wf-at');
+      rows.forEach(r => r.classList.remove('at'));
+    };
+    // Dragging across it zooms to that stretch: the server's own link for the
+    // unzoomed view, with the stretch added as offsets into the capture.
+    const sel = track.querySelector('.wf-activity-sel');
+    const pctOf = (e) => { const box = track.getBoundingClientRect(); return Math.min(100, Math.max(0, (e.clientX - box.left) / box.width * 100)); };
+    let from = null, dragged = false;
+    track.addEventListener('pointerdown', (e) => { if (e.button === 0) { from = pctOf(e); dragged = false; track.setPointerCapture(e.pointerId); e.preventDefault(); } });
+    track.addEventListener('pointermove', (e) => {
+      mark(e);
+      if (from === null) return;
+      const to = pctOf(e);
+      dragged = dragged || Math.abs(to - from) > 1;
+      sel.style.left = Math.min(from, to) + '%'; sel.style.width = Math.abs(to - from) + '%';
+      sel.hidden = !dragged;
+    });
+    track.addEventListener('pointerup', (e) => {
+      if (from === null) return;
+      const to = pctOf(e), a = Math.min(from, to), b = Math.max(from, to);
+      from = null;
+      if (!dragged) return;
+      sel.hidden = true;
+      const start = Number(track.dataset.from), span = Number(track.dataset.span);
+      const url = new URL(track.dataset.windowUrl, location.href);
+      url.searchParams.set('window', Math.round(start + span * a / 100) + '-' + Math.round(start + span * b / 100));
+      showView(url.toString());
+    });
+    track.addEventListener('mouseleave', clear);
+    track.addEventListener('click', (e) => {
+      if (dragged) { dragged = false; return; }
+      mark(e);
+      const visible = at.filter(r => r.dataset.expanded !== 'false');
+      const call = visible.find(r => CALLS.some(k => r.classList.contains(k))) || visible[visible.length - 1];
+      if (!call) return;
+      select(call.dataset.span);
+      call.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+  }
+
+  // A turn on the Turns row selects its row below.
+  document.querySelectorAll('.wf-turn').forEach(t => t.addEventListener('click', () => {
+    const row = byId.get(t.dataset.span);
+    if (!row) return;
+    select(t.dataset.span);
+    row.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }));
 
   if (location.hash.startsWith('#span=')) {
     const id = decodeURIComponent(location.hash.slice('#span='.length));

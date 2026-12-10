@@ -115,8 +115,10 @@
 @media (min-width: 900px) { .lb-chart-pair { grid-template-columns: 1fr 1fr; gap: 0; } .lb-chart-pair > :first-child { padding-right: 36px; } .lb-chart-pair > * + * { border-top: 0; border-left: 1px solid var(--border); padding: 0 0 0 36px; } }
 
 /* strips */
-.lb-srow { display: grid; grid-template-columns: 104px minmax(0, 1fr) 42px; gap: 10px; align-items: center; height: 38px; font-size: .88rem; }
-.lb-srow > :last-child { line-height: 1.15; }
+/* the name column fits a card's longest word, so a name wraps but is never under its track; one column for the card keeps its tracks aligned */
+[data-chart^="strips-"] { display: grid; grid-template-columns: minmax(104px, min-content) minmax(0, 1fr) 42px; column-gap: 10px; }
+.lb-srow { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 10px; align-items: center; height: 38px; font-size: .88rem; }
+.lb-srow > :is(:first-child, :last-child) { line-height: 1.15; }
 .lb-srow > :first-child { text-align: right; cursor: help; }
 .lb-srow > :last-child { font-weight: 600; color: var(--text); }
 .lb-srow small { display: block; color: var(--series-2); font-weight: 500; font-size: .72rem; line-height: 1; }
@@ -192,7 +194,7 @@ tr:hover .lb-medal .lb-disc { animation: lb-glow .9s ease-in-out .25s; }
   .lb-picks .lb-pick { flex: 1 1 100%; }
   .lb-picks select, .lb-picks .ui-select-trigger { flex: 1; width: auto; }
   .lb-picks > .muted { display: none; }
-  .lb-srow { grid-template-columns: 96px minmax(0, 1fr) 40px; }
+  [data-chart^="strips-"] { grid-template-columns: minmax(96px, min-content) minmax(0, 1fr) 40px; }
 }
 @media (max-width: 380px) {
   /* a narrow phone: tighter cells and a smaller logo keep Overall whole and a name on one line */

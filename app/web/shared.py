@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import glob
+import gzip
 import hashlib
 import ipaddress
 import secrets
@@ -363,14 +364,6 @@ def _job_for_request(job_id):
     return job if job is not None else _find_job(_jobs_for_request(), job_id)
 
 
-def _safe_dest(base: str, rel: str) -> str | None:
-    """Join *rel* onto *base*, refusing anything that escapes *base*."""
-    dest = os.path.normpath(os.path.join(base, rel))
-    if os.path.commonpath([base, dest]) != base:
-        return None
-    return dest
-
-
 @app.template_global()
 def view_query(filt, chart_filt):
     """Every argument a trial view is defined by, as one set of `url_for` kwargs.
@@ -455,6 +448,28 @@ app.jinja_env.globals["interface_id"] = lambda: INTERFACE
 @app.after_request
 def _send_interface(response):
     response.headers["X-Nullius-Interface"] = INTERFACE
+    return response
+
+
+# Text a page or a fragment fetch sends, gzipped when the browser takes it: a trial
+# page is ~400 KB of markup and ~40 KB compressed, which is most of a filter click
+# over a network. Files and streams pass through as they are.
+_COMPRESSED = {"text/html", "text/css", "text/plain", "text/csv", "text/javascript",
+               "application/javascript", "application/json", "image/svg+xml"}
+
+
+@app.after_request
+def _compress(response):
+    if (response.direct_passthrough or response.is_streamed or response.status_code != 200
+            or response.mimetype not in _COMPRESSED or "Content-Encoding" in response.headers
+            or "gzip" not in request.headers.get("Accept-Encoding", "")):
+        return response
+    body = response.get_data()
+    if len(body) < 1024:
+        return response
+    response.set_data(gzip.compress(body, compresslevel=5))
+    response.headers["Content-Encoding"] = "gzip"
+    response.vary.add("Accept-Encoding")
     return response
 
 

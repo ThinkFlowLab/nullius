@@ -22,21 +22,25 @@ _SEGMENTS = (
     ("llm", "LLM", "llm_ns"),
     ("tool", "Tool", "tool_ns"),
     ("reasoning", "Reasoning", "reasoning_ns"),
-    ("idle", "Idle", "idle_ns"),
+    ("idle", "Waiting", "idle_ns"),   # for a user, simulated or a person to approve
 )
 
-# The residual is a segment like any other once it reaches a strip, and both
-# `segments_of` and `Breakdown.compared_to` need to name and order it.
+
+def category_name(key: str) -> str:
+    """A segment's name, as the strip shows it."""
+    return next((name for k, name, _ in _SEGMENTS if k == key), key)
+
+# The residual is a segment like any other once it reaches a strip, and
+# `segments_of` needs to name it.
 _UNACCOUNTED = ("unaccounted", "Unaccounted")
-_SEGMENT_LABELS = {key: label for key, label, _ in _SEGMENTS} | {_UNACCOUNTED[0]: _UNACCOUNTED[1]}
-_SEGMENT_ORDER = [key for key, _, _ in _SEGMENTS] + [_UNACCOUNTED[0]]
 
 # What a span's own time counts toward when a breakdown has to be recomputed for
 # a filtered view. The structural kinds are absent on purpose: `session`,
 # `subagent` and `group` bracket their children, so charging them would claim the
 # children's work as their own, and `output` is text produced inside a call that
-# is already counted as `llm`.
-_KIND_CATEGORY = {"llm_request": "llm", "reasoning": "reasoning", "tool": "tool"}
+# is already counted as `llm`. While a model plays the benchmark's user
+# (`simulated_user`), the agent waits for its next message: waiting.
+_KIND_CATEGORY = {"llm_request": "llm", "reasoning": "reasoning", "tool": "tool", "simulated_user": "idle"}
 
 # Priority for `partition`. A tool that only waits for a human beats real work,
 # and both beat the LLM call they happened inside of.
@@ -153,33 +157,8 @@ class Breakdown:
     def segments(self) -> list:
         return segments_of(self)
 
-    def compared_to(self, other: "Breakdown") -> list:
-        """`segments`, each carrying `delta_ns` against *other*.
-
-        Both sides come from this
-        same partition, so every delta is the filter's doing and nothing else —
-        whereas the difference against the producer's reported strip mixes the
-        filter up with two different ways of accounting for the same run, and on
-        a log-derived trace those disagree by minutes, not milliseconds.
-
-        A category the filter emptied keeps its entry at 0ns: dropping it would
-        hide the largest thing the filter did.
-        """
-        was = {seg["key"]: seg["ns"] for seg in other.segments}
-        out = self.segments
-        here = {seg["key"] for seg in out}
-        out.extend(
-            {"key": key, "label": _SEGMENT_LABELS[key], "ns": 0, "pct": 0.0}
-            for key in was
-            if key not in here
-        )
-        out.sort(key=lambda seg: _SEGMENT_ORDER.index(seg["key"]))
-        for seg in out:
-            seg["delta_ns"] = seg["ns"] - was.get(seg["key"], 0)
-        return out
-
     def as_totals(self) -> dict:
-        """The ``totals`` block to write into a saved filtered trace."""
+        """As a trace document's ``totals`` block."""
         return {
             "wall_ns": self.wall_ns,
             "llm_ns": self.llm_ns,

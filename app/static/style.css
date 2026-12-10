@@ -72,7 +72,9 @@
      stacks kinds in arbitrary vertical order, so the palette has to survive
      ALL-PAIRS separation under dichromacy, not the adjacent-pair standard most
      palettes are validated against, and nothing past three categorical hues
-     clears that in both themes.
+     clears that in both themes. The one exception is --span-wait, the
+     simulated user's yellow, which the light theme cannot keep apart under
+     dichromacy (the owner's choice; the test exempts it there).
 
      reasoning and output are steps of the LLM blue rather than hues of their
      own. The structural kinds (session,
@@ -86,6 +88,7 @@
   --span-tool: #d95926;
   --span-subagent: #06b77f;
   --span-neutral: #8b95a5;
+  --span-wait: #f2cc4a;        /* the agent waiting on the simulated user */
 
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   --sans: "IBM Plex Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -152,6 +155,7 @@
   --span-tool: #e1602d;
   --span-subagent: #005c3e;
   --span-neutral: #69727f;
+  --span-wait: #9a7400;        /* below the dichromacy floor here: its name and place between turns carry it */
 }
 
 /* Optional dark surfaces; outcome, tool and trace colours retain their roles. */
@@ -682,8 +686,7 @@ button.seg:hover { filter: brightness(1.25); }
 .overview-tiles > .panel { margin: 0; padding: .85rem 1rem; }
 .overview-tiles h3 { margin: 0 0 .6rem; }
 .overview-tiles .bar.phases { height: 8px; }
-.overview-tiles .legend { gap: .3rem; margin-top: .6rem; }
-.overview-tiles .legend .chip { font-size: .72rem; padding: .12rem .5rem; }
+.overview-tiles .legend { margin-top: .6rem; }
 .chip.ph-other { color: var(--text-dim); }
 .chip.ph-other::before { background: var(--text-faint); }
 .chip.ph-env::before { background: var(--rate_limited); }
@@ -730,22 +733,32 @@ button.seg:hover { filter: brightness(1.25); }
    legend, not a palette. A column answers the pointer over the strip's whole
    height and its gap, so moving along the calls never drops out; columns
    narrow and then touch, so a run of any length fits its panel. */
-.spark { display: flex; height: 64px; margin-top: .4rem; }
+/* The strip's frame: its largest prompt at the top line, 0 at the baseline, the first and last call under it. */
+.spark-chart { display: grid; grid-template-columns: auto 1fr; column-gap: .6rem; margin-top: .4rem; }
+.spark-chart .spark { grid-row: 1 / 3; grid-column: 2; }
+.spark-y { grid-column: 1; text-align: right; font-variant-numeric: tabular-nums; line-height: 1; }
+.spark-zero { align-self: end; }
+.spark-x { grid-column: 2; display: flex; justify-content: space-between; margin-top: .3rem; font-variant-numeric: tabular-nums; }
+.spark {
+  display: flex; height: 88px; padding-top: 1px; box-sizing: content-box;
+  border-top: 1px dashed var(--border-soft); border-bottom: 1px solid var(--border);
+}
 .spark-col {
   display: flex; flex-direction: column; justify-content: flex-end;
-  flex: 0 1 12px; min-width: 0; cursor: help; transition: opacity .12s;
+  flex: 1 1 0; min-width: 0; cursor: help; transition: opacity .12s;
 }
 .spark:has(.spark-col:hover) .spark-col:not(:hover) { opacity: .35; }
-.spark-col > span { margin-right: clamp(0px, (100% - 5px) * 999, 2px); }   /* a gap while the column can afford one */
+.spark-col > span { margin-right: clamp(0px, (100% - 9px) * 999, 4px); }   /* a gap while the column can afford one */
 .spark-col > :first-child { border-radius: 2px 2px 0 0; }
 .sp-fresh { background: var(--accent); }
-.sp-cached { background: var(--text-faint); opacity: .5; }
+.sp-cached { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 .chip.sp-fresh-chip::before { background: var(--accent); }
-.chip.sp-cached-chip::before { background: var(--text-faint); }
+.chip.sp-cached-chip::before { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 /* one call's tokens, when there is no growth to chart: from cache, new, written */
-.mix-bar { display: flex; height: 14px; margin: .5rem 0 .6rem; border-radius: 3px; overflow: hidden; background: var(--surface-2, transparent); }
+/* the same bar as Where the time went beside it */
+.mix-bar { display: flex; width: 100%; height: 12px; gap: 1px; margin: .5rem 0 .85rem; border-radius: 99px; overflow: hidden; background: var(--surface-2, transparent); }
 .mix-bar > span { min-width: 3px; }
-.mix-cached { background: var(--text-faint); opacity: .5; }
+.mix-cached { background: color-mix(in srgb, var(--accent) 35%, var(--surface-2)); }
 .mix-new { background: var(--accent); }
 .mix-out { background: var(--accent-strong); }
 .chip.mix-out-chip::before { background: var(--accent-strong); }
@@ -775,7 +788,7 @@ button.seg:hover { filter: brightness(1.25); }
    construction and a tick at 50% lands over the middle of every bar. */
 .wf-head, .wf-row {
   display: grid;
-  grid-template-columns: 300px 1fr 5.5rem;
+  grid-template-columns: var(--wf-name, 300px) 1fr 5.5rem;
   gap: .5rem;
   align-items: center;
 }
@@ -796,9 +809,38 @@ button.seg:hover { filter: brightness(1.25); }
 @media (max-width: 640px) {
   .wf-head, .wf-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 5.5rem; }
   .wf-tick:not(:first-child):not(:last-child) { display: none; }
+  .wf-resize { display: none; }
 }
 
 .wf-row { min-height: 24px; position: relative; }
+.wf-activity { border-bottom: 1px solid var(--border-soft); padding: .2rem 0; }
+.wf-row.wf-turns { padding: .5rem 0 .45rem; border-bottom: 1px solid var(--border-soft); }
+.wf-row.wf-turns:hover { background: none; }
+.wf-turns-track { position: relative; height: 16px; }
+.wf-turn {
+  position: absolute; top: 0; bottom: 0; left: var(--left); width: var(--width); min-width: 2px;
+  display: flex; align-items: center; justify-content: center; line-height: 1;
+  overflow: hidden; border-radius: 3px; cursor: pointer;
+  background: var(--span-neutral); color: var(--bg);
+}
+.wf-row.wf-activity:hover { background: none; }
+.wf-activity-track { position: relative; cursor: crosshair; }
+.wf-activity-chart { width: 100%; height: 40px; display: block; }
+.wf-activity-sel {
+  position: absolute; top: 0; bottom: 0; pointer-events: none;
+  background: var(--accent-soft); border: 1px solid var(--accent);
+}
+.wf-activity-sel[hidden] { display: none; }
+.wf-activity-track.wf-at::after, .wf.wf-at .wf-track::after {
+  content: ""; position: absolute; top: -7px; bottom: -7px; left: var(--at); width: 1px;
+  background: var(--text-dim); pointer-events: none;
+}
+.wf.wf-at .wf-row:not(.at) { opacity: .35; }
+.wf.wf-at .wf-row.at { background: var(--surface-2); }
+.wf-activity-chart rect.tt-llm { fill: var(--span-llm); }
+.wf-activity-chart rect.tt-tool { fill: var(--span-tool); }
+.wf-activity-chart rect.tt-reasoning { fill: var(--span-reasoning); }
+.wf-activity-chart rect.tt-idle { fill: var(--span-wait); }
 .wf-row:hover { background: var(--surface-2); }
 .wf-row.selected { background: var(--accent-soft); }
 
@@ -818,8 +860,19 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-label {
   border: none; background: none; padding: 0; cursor: pointer;
   color: var(--text); font: inherit; text-align: left;
-  min-width: 0; white-space: normal; overflow-wrap: anywhere;
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* The name column's edge, a line from the header to the last row: drag it, or arrow it. */
+.wf-panel { position: relative; }
+.wf-resize {
+  position: absolute; width: 9px; margin-left: -4px;
+  cursor: col-resize; touch-action: none; z-index: 1;
+}
+.wf-resize::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 4px;
+  border-left: 1px solid var(--border); border-right: 1px solid var(--border);
+}
+.wf-resize:is(:hover, :focus-visible, .dragging)::after { border-color: var(--accent); }
 .wf-row.selected .wf-label { font-weight: 500; }
 
 .wf-track {
@@ -846,6 +899,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-row.k-reasoning { --c: var(--span-reasoning); }
 .wf-row.k-output { --c: var(--span-output); }
 .wf-row.k-tool { --c: var(--span-tool); }
+.wf-row.k-simulated_user { --c: var(--span-wait); }
 .wf-row.k-subagent { --c: var(--span-subagent); }
 /* A group brackets the call inside it and contributes no time of its own, so it
    takes the structural grey rather than the tool hue — otherwise the wrapper and
@@ -856,6 +910,8 @@ button.seg:hover { filter: brightness(1.25); }
 /* texture = timing quality. `outline` rather than `border` throughout: a border
    participates in layout and would widen a percentage-positioned bar. */
 .wf-row.q-measured .wf-bar { background: var(--c); }
+/* An open parent steps back behind its children; collapsed, it stands for them again. */
+.wf-row.q-measured:has(> .wf-gutter .wf-chev):not(.collapsed) .wf-bar { background: color-mix(in srgb, var(--c) 40%, var(--surface-2)); }
 .wf-row.q-inferred .wf-bar {
   background-color: color-mix(in srgb, var(--c) 22%, transparent);
   background-image: repeating-linear-gradient(45deg,
@@ -886,7 +942,7 @@ button.seg:hover { filter: brightness(1.25); }
   font-size: .8rem; white-space: nowrap;
 }
 
-.wf-toolbar { display: flex; gap: .6rem; align-items: center; }
+.wf-toolbar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: flex-end; margin-bottom: .75rem; }
 
 /* legend swatches reuse .chip's dot */
 .chip.k-llm_request::before { background: var(--span-llm); }
@@ -894,6 +950,8 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.k-output::before { background: var(--span-output); }
 .chip.k-tool::before { background: var(--span-tool); }
 .chip.k-subagent::before { background: var(--span-subagent); }
+.chip.k-simulated_user::before { background: var(--span-wait); }
+.chip.k-model_list::before,
 .chip.k-session::before,
 .chip.k-user_message::before,
 .chip.k-compaction::before,
@@ -910,7 +968,7 @@ button.seg:hover { filter: brightness(1.25); }
 .tt-llm { background: var(--span-llm); }
 .tt-tool { background: var(--span-tool); }
 .tt-reasoning { background: var(--span-reasoning); }
-.tt-idle { background: var(--rate_limited); }
+.tt-idle { background: var(--span-wait); }
 /* The categories are not expected to close, so the gap is named rather than
    left blank. Same hatch as .ph-other on the phase bar directly above it —
    both mean "time nothing accounted for", and two different-looking
@@ -924,18 +982,30 @@ button.seg:hover { filter: brightness(1.25); }
 .chip.tt-llm::before { background: var(--span-llm); }
 .chip.tt-tool::before { background: var(--span-tool); }
 .chip.tt-reasoning::before { background: var(--span-reasoning); }
-.chip.tt-idle::before { background: var(--rate_limited); }
+.chip.tt-idle::before { background: var(--span-wait); }
 .chip.tt-unaccounted::before { background: var(--text-faint); }
 .chip.tt-llm, .chip.tt-tool, .chip.tt-reasoning,
 .chip.tt-idle, .chip.tt-unaccounted { color: var(--text-dim); }
 
-.cov-in { background: var(--accent); }
-.cov-out {
-  background:
-    repeating-linear-gradient(45deg,
-      color-mix(in srgb, var(--text-faint) 55%, transparent) 0 3px,
-      color-mix(in srgb, var(--text-faint) 20%, transparent) 3px 6px);
-}
+.trace-coverage { grid-template-columns: 1fr; }
+.trace-top { display: flex; gap: 1.5rem; margin: 1.5rem 0; }
+.trace-top > .panel { margin: 0; padding-bottom: 1.1rem; display: flex; flex-direction: column; }
+.trace-coverage { flex: 1; }
+.trace-coverage > div { display: flex; flex-direction: column; height: 100%; }
+.tb-strip { margin: .4rem 0 1.3rem; }
+/* Taller than its content beside the gauge: the strip and chips sit in the middle of what is left under the title. */
+.trace-top > .panel > .tb-strip { margin-top: auto; }
+.trace-top > .panel:has(> .tb-strip)::after { content: ""; margin-top: auto; }
+.trace-top > .panel:last-child { flex: 1; min-width: 0; }
+@media (max-width: 700px) { .trace-top { flex-direction: column; } }
+.trace-coverage dd { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7rem; margin-top: .6rem; }
+.cov-gauge { display: grid; width: 6.5rem; }
+.cov-gauge > * { grid-area: 1 / 1; }
+.cov-gauge svg { width: 100%; height: auto; display: block; }
+.cov-gauge > span { align-self: end; justify-self: center; }
+.cov-track, .cov-fill { fill: none; stroke-width: 12; stroke-linecap: round; }
+.cov-track { stroke: var(--border-soft); }
+.cov-fill { stroke: var(--accent); }
 
 /* ---- selected-span detail ---- */
 .wf-detail { min-height: 4rem; }
@@ -995,6 +1065,49 @@ button.seg:hover { filter: brightness(1.25); }
 .bar.phases:has(~ .legend .chip.ph-verify:hover) .seg.ph-verify,
 .bar.phases:has(~ .legend .chip.ph-other:hover) .seg.ph-other {
   transform: scaleY(1.35); z-index: 2;
+}
+/* The time breakdown: a chip or its segment, hovered, gives one look either way:
+   the segment raised as on its own hover, its chip lit, the rest faded. */
+.bar.strip + .legend .chip { transition: opacity .12s ease, border-color .12s ease, color .12s ease; }
+@media (prefers-reduced-motion: reduce) { .bar.strip + .legend .chip { transition: none; } }
+.bar.strip:has(+ .legend .chip.tt-llm:hover) .seg:not(.tt-llm),
+.bar.strip:has(+ .legend .chip.tt-tool:hover) .seg:not(.tt-tool),
+.bar.strip:has(+ .legend .chip.tt-reasoning:hover) .seg:not(.tt-reasoning),
+.bar.strip:has(+ .legend .chip.tt-idle:hover) .seg:not(.tt-idle),
+.bar.strip:has(+ .legend .chip.tt-unaccounted:hover) .seg:not(.tt-unaccounted),
+.bar.strip:has(.seg.tt-llm:hover) .seg:not(.tt-llm),
+.bar.strip:has(.seg.tt-tool:hover) .seg:not(.tt-tool),
+.bar.strip:has(.seg.tt-reasoning:hover) .seg:not(.tt-reasoning),
+.bar.strip:has(.seg.tt-idle:hover) .seg:not(.tt-idle),
+.bar.strip:has(.seg.tt-unaccounted:hover) .seg:not(.tt-unaccounted) {
+  opacity: .12;
+}
+.bar.strip:has(+ .legend .chip.tt-llm:hover) .seg.tt-llm,
+.bar.strip:has(+ .legend .chip.tt-tool:hover) .seg.tt-tool,
+.bar.strip:has(+ .legend .chip.tt-reasoning:hover) .seg.tt-reasoning,
+.bar.strip:has(+ .legend .chip.tt-idle:hover) .seg.tt-idle,
+.bar.strip:has(+ .legend .chip.tt-unaccounted:hover) .seg.tt-unaccounted {
+  transform: scaleY(1.5); z-index: 2; border-radius: 3px;
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--text);
+}
+.bar.strip:has(+ .legend .chip.tt-llm:hover) + .legend .chip:not(.tt-llm),
+.bar.strip:has(+ .legend .chip.tt-tool:hover) + .legend .chip:not(.tt-tool),
+.bar.strip:has(+ .legend .chip.tt-reasoning:hover) + .legend .chip:not(.tt-reasoning),
+.bar.strip:has(+ .legend .chip.tt-idle:hover) + .legend .chip:not(.tt-idle),
+.bar.strip:has(+ .legend .chip.tt-unaccounted:hover) + .legend .chip:not(.tt-unaccounted),
+.bar.strip:has(.seg.tt-llm:hover) + .legend .chip:not(.tt-llm),
+.bar.strip:has(.seg.tt-tool:hover) + .legend .chip:not(.tt-tool),
+.bar.strip:has(.seg.tt-reasoning:hover) + .legend .chip:not(.tt-reasoning),
+.bar.strip:has(.seg.tt-idle:hover) + .legend .chip:not(.tt-idle),
+.bar.strip:has(.seg.tt-unaccounted:hover) + .legend .chip:not(.tt-unaccounted) {
+  opacity: .4;
+}
+.bar.strip:has(.seg.tt-llm:hover) + .legend .chip.tt-llm,
+.bar.strip:has(.seg.tt-tool:hover) + .legend .chip.tt-tool,
+.bar.strip:has(.seg.tt-reasoning:hover) + .legend .chip.tt-reasoning,
+.bar.strip:has(.seg.tt-idle:hover) + .legend .chip.tt-idle,
+.bar.strip:has(.seg.tt-unaccounted:hover) + .legend .chip.tt-unaccounted {
+  color: var(--text); border-color: var(--text-faint);
 }
 .legend .chip:hover { cursor: help; }
 
@@ -1278,6 +1391,40 @@ input[type=text].invalid:focus { box-shadow: inset 0 0 0 1px var(--bad); }
    through, because a chip that only dimmed read as "disabled", not "excluded". */
 .legend.facets { max-height: 10.5rem; overflow-y: auto; margin-bottom: 0; }
 a.chip { text-decoration: none; }
+/* The Filter card: one row per kind, its name and count, then its labels. */
+.facet-groups { display: grid; gap: .7rem; }
+.facet-group { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 1rem; align-items: start; }
+.facet-group { --c: var(--span-neutral); }
+.facet-group.k-llm_request { --c: var(--span-llm); }
+.facet-group.k-reasoning { --c: var(--span-reasoning); }
+.facet-group.k-output { --c: var(--span-output); }
+.facet-group.k-tool { --c: var(--span-tool); }
+.facet-group.k-subagent { --c: var(--span-subagent); }
+.facet-group.k-simulated_user { --c: var(--span-wait); }
+.facet-head { display: flex; align-items: center; gap: .45rem; padding-top: .35rem; }
+.facet-head::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.facet-head a { color: var(--text); text-decoration: none; }
+.facet-head a:hover { text-decoration: underline; }
+.facet-head .muted { margin-left: auto; }
+.facet-group .legend.facets { margin: 0; max-height: none; overflow: visible; }
+.facet-fold { display: contents; }
+/* A filter click, answered before the new view arrives. */
+#trial-trace .wf { transition: opacity .12s ease; }
+#trial-trace[aria-busy="true"] .wf { opacity: .6; }
+#trial-trace .wf-row.wf-leaving { opacity: .15; }
+@media (prefers-reduced-motion: reduce) { #trial-trace .wf { transition: none; } }
+.facet-fold:not([open])::details-content { display: none; }
+.facet-fold[open]::details-content { display: contents; }
+.facet-fold > summary { list-style: none; cursor: pointer; }
+.facet-fold > summary::-webkit-details-marker { display: none; }
+.facet-group.all-off .facet-head { opacity: .45; }
+.facet-group.left-out { margin-top: 1rem; padding-top: .9rem; border-top: 1px solid var(--border-soft); }
+.facet-group.left-out .facet-head::before { content: none; }
+.facet-group.left-out .legend { align-items: center; }
+.left-out .chip .ic { width: .8em; height: .8em; margin-left: .1rem; }
+.left-out .chip.leaving { opacity: .3; }
+@media (max-width: 700px) { .facet-group { grid-template-columns: 1fr; gap: .4rem; } }
+
 .chip.off {
   border-style: dashed; color: var(--text-faint);
   text-decoration: line-through; text-decoration-color: var(--text-faint);
@@ -1300,16 +1447,10 @@ a.chip { text-decoration: none; }
 
 .wf-actions { display: flex; gap: 1rem; flex-wrap: wrap; margin: .5rem 0 0; font-size: .82rem; }
 
-.wf-save { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; margin: .9rem 0 0; }
-.wf-save label { font-size: .84rem; color: var(--text-dim); }
-.wf-save input[type=text] {
-  flex: 0 1 20rem; font-size: .84rem; padding: .45rem .6rem; border-radius: 6px;
-}
 
 /* A filtered breakdown carries the change against the unfiltered one. Colour is
    not the signal — a shorter category is not "good" — so both directions use the
    same faint treatment and only the sign distinguishes them. */
-.chip .delta { color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 /* ---- distribution charts ---- */
 /* Four charts, two to a row where they fit, all on the page: nothing here scrolls.
@@ -1330,10 +1471,6 @@ a.chip { text-decoration: none; }
   background: var(--chart-surface);
 }
 .chart figcaption { display: flex; flex-direction: column; gap: .1rem; font-size: .84rem; line-height: 1.35; }
-.chart figcaption .small { font-size: .75rem; }
-.ch-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .45rem; margin-top: .5rem; }
-.ch-value { font-size: 1.65rem; font-weight: 600; line-height: 1.15; letter-spacing: -.01em; color: var(--text); }
-.ch-unit { font-size: .78rem; color: var(--text-dim); }
 
 /* The plot's height is its own, and the value axis stands to its right. */
 .chart-plot { --gutter: 2.7rem; padding-right: var(--gutter); }
@@ -1350,9 +1487,7 @@ a.chip { text-decoration: none; }
 .ch-x .end { transform: translateX(-100%); }
 .ch-x-title { margin: .15rem 0 0; font-size: .7rem; line-height: 1.3; text-align: center; color: var(--text-faint); }
 
-.chart-legend { margin: 0; gap: .3rem; }
-.chart-legend .chip { border-color: var(--text-faint); background: var(--surface); color: var(--text); }
-.chart-legend a.chip:hover { border-color: var(--accent); }
+.chart-legend { margin: 0; }
 .chart-note { margin: 0; font-size: .72rem; }
 .chart-foot { margin: .8rem 0 0; }
 
@@ -1365,8 +1500,23 @@ a.chip { text-decoration: none; }
 .chart .k-output { --c: var(--span-output); }
 .chart .k-tool { --c: var(--span-tool); }
 .chart .k-subagent { --c: var(--span-subagent); }
-.chart .k-session, .chart .k-user_message, .chart .k-compaction,
+.chart .k-simulated_user { --c: var(--span-wait); }
+.chart .k-session, .chart .k-user_message, .chart .k-compaction, .chart .k-model_list,
 .chart .k-group { --c: var(--span-neutral); }
+/* A chip, hovered, fades the other kinds, as the time strip's chips do. */
+.chart:has(.chart-legend .chip.k-llm_request:hover) :is(.ch-seg, .ch-line):not(.k-llm_request),
+.chart:has(.chart-legend .chip.k-reasoning:hover) :is(.ch-seg, .ch-line):not(.k-reasoning),
+.chart:has(.chart-legend .chip.k-output:hover) :is(.ch-seg, .ch-line):not(.k-output),
+.chart:has(.chart-legend .chip.k-tool:hover) :is(.ch-seg, .ch-line):not(.k-tool),
+.chart:has(.chart-legend .chip.k-subagent:hover) :is(.ch-seg, .ch-line):not(.k-subagent),
+.chart:has(.chart-legend .chip.k-simulated_user:hover) :is(.ch-seg, .ch-line):not(.k-simulated_user),
+.chart:has(.chart-legend .chip.k-model_list:hover) :is(.ch-seg, .ch-line):not(.k-model_list),
+.chart:has(.chart-legend .chip.k-session:hover) :is(.ch-seg, .ch-line):not(.k-session),
+.chart:has(.chart-legend .chip.k-user_message:hover) :is(.ch-seg, .ch-line):not(.k-user_message),
+.chart:has(.chart-legend .chip.k-compaction:hover) :is(.ch-seg, .ch-line):not(.k-compaction),
+.chart:has(.chart-legend .chip.k-group:hover) :is(.ch-seg, .ch-line):not(.k-group) {
+  opacity: .12;
+}
 
 /* Bars: each fills its bin, since the bins are one continuous axis and a bar is the
    range it stands on; rounded only at the data end, and split from the segment below

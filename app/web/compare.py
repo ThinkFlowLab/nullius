@@ -314,7 +314,7 @@ def compare_detail(row, jobs):
         field("Env / Verify", [fmt_phase(t) for t in row],
              [phase_total(t) for t in row], "lower",
              "Container build / verifier run"),
-        field("Trace steps", [_dash(s.get("steps")) for s in stats],
+        field("Steps", [_dash(s.get("steps")) for s in stats],
              hint="Trajectory steps; not ranked, fewer isn't inherently better"),
         field("Tool calls", [_dash(s.get("calls")) for s in stats],
              hint="Real calls; writer placeholders excluded; not ranked"),
@@ -657,7 +657,7 @@ def trace_panel(t, chart_filter=None):
     """One side's trace on the task page: its charts and strips, or why not.
 
     Reads the producer's own ``trace.json`` unfiltered — the compare page has no
-    ``hide`` control, so there is nothing for a saved view to differ by. The
+    ``hide`` control. The
     charts go through :func:`charts.charts_for`, which is :func:`charts.charts_of`
     over that trace's own samples, so a side here shows the numbers the trial's
     own page shows for it. Each side is loaded on its own and never pooled: two trials never

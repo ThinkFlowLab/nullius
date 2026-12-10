@@ -37,6 +37,14 @@ class MultimodalMessages(unittest.TestCase):
         self.assertEqual(t.last_agent_message, "A cat.")
 
 
+class StepCount(unittest.TestCase):
+    def test_only_the_agents_own_steps_count(self):
+        t = _load([{"step_id": 1, "source": "system", "message": "rules"}, {"step_id": 2, "source": "user", "message": "hi"},
+                   {"step_id": 3, "source": "agent", "message": "hello"}, {"step_id": 4, "source": "user", "message": "bye"},
+                   {"step_id": 5, "source": "agent", "message": "bye"}])
+        self.assertEqual((t.n_steps, len(t.steps)), (2, 5))
+
+
 class StepDurations(unittest.TestCase):
     def test_durations_from_real_timestamps(self):
         tr = _load(
@@ -360,6 +368,13 @@ class McpTools(unittest.TestCase):
         self.assertEqual(trajectory.categorize("mcp.fs.read_file"), "read")
         self.assertEqual(trajectory.categorize("mcp.sh.run_shell"), "execute")
 
+    def test_a_shell_command_title_is_categorised_by_its_program(self):
+        for title, category in (("head -20 solution.py", "read"), ("sed -n 1,9p a.py", "read"), ("sed -i 's/a/b/' a.py", "edit"),
+                                ("grep -n x a.py", "search"), ("head", "other"), ("python3 -m pytest", "execute"),
+                                ("sed -e 's/a/b/' -i f.py", "edit"), ("sed --in-place 's/a/b/' f.py", "edit"), ("sed -Ei 's/a/b/' f.py", "edit"),
+                                ("cat > a.py << 'EOF'", "edit")):
+            self.assertEqual(trajectory.categorize(title), category, title)
+
     def test_tools_folds_each_tool_once_with_its_failures_and_time(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", dir=os.environ.get("TMPDIR"), delete=False) as f:
             self.addCleanup(os.unlink, f.name)
@@ -372,7 +387,7 @@ class McpTools(unittest.TestCase):
             ]}, f)
         tools = trajectory.load(f.name).tools
         self.assertEqual([(t["server"], t["name"], t["category"], t["calls"], t["ns"]) for t in tools],
-                         [("kit", "get_code", "lookup", 2, 3 * 10**9), ("", "Bash", "execute", 1, None)])
+                         [("kit", "get code", "lookup", 2, 3 * 10**9), ("", "Bash", "execute", 1, None)])
         self.assertEqual(tools[0]["spellings"], ["kit_get_code", "kit: get code"])
         self.assertEqual(tools[0]["failed"], 1)
 

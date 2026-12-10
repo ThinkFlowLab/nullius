@@ -74,6 +74,26 @@ def mcp_tool(function_name: str, servers=()) -> tuple | None:
     return None
 
 
+# A shell command an agent titles its call with (Codex's ``head -20 solution.py``): what its program does.
+_COMMANDS = {**dict.fromkeys(("head", "tail", "cat", "less", "more", "wc", "nl"), "read"),
+             **dict.fromkeys(("grep", "rg", "find", "ls", "tree"), "search")}
+
+
+# A word shaped like a path: a root, a URL or ``./``, or a file's name with its extension at the end.
+_PATH = re.compile(r"(?:file://)?(?:/|\./|~/)?(?:[\w.@+-]+/)+[\w.@+-]+")
+
+
+def short_title(title: str) -> str:
+    """A tool's title for its row and its filter chip: each path as its last part
+    (``Fetching file:///var/tmp/run/calc.py``: ``Fetching calc.py``). A word only slashes make, a
+    ``sed`` script (``s/a/b/g``, ``/def/a``) say, is no path. The whole title stays as it was given."""
+    def last(word):
+        w = word.group()
+        rooted = w.startswith(("/", "file://", "./", "~/"))
+        return w.rsplit("/", 1)[-1] if _PATH.fullmatch(w) and (rooted or "." in w.rsplit("/", 1)[-1]) else w
+    return re.sub(r"[^\s'\"]+", last, title)
+
+
 def categorize(function_name: str, servers=()) -> str:
     """The coarse category of a tool call - the one key comparable across agents.
 
@@ -84,6 +104,13 @@ def categorize(function_name: str, servers=()) -> str:
         words = tool[1].lower().split("_")
         if not _CODE_WORDS.intersection(words):
             return "lookup" if words[0] in _LOOKUP_WORDS else "change" if words[0] in _CHANGE_WORDS else "other"
+    words = (function_name or "").split()
+    writes = ">" in (function_name or "")                      # a redirect writes a file: ``cat > a.py << EOF``
+    if len(words) > 1 and words[0] in _COMMANDS:
+        return "edit" if writes else _COMMANDS[words[0]]
+    if len(words) > 1 and words[0] == "sed":
+        in_place = any(w.startswith("--in-place") or (w.startswith("-") and not w.startswith("--") and "i" in w[1:]) for w in words[1:])
+        return "edit" if in_place or writes else "read"
     for name, pat in _CATEGORY_RULES:
         if pat.search(tool[1] if tool else function_name or ""):
             return name
@@ -366,7 +393,9 @@ class Trajectory:
         by server, the most called first. ``ns`` is ``None`` when no call has a clock."""
         rows: dict = {}
         for c in self.calls:
-            row = rows.setdefault((c["server"], c["tool"]), {"server": c["server"], "name": c["tool"], "category": c["category"],
+            # a benchmark's tool in words, as the trace names it; another by its title, its paths short
+            name = c["tool"].replace("_", " ") if c["server"] else short_title(c["tool"])
+            row = rows.setdefault((c["server"], c["tool"]), {"server": c["server"], "name": name, "category": c["category"],
                                                               "calls": 0, "failed": 0, "ns": None, "spellings": []})
             row["calls"] += 1
             row["failed"] += 1 if c["failure"] else 0
@@ -658,7 +687,8 @@ def _parse(data) -> Trajectory:
     cache = _cache_accounting(token_series, data.get("final_metrics") or {})
 
     return Trajectory(
-        n_steps=len(steps_out),
+        # The agent's own steps: the user's and the system's messages are not its work.
+        n_steps=sum(1 for s in steps_out if s.source not in ("user", "system")),
         steps=steps_out,
         category_freq=category_freq,
         n_tool_calls=n_tool_calls,
