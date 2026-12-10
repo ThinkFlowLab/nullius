@@ -226,6 +226,7 @@
         if (schema.local) await stages.checkPrereq();
         const b = mount.querySelector('#nb-run');
         if (b && !why()) await stages.on(event || {type: 'click', target: b});   // else its title says why: an error, or a machine short
+        leaving = !!b && b.disabled && !why();      // left disabled with nothing to say: started, the page on its way to the job
       } finally { if (!leaving) { running = false; hold(); } }
     }
     document.addEventListener('change', e => {
