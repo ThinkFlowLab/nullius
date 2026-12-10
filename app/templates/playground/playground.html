@@ -116,8 +116,10 @@
       {%- endfor %}
       {% if not was %}<span aria-current="true">New task</span>{% endif %}
     </nav>
-    {% if local %}<button type="submit" form="{{ form }}" class="btn ghost sm pg-end">Save</button>{% endif %}
-    {% if stages %}<button type="button" class="btn{{ '' if local else ' pg-end' }}" id="nb-run" data-held disabled><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span> Run</span></button>{% endif %}
+    <span class="pg-pick pg-end">
+      {%- if local %}<button type="submit" form="{{ form }}" class="btn ghost sm">Save</button>{% endif %}
+      {%- if stages %}<button type="button" class="btn" id="nb-run" data-held disabled><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span> Run</span></button>{% endif -%}
+    </span>
   </div>
 
   {% if stages %}

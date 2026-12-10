@@ -24,7 +24,7 @@
 .pg-said > :empty { display: none; }
 .pg-said .nb-note { padding: 0; }
 .pg-bar { border-bottom: 0; }
-.pg-tabs { flex-wrap: wrap; }
+.pg-tabs { flex: 1 1 12rem; max-width: max-content; flex-wrap: wrap; }   /* beside +, its tabs wrapping inside */
 .pg-tabs > * { gap: 6px; }
 .pg-tabs a { color: inherit; }
 .pg-editor:focus-visible { outline-offset: -2px; }   /* inside the frame */
