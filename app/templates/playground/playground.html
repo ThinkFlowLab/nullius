@@ -103,7 +103,7 @@
     <div class="std-add-fields pg-data-row" data-pg-row>
       <input type="text" name="data_name" value="{{ d }}" aria-label="Name" placeholder="Name" spellcheck="false" autocomplete="off"{{ ro }}>
       <input type="text" name="data_path" value="{{ path }}" list="pg-dirs" aria-label="Path on the application host" placeholder="Path on the application host" spellcheck="false" autocomplete="off"{{ ro }}>
-      <span class="muted small">{% if s %}{{ s.files }} files, {{ s.bytes }} bytes{% endif %}</span>
+      <span class="muted small">{% if s %}{{ size(s) }}{% endif %}</span>
       {% if local %}<button type="button" class="icon-btn" data-pg-remove aria-label="Remove {{ d }}" title="Remove"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>{% endif %}
     </div>
     {% endfor %}

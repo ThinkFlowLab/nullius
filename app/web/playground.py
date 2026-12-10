@@ -56,7 +56,7 @@ def _page(key: str, task: dict, was: str = "", new: bool = False, rows: list = N
                            sizes=doc["data"], blocked=_blocked(key, doc["tasks"]), task=task, was=was,
                            rows=rows if rows is not None else [(d, "") for d in task.get("data") or []],
                            own=store.own_image(task.get("environment")), verifiers=store.VERIFIERS, software=store.SOFTWARE,
-                           environments=store.ENVIRONMENTS, local=local, form=FORM,
+                           environments=store.ENVIRONMENTS, local=local, form=FORM, size=store.size,
                            csrf=shared._csrf_token(), title=store.title), status
 
 
