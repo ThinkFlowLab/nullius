@@ -53,7 +53,7 @@ class TrialHead(unittest.TestCase):
     def test_a_trial_keeps_its_metrics_and_leaves_run_metadata_on_the_overview(self):
         job = write_job(self.tmp.name, "tb-agent", "my-agent", {"good": 1})
         said, html = self.head(job, "good__x")
-        self.assertEqual(said, "Reward 1")
+        self.assertEqual(said, "Outcome Resolved Reward 1")
         self.assertNotIn('th-card', html)
         with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
             response = self.client.get(f"/job/{job.job_id}")
@@ -169,11 +169,10 @@ class TrialHead(unittest.TestCase):
 
     def test_a_value_the_trial_has_not_has_no_cell_and_no_dash(self):
         """No verifier record: no Reward. No trajectory: no Steps. No agent
-        window: no Agent time. With nothing to say, the strip is not drawn."""
+        window: no Agent time. The outcome is its only cell."""
         job = write_job(self.tmp.name, "tb-none", "my-agent", {"lost": None})
         said, html = self.head(job, "lost__x")
-        self.assertEqual(said, "")
-        self.assertNotIn("th-strip", html)
+        self.assertEqual(said, "Outcome Unknown")
         self.assertNotIn("—", said)
 
     def test_a_swe_bench_trial_shows_the_checks_it_ran_and_none_it_did_not(self):
@@ -197,7 +196,7 @@ class TrialHead(unittest.TestCase):
         with open(at, "w") as f:
             json.dump(dict(cfg, harness="atif"), f)
         said, _ = self.head(parse.parse_job(os.path.join(self.tmp.name, "imported-run")), "session__x")
-        self.assertEqual(said, "")
+        self.assertEqual(said, "Outcome Unknown")
         for word in ("Harbor", "Benchmark", "Runner", "Reward"):
             self.assertNotIn(word, said)
 
@@ -258,7 +257,7 @@ class TrialHead(unittest.TestCase):
                 self.addCleanup(trial.close)
                 self.addCleanup(table.close)
                 pages = trial.get_data(as_text=True), table.get_data(as_text=True)
-                subtitle = pages[0].split('<div class="page-head-sub">', 1)[1].split("</div>", 1)[0]
+                subtitle = pages[0].partition('<div class="page-head-sub">')[2].split("</div>", 1)[0]
                 self.assertNotIn('ended-by', subtitle)
                 head = pages[0].split('<nav class="trial-tabs"', 1)[0].partition('<div class="trial-head">')[2]
                 row = pages[1].split('data-trial="t1"', 1)[1].split("</tr>", 1)[0]

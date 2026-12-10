@@ -29,7 +29,6 @@
 
 {% from 'runs/_ending.html' import ending %}
 {% set sub %}
-  <span class="tag oc-{{ trial.outcome }}">{{ trial.outcome_label }}</span>
   {# The recorded exception type, beside the label that came from it. For an
      Unknown it says which class the classifier has no side for, named for triage. #}
   {% if trial.exception_type %}<span class="mono faint exception-type"
@@ -42,6 +41,7 @@
    have has no cell, and a block with no cell is not drawn. #}
 {% set vocab = trial.vocab %}
 {% set cells %}
+  <div class="th-outcome"><span class="k">Outcome</span><span class="n oc-{{ trial.outcome }}">{{ trial.outcome_label }}</span></div>
   {%- if vocab.gained and (trial.f2p_pass or trial.f2p_fail) %}<div><span class="k">{{ vocab.gained }}</span><span class="n"><span class="ok">{{ trial.f2p_pass }}</span><small>/{{ trial.f2p_fail }}</small></span></div>{% endif -%}
   {%- if vocab.held and (trial.p2p_pass or trial.p2p_fail) %}<div><span class="k">{{ vocab.held }}</span><span class="n"><span class="ok">{{ trial.p2p_pass }}</span><small>/{{ trial.p2p_fail }}</small></span></div>{% endif -%}
   {%- if vocab.has_patch and trial.patch_exists is not none %}<div><span class="k">Patch applied</span><span class="n">{{ 'Yes' if trial.patch_applied else 'No' }}</span></div>{% endif -%}
