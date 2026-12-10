@@ -137,6 +137,9 @@ class Fits(unittest.TestCase):
                            if not e["d"].get("example")}
                     self.assertEqual({k: f["why"] for k, f in got.items()}, {k: v for k, v in fits[ref].items() if k in offered})
                     self.assertEqual({f["ref"] for f in got.values()}, {ref})
+        # some benchmarks alone (the Playground's, the saved recipes'): no agent offered without its fit
+        c = recipe.choices(benchmark_keys={"gsm8k"})
+        self.assertEqual({o["key"] for o in c["agents"]} - set(c["fits"]["gsm8k"]), set())
         page = {e["d"]["_ref"]: e for e in recipe.entries("agent", own=True)["entries"]}
         self.assertEqual([f["why"] for f in page["osworld1:openai-cua"]["fits"] if f["key"] == "osworld1"], [[]])
         self.assertEqual(page["osworld1:openai-cua"]["protocol"], ["Its own script"])

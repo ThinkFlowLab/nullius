@@ -513,8 +513,9 @@ def choices(*, benchmark_keys=None) -> dict:
         shown = [x for x in shown if x["key"] in benchmark_keys]
         fitting = {k: v for k, v in fitting.items() if k.split("@", 1)[0] in benchmark_keys}
     return {"benchmarks": [_with_versions(b) for b in defaults] + shown,
-            # Entries marked as examples are not offered for runs.
-            "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(d["benchmark"]) if not o.get("example")],
+            # Entries marked as examples are not offered for runs; a benchmark's own agents, those of the benchmarks
+            # the fits cover
+            "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(benches) if not o.get("example")],
             "modules": [_other_page(o) for o in d["module"] if not o.get("example")],
             "fits": {**match.table(benches, d["agent"], d["module"]), **fitting},
             # an agent with ACP and a CLI: the ways that can run each benchmark; a suite's, as its plan takes them
