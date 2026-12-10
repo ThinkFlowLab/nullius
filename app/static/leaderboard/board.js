@@ -34,10 +34,8 @@
   /* the charts, the card and the pickers show who is on the board: an agent filtered out of the table leaves them too */
   let onTable = null;
   const shown = r => !onTable || onTable.has(r.key);
-  /* the average is the server's own mean, taken over the cohort: a search or a filter leaves it as it is */
-  const fieldAverage = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?v.reduce((a,b)=>a+b,0)/v.length:null; };
-  /* the best is the highest of the same cohort, axis by axis */
-  const fieldBest = axis => { const v=data.rows.map(r=>value(r,axis)).filter(x=>x!=null); return v.length?Math.max(...v):null; };
+  /* the field's average and best, axis by axis, are the server's: a search or a filter leaves them as they are */
+  const fieldOf = (axis, what) => data.field[axis]?.[measure][what] ?? null;
   const scored = () => data.rows.filter(r => overall(r) != null && shown(r));
   /* the score a row is ranked by: on a suite's board its Suite line, in the shown measure */
   const headline = r => data.suite ? r.suite?.[measure] ?? null : overall(r);
@@ -47,10 +45,10 @@
   const setup = r => { const twins=data.rows.filter(v=>v.agent===r.agent&&v.version===r.version);
     return twins.length>1 ? ['model','effort','provider','backend','options','limits'].filter(k=>new Set(twins.map(v=>part(v.identity[k]))).size>1).map(k=>part(r.identity[k])).filter(Boolean).join(' ') : ''; };
   const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : '', setup(r)].filter(Boolean).join(' ');
-  const compared = axis => versus === 'average' ? fieldAverage(axis) : versus === 'best' ? fieldBest(axis) : value(row(versus), axis);
+  const compared = axis => versus === 'average' ? fieldOf(axis,'average') : versus === 'best' ? fieldOf(axis,'best') : value(row(versus), axis);
   const comparedName = () => row(versus) ? label(row(versus)) : versus === 'best' ? 'Best' : null;
   /* who holds the best of an axis, ties joined */
-  const bestBy = axis => { const top=fieldBest(axis); return data.rows.filter(r=>value(r,axis)===top).map(label).join(', '); };
+  const bestBy = axis => { const top=fieldOf(axis,'best'); return data.rows.filter(r=>value(r,axis)===top).map(label).join(', '); };
   /* a difference that rounds to nothing is 0.0, neither up nor down */
   const signed = v => { const n=Math.abs(v*100).toFixed(1); return Number(n) ? `${v < 0 ? '−' : '+'}${n}` : '0.0'; };
   const pop = document.getElementById('lb-evidence');
@@ -517,25 +515,27 @@
     else if(url){const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});icon.append(svg('use',{href:url}));mark.append(icon);}
     name.append(element('h2',current.name),element('small',[current.company,current.version_label,setup(current)].filter(Boolean).join(' · ')));who.append(mark,name);
     /* the server's rank, of the ranked rows of the cohort it scored; a suite's board leads with the Suite line, which its rank is of */
-    const suiteOf=current.suite, rank=rankOf(current), ranked=data.rows.filter(r=>rankOf(r)).length;
+    const suiteOf=current.suite, rank=rankOf(current), ranked=data.ranked[family];
     const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});
     const lead=suiteOf?suiteOf.resolved:total?.resolved;
     figure.append(element('span',lead==null?'–':`${(lead*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',!shared&&!data.suite?'not comparable':rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
     const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(lead||0)*100}%`;bar.append(fill);
     const against=comparedName()||'the field';
-    const differences=data[family].map(name=>({name,d:value(current,name)!=null&&compared(name)!=null?value(current,name)-compared(name):null})).filter(v=>v.d!=null).sort((a,b)=>b.d-a.d);
+    /* against the average, the server's; against the best or another agent, the same difference to that one */
+    const differences=data[family].map(axis=>({axis,difference:value(current,axis)!=null&&compared(axis)!=null?value(current,axis)-compared(axis):null})).filter(v=>v.difference!=null).sort((a,b)=>b.difference-a.difference);
+    const ends=versus==='average'?current.against[family][measure]:{best:differences[0],weakest:differences.at(-1)};
     const baseline=row(versus)?overall(row(versus)):null;
     const lines=[];
     /* a difference reads green above the reference and red below it */
     const change=d=>{const text=signed(d);return element('span',text,{class:text==='0.0'?'':d>0?'lb-up':'lb-down'});};
-    const named=v=>v?[`${v.name} `,change(v.d)]:['–'];
+    const named=v=>v?[`${v.axis} `,change(v.difference)]:['–'];
     /* a suite's board: every task of the suite, the unsupported and unmeasured ones as misses, whatever the view or the axes */
     if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${suiteOf.n} tasks · ${suiteOf.supported} supported · ${suiteOf.unsupported} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.why?`${b.name} (${b.why})`:b.name).join(', ')}`:''} · ${suiteOf.unmeasured} unmeasured`]]);
     if(suiteOf&&suiteOf.supported<suiteOf.n)lines.push(['Suite adjusted',[`${percent(suiteOf.adjusted.resolved)} · mean score ${percent(suiteOf.adjusted.mean_score)} · ${suiteOf.supported} supported`]]);
     if(suiteOf)lines.push(['Overall',[percent(total?.resolved)]]);
     if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
     if(baseline!=null&&overall(current)!=null)lines.push([`Overall against ${against}`,[change(overall(current)-baseline)]]);
-    if(shared)lines.push([`Best against ${against}`,named(differences[0])],[`Weakest against ${against}`,named(differences.at(-1))]);
+    if(shared)lines.push([`Best against ${against}`,named(ends.best)],[`Weakest against ${against}`,named(ends.weakest)]);
     lines.push(['Time per attempt',[amount('time',measures(current).time?.value)]],['Cost per attempt',[amount('cost',measures(current).cost?.value)]]);
     box.replaceChildren(who,figure,bar,...lines.map(([k,v])=>{const line=element('div',null,{class:'lb-kv'});const said=element('b');said.append(...v);line.append(element('span',k),said);return line;}),
       ...current.warnings.map(w=>element('p',w,{class:'muted small'})));

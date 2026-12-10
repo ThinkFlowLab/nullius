@@ -53,6 +53,16 @@ def _pass3(parts):
     return " · ".join(f"{p['name'] + ' ' if p['name'] else ''}{weights.percent(p['value'])} of {p['n']} tasks" for p in parts) or "too few attempts"
 
 
+def _signed(value):
+    """A difference as the page says it: one decimal of a percentage point, 0.0 when it rounds to nothing."""
+    said = f"{abs(value) * 100:.1f}"
+    return said if float(said) == 0 else ("−" if value < 0 else "+") + said
+
+
+def _against(ends):
+    return f"{ends['axis']} {_signed(ends['difference'])}" if ends else "—"
+
+
 def _lines(result, row):
     view, shared = row[result["tasks"]], result["tasks"] == "shared"
     yield f"  key {row['key']}"
@@ -66,7 +76,7 @@ def _lines(result, row):
     if own:                                      # a suite's board: every task of the suite, whatever the view or the axes
         yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{own['n']} tasks · {own['supported']} supported"
                f" · {own['unsupported']} unsupported" + (f": {', '.join(b['name'] + (f" ({b['why']})" if b.get('why') else '') for b in own['benchmarks'])}" if own["benchmarks"] else "")
-               + f" · {own['unmeasured']} unmeasured")
+               + f" · {own['unmeasured']} unmeasured" + (f" · rank {row['rank']['capabilities']} of {result['ranked']['capabilities']}" if row["rank"]["capabilities"] else ""))
         if own["supported"] < own["n"]:
             yield f"  Suite adjusted: {_rates(own['adjusted']) + ' · ' if own['supported'] else ''}{own['supported']} supported"
     if not view:
@@ -74,8 +84,13 @@ def _lines(result, row):
     counted = lambda cell: f"{cell['n']} shared" if shared else f"{cell['n']} tasks, not comparable"
     for family in labelling.FAMILIES:
         cell, rank = view["overall"][family], None if result["suite"] else row["rank"][family]       # a suite's board ranks by its Suite line
-        yield f"  {family.capitalize()} overall: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · rank {rank}" if rank else "")
+        yield f"  {family.capitalize()} overall: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · rank {rank} of {result['ranked'][family]}" if rank else "")
     yield f"  pass^3: {_pass3(view['pass3'])}"
+    for family in labelling.FAMILIES if shared else ():
+        ends = row["against"][family]
+        for end in ("best", "weakest"):
+            yield (f"  {family.capitalize()} {end} against the field: {_against(ends['resolved'][end])}"
+                   f" · mean score {_against(ends['mean_score'][end])}")
     for axis in result["axes"]:
         cell, coverage = view["axes"][axis], row["coverage"][axis]
         labelled = "?" if coverage["labelled"] is None else coverage["labelled"]
@@ -142,6 +157,10 @@ def main(argv=None):
         print(f"  Not scored: {', '.join(matrix['zero'])}. The weights sum to 0.")
     for axis in result["axes"]:
         print(f"{axis}: {result['about'][axis]['definition']}")
+        field = result["field"][axis]
+        if shared and field["resolved"]["average"] is not None:            # an axis no row scores has no field
+            for what in ("average", "best"):
+                print(f"  Field {what}: {_rates({m: field[m][what] for m in board.MEASURES})}")
     for row in result["rows"]:
         overall = row[result["tasks"]]["overall"]["capabilities"]["resolved"] if row[result["tasks"]] else None
         # a suite's board leads with the Suite line: its rank is the row's, and its Resolved

@@ -17,6 +17,8 @@ those run by their own procedure among them) and the tasks it did not measure co
 orders them; the axes and Overall compare as anywhere, unranked.
 
 A row is ranked in the shared view alone, by its family's Overall Resolved: asked for ``every``, no row has a rank.
+``ranked``: how many rows have a rank, by family. ``field``: each shown axis's average and best over the rows the view
+scores (``_field``), and each row's ``against`` it.
 Runs set aside are said once per benchmark
 version.
 """
@@ -33,6 +35,7 @@ from . import labels as labelling, projection, weighting, weights
 
 TASKS = ("shared", "every")
 NEVER_RUN = ("hide", "show")
+MEASURES = ("resolved", "mean_score")
 
 
 def _tasks(suite, benchmarks) -> dict:
@@ -128,6 +131,26 @@ def _pass3(estimate, name):
         return [{"name": "", "value": estimate["all"]["hat"][3], "n": estimate["all"]["units"]}]
     return [{"name": name(b["benchmark"], b["version"]), "value": b["pass_k"]["hat"][3], "n": b["pass_k"]["units"]}
             for b in estimate["benchmarks"] if reads(b["pass_k"])]
+
+
+def _field(rows, tasks, shown_by) -> dict:
+    """Each shown axis's average and best over the rows the view scores, in either measure; a search or a filter
+    leaves them. Each row's ``against``: by family and measure, its best and weakest axis against that average, the
+    first of a tie for the best and the last for the weakest, in the family's order; None without a score."""
+    measured = lambda r, axis, m: ((r[tasks] or {}).get("axes", {}).get(axis) or {}).get(m)
+    field = {}
+    for axis in (a for names in shown_by.values() for a in names):
+        values = {m: [v for v in (measured(r, axis, m) for r in rows) if v is not None] for m in MEASURES}
+        field[axis] = {m: {"average": sum(v) / len(v) if v else None, "best": max(v, default=None)} for m, v in values.items()}
+    for r in rows:
+        r["against"] = {}
+        for family, names in shown_by.items():
+            r["against"][family] = {}
+            for m in MEASURES:
+                d = sorted(({"axis": a, "difference": measured(r, a, m) - field[a][m]["average"]} for a in names if measured(r, a, m) is not None),
+                           key=lambda x: -x["difference"])
+                r["against"][family][m] = {"best": d[0] if d else None, "weakest": d[-1] if d else None}
+    return field
 
 
 def _rows(jobs, agents, suite=None, never_run="hide"):
@@ -258,6 +281,7 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         ranks = weights.competition([r for r in out if r["suite"]], lambda r: r["suite"]["resolved"])
         for row in out:
             row["rank"] = dict.fromkeys(labelling.FAMILIES, ranks.get(row["key"]))
+    field = _field(out, tasks, shown_by)
     out.sort(key=lambda r: (r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
     compared = next((r["shared"] for r in out if r["shared"]), None)
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
@@ -266,7 +290,7 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
     return {"rows": out, "tasks": tasks, "suite": ref, "never_run": never_run, "unchecked": got["unchecked"], "cohort": got["cohort"],
             "axes": shown, "hidden": [a for a in labelling.AXES if a not in shown], "function": function, "weights": matrix,
             "about": {a: {"definition": labelling.DEFINITIONS[a]} for a in shown},
-            **shown_by,
+            **shown_by, "field": field, "ranked": {family: sum(r["rank"][family] is not None for r in out) for family in labelling.FAMILIES},
             "n": got["n"], "n_overall": {family: compared["overall"][family]["n"] if compared else 0 for family in labelling.FAMILIES},
             "warnings": got["warnings"] + [f"{name(*version)}: {len(ids)} {'run' if len(ids) == 1 else 'runs'} set aside. Hide a run to count another."
                                            for version, ids in sorted(aside.items())],
