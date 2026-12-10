@@ -1,7 +1,7 @@
 ## What this repository runs
 
-Nullius reads run output and runs a benchmark only on an explicit **Run**
-from the builder's Review step: a **Nullius standard** recipe
+Nullius reads run output and runs a benchmark only on an explicit **Run**,
+from the builder's Review step or the Playground: a **Nullius standard** recipe
 (`docs/standard.md`) or a **Harbor** recipe, on this machine or a Settings host
 (`nullius/execution.py`). A benchmark's own scripts run as its Original
 setup.
@@ -42,7 +42,7 @@ Conflicts stop migration before copying.
 Links within the copied contents are refused.
 
 Result roots open as a workspace under the user data directory's `workspaces/`
-(`WORKSPACES_DIR` overrides it). Review runs go under the user data directory's `runs/`
+(`WORKSPACES_DIR` overrides it). Runs started from a page go under the user data directory's `runs/`
 (`RUNS_DIR`). Direct standard CLI jobs default to `jobs_standard/` in the
 invoking directory. User catalogue entries overlay bundled entries by whole
 folder; editing a bundled definition first copies it into user storage.

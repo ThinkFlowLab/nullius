@@ -86,7 +86,7 @@ credential values. Linux defaults:
 | User catalogue | `~/.local/share/nullius/catalogue/` |
 | Your proofs of bundled entries | `~/.local/share/nullius/proofs/` |
 | Workspaces | `~/.local/share/nullius/workspaces/` |
-| Runs started from Review | `~/.local/share/nullius/runs/` |
+| Runs started from a page | `~/.local/share/nullius/runs/` |
 | Saved recipes | `~/.local/share/nullius/recipes/` |
 | Provider test results | `~/.local/share/nullius/provider-tests.json` |
 | Standard installs and data | `~/.local/share/nullius/standard/` |

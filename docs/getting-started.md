@@ -109,7 +109,7 @@ source. Keep raw run directories available. See [migration rules](settings/READM
 
 === "Nullius jobs"
 
-    A run started from Review opens in **Runs** by itself; a job made elsewhere is a job directory:
+    A run started from a page opens in **Runs** by itself; a job made elsewhere is a job directory:
 
     ```bash title="Open a job directory at start"
     nullius serve /path/to/jobs_standard
@@ -133,7 +133,7 @@ Then [read the results](results.md).
 5. Check the recipe and its prerequisites in **Review**, then press **Run**.
 
 !!! warning "A run calls paid model APIs"
-    Only **Run** from Review starts a job.
+    Only **Run**, from Review or the Playground, starts a job.
 
 ## If the app is on another machine
 
