@@ -1,6 +1,7 @@
 # Your tasks
 
 Tasks you write are one benchmark of your user catalogue, of origin Custom, run as any other.
+In the app, the Playground tab writes them and runs the ticked ones (`--units ids:A,B`); Run saves the task being edited first.
 
 ```bash title="Commands"
 nullius standard task add <key> NAME --instruction TEXT|@FILE [--title T] [--answer TEXT | --command TEXT] \
