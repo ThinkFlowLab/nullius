@@ -88,6 +88,13 @@ class StandardBenchmarkSwitch(CompilerCase):
                       'process.stdout.write(JSON.stringify([q.map(x=>C.openingStep(x,C.prefill(x))),C.prefill(q[0]).harness,C.prefill(q[0]).benchmark]));')
         self.assertEqual(out, [[1, 2, 1, 0, 0], "standard", "tau3-bench"])        # two runners: the Runner step; one: its dataset
 
+    def test_the_free_check_opens_on_the_benchmark_with_the_two_controls_and_one_task(self):
+        """First steps' free check: the controls and the limit stay as the benchmark is chosen, and no draft comes back over them."""
+        out = self.js('const q={others:"nop,oracle",limit:"1"},r=C.prefill(q);C.setStandardBenchmark(r,"gsm8k");'
+                      'const draft=C.packDraft({recipe:C.createStandard("tau3-bench"),step:3,tab:"select"});'
+                      'process.stdout.write(JSON.stringify([C.openingStep(q,r),r.others,r.limit,C.unpackDraft(draft,q)]));')
+        self.assertEqual(out, [0, ["nop", "oracle"], 1, None])
+
     def test_the_benchmark_comes_first_and_sets_the_runner_that_runs_it(self):
         out = self.js('const r=C.createStandard("gsm8k"),h=C.create();'
                       'process.stdout.write(JSON.stringify([C.STEPS.slice(0,2),C.runnersOf("gsm8k"),C.runnersOf("tau3-bench"),C.runnersOf("custom"),'
