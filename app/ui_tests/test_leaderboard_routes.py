@@ -196,8 +196,10 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertTrue(said("  Finance: ").endswith("· pass^3 100% of 1 tasks"), said("  Finance: "))
         self.assertTrue(said("  Travel: ").endswith("· pass^3 0% of 1 tasks"), said("  Travel: "))
         # a task attempted three times at $1 costs $1 per attempt, and each family counts its own attempts
-        self.assertEqual((said("  Capabilities cost"), said("  Domains cost")),
-                         ("  Capabilities cost per attempt: 1.0 (3 observed)", "  Domains cost per attempt: 5.5 (6 observed)"))
+        # in the page's names, order and formats
+        self.assertEqual((said("  Capabilities per attempt"), said("  Domains per attempt")),
+                         ("  Capabilities per attempt: Steps – (0 observed) · Time 0m 40s (3 observed) · Tool calls – (0 observed) · Cost $1.00 (3 observed)",
+                          "  Domains per attempt: Steps – (0 observed) · Time 0m 40s (6 observed) · Tool calls – (0 observed) · Cost $5.50 (6 observed)"))
         self.assertIn("time or cost per attempt", self.client.get("/leaderboard").get_data(as_text=True))
 
     def weigh(self, body, **query):
@@ -313,7 +315,7 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertIn('id="lb-weights-on" hidden', html)
         self.assertIn("Function: Counts\n", self.text())
         self.weigh({"cell": {"benchmark": "gaia", "axis": "Retrieval", "weight": 3}})
-        self.weigh({"cell": {"benchmark": "gaia", "axis": "Finance", "weight": 2}})
+        self.weigh({"cell": {"benchmark": "gaia", "axis": "Finance", "weight": 0.123456}})
         self.weigh({"axis": {"axis": "Retrieval", "weight": 4}})
         for function, note in notes.items():
             self.weigh({"function": function})
@@ -329,10 +331,10 @@ class LeaderboardRoutes(unittest.TestCase):
         text = self.text("--function", "matrix")
         self.assertIn("Function: Weight matrix · Overall: the average of the weighted axes\n", text)
         self.assertIn("  Retrieval: GAIA 3 · τ³-bench 1\n", text)
-        self.assertIn("  Not applied: GAIA Finance 2. No compared task of the benchmark has the label.\n", text)
+        self.assertIn("  Not applied: GAIA Finance 0.123. No compared task of the benchmark has the label.\n", text)
         document = json.loads(self.text("--json"))
         self.assertEqual((document["function"], document["weights"]["name"], document["weights"]["unused"]),
-                         ("matrix", "Weight matrix", [{"benchmark": "gaia", "name": "GAIA", "axis": "Finance", "weight": 2}]))
+                         ("matrix", "Weight matrix", [{"benchmark": "gaia", "name": "GAIA", "axis": "Finance", "weight": 0.123456}]))
 
     def test_saved_scoring_weights_are_said_and_the_file_is_never_touched(self):
         self.run_of("codex", "one", {"a": "resolved"})
