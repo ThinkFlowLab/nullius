@@ -42,6 +42,24 @@ class Board(unittest.TestCase):
         shown, rows = build(self.jobs, never_run="show")
         self.assertEqual([(r["agent"], r["rank"]["capabilities"]) for r in shown["rows"]], [("codex", 1), ("goose", 1), ("idle", None)])
         self.assertEqual((rows["idle"]["shared"], rows["idle"]["has_runs"], rows["idle"]["evaluated"]), (None, False, 0))
+        # the field: each axis's average and best over the rows the view scores, the ranked rows, each row against it
+        self.assertEqual((shown["ranked"], shown["field"]["Safety"]["resolved"], shown["field"]["Memory"]["mean_score"]),
+                         ({"capabilities": 2, "domains": 2}, {"average": .5, "best": 1}, {"average": None, "best": None}))
+        self.assertEqual(rows["codex"]["against"]["capabilities"]["resolved"],
+                         {"best": {"axis": "Safety", "difference": .5}, "weakest": {"axis": "Execution", "difference": 0}})
+        self.assertEqual(rows["idle"]["against"]["capabilities"]["resolved"], {"best": None, "weakest": None})
+        said = list(cli._lines(shown, rows["codex"]))
+        for line in ("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1 of 2",
+                     "  Capabilities best against the field: Safety +50.0 · mean score Safety +50.0",
+                     "  Capabilities weakest against the field: Execution 0.0 · mean score Execution 0.0"):
+            self.assertIn(line, said)
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
+                patch.object(cli.service, "document", return_value=dict(shown, notice="", suites=[])), redirect_stdout(out):
+            self.assertEqual(cli.main([root]), 0)
+        # an axis no row scores has no field
+        self.assertIn("  Field average: 50% · mean score 50%\n  Field best: 100% · mean score 100%\n", out.getvalue())
+        self.assertIn("Memory: Uses what it was told earlier and kept, and only where it applies\nSafety: ", out.getvalue())
         self.assertRaises(ValueError, build, self.jobs, never_run="all")
         self.assertRaises(ValueError, board.check, self.jobs, AGENTS, never_run="all")
         # an axis no shared task holds has no rate: 0 tasks, never 0%
@@ -70,7 +88,7 @@ class Board(unittest.TestCase):
         self.assertEqual(sorted(line.split("\t")[1] for line in out.getvalue().splitlines() if "\t" in line),
                          ["Codex · openai timeout 2 strict true", "Codex · openrouter", "Goose"])
         # Overall's benchmarks, as each axis's
-        self.assertIn("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1\n    Shop v1: 50% · mean score 50% · 2 tasks · runs one\n", out.getvalue())
+        self.assertIn("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1 of 3\n    Shop v1: 50% · mean score 50% · 2 tasks · runs one\n", out.getvalue())
 
     def test_the_cohort_is_applied_before_anything_is_scored(self):
         alone, rows = build(self.jobs, rows=[next(r["key"] for r in build(self.jobs)[0]["rows"] if r["agent"] == "codex")])
@@ -250,7 +268,7 @@ class Unsupported(unittest.TestCase):
         # the axes compare the measured tasks, as anywhere: Goose's own three, never ranked on the record
         self.assertEqual((rows["goose"]["every"]["overall"]["capabilities"]["n"], rows["goose"]["evaluated"]), (3, 3))
         lines = list(cli._lines(got, rows["goose"]))
-        self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 (needs a desktop) · 0 unmeasured", lines)
+        self.assertIn("  Suite: 60% · mean score 60% · 5 tasks · 3 supported · 2 unsupported: Desk d1 (needs a desktop) · 0 unmeasured · rank 1 of 2", lines)
         self.assertIn("  Suite adjusted: 100% · mean score 100% · 3 supported", lines)
         self.assertFalse(any("Suite adjusted" in line for line in cli._lines(got, rows["codex"])))
 
@@ -276,7 +294,7 @@ class Unsupported(unittest.TestCase):
         # Codex fits Desk: its failed setups are misses, of the Suite and of Suite adjusted alike, and still said
         self.assertEqual({k: rows["codex"]["suite"][k] for k in ("resolved", "supported", "unsupported", "unmeasured", "adjusted")},
                          {"resolved": .4, "supported": 5, "unsupported": 0, "unmeasured": 2, "adjusted": {"n": 5, "resolved": .4, "mean_score": .4}})
-        self.assertIn("  Suite: 40% · mean score 40% · 5 tasks · 5 supported · 0 unsupported · 2 unmeasured", list(cli._lines(got, rows["codex"])))
+        self.assertIn("  Suite: 40% · mean score 40% · 5 tasks · 5 supported · 0 unsupported · 2 unmeasured · rank 2 of 2", list(cli._lines(got, rows["codex"])))
         # Desk with no axis, or Execution hidden: the line still counts it
         bare = dict(self.LABELS, desk=labels.check({"schema": 1, "labels": []}, self.BENCHMARKS))
         for asked in ({"labels_": bare, "tasks": "every"}, {"hide_axes": ["Execution"]}):
