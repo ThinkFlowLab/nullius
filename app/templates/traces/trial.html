@@ -701,10 +701,11 @@
     sizer.addEventListener('pointerdown', e => {
       e.preventDefault();
       sizer.setPointerCapture(e.pointerId);
+      sizer.classList.add('dragging');
       const left = sizer.parentElement.getBoundingClientRect().left;
       const move = m => setName(m.clientX - left);
       sizer.addEventListener('pointermove', move);
-      sizer.addEventListener('pointerup', () => sizer.removeEventListener('pointermove', move), { once: true });
+      sizer.addEventListener('pointerup', () => { sizer.removeEventListener('pointermove', move); sizer.classList.remove('dragging'); }, { once: true });
     });
     sizer.addEventListener('keydown', e => {
       const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];

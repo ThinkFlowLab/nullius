@@ -799,6 +799,7 @@ button.seg:hover { filter: brightness(1.25); }
 @media (max-width: 640px) {
   .wf-head, .wf-row { grid-template-columns: var(--wf-name, minmax(0, 3fr)) minmax(0, 2fr) 5.5rem; }
   .wf-tick:not(:first-child):not(:last-child) { display: none; }
+  .wf-resize { display: none; }
 }
 
 .wf-row { min-height: 24px; position: relative; }
@@ -854,13 +855,23 @@ button.seg:hover { filter: brightness(1.25); }
 /* The name column's edge: drag it, or arrow it from the keyboard. */
 .wf-name-head { position: relative; height: 100%; }
 .wf-resize {
-  position: absolute; top: -4px; bottom: -4px; right: -.5rem; width: 9px;
+  position: absolute; top: -6px; bottom: -2px; right: calc(-.25rem - 4px); width: 9px;
   cursor: col-resize; touch-action: none;
 }
 .wf-resize::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--border);
+  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--text-faint);
 }
-.wf-resize:hover::after, .wf-resize:focus-visible::after { background: var(--accent); width: 2px; }
+.wf-resize::before {
+  content: ""; position: absolute; top: 50%; left: 2px; width: 5px; height: 14px; transform: translateY(-50%);
+  border-radius: 3px; background: var(--text-faint);
+}
+.wf-resize:is(:hover, :focus-visible, .dragging)::before,
+.wf-resize:is(:hover, :focus-visible, .dragging)::after { background: var(--accent); }
+/* While the edge is held, its line runs down every row. */
+.panel:has(.wf-resize:is(:hover, :focus-visible, .dragging)) .wf-row::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: calc(var(--wf-name, 300px) + .25rem);
+  width: 1px; background: var(--accent); pointer-events: none;
+}
 .wf-row.selected .wf-label { font-weight: 500; }
 
 .wf-track {
