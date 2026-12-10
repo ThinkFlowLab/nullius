@@ -139,6 +139,10 @@
 /* Consent to run without a sandbox. */
 #nullius-builder .nb-consent { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--nb-line); border-radius: 8px; background: var(--nb-surface); }
 #nullius-builder .nb-consent > span { display: flex; align-items: center; gap: 9px; color: var(--nb-text); font-size: 13px; }
+/* Compact, for a page that holds the run on one row (the Playground): a note a line, the consent a tick beside Where. */
+#nullius-builder .nb-compact .nb-note { padding: 0; }
+#nullius-builder .nb-compact .nb-consent { margin: 0; padding: 0; border: 0; background: none; }
+#nullius-builder .nb-compact .nb-consent input { min-height: 0; }
 /* A choice as a tile: its mark and name, one line on what it is, then its facts; chosen, it takes the accent. */
 #nullius-builder .nb-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
 #nullius-builder .nb-tile { position: relative; display: flex; flex-direction: column; gap: 9px; min-width: 0; text-align: left; padding: 15px 16px; border-radius: 10px; background: var(--nb-surface); border: 1px solid var(--nb-line); color: var(--nb-text); cursor: pointer; transition: border-color .12s ease, background .12s ease; }

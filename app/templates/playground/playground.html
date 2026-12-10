@@ -40,7 +40,7 @@
 <div id="pg-stages" class="pg-frame">
  <div id="nb-form">
   {% if stages %}
-  <div class="pg-row">
+  <div class="pg-row nb-compact">
     <span class="pg-pick"><span class="small">Agent</span><span data-pg-slot="agent"></span></span>
     <span class="pg-pick" data-pg-of="model"><span class="small">Model</span><span class="pg-pick" data-pg-slot="model"></span></span>
     <span class="pg-pick"><span class="small">Where</span><span class="pg-pick" data-pg-slot="where"></span></span>
@@ -54,9 +54,9 @@
     {% if was %}<input type="hidden" name="was" value="{{ was }}">{% endif %}
     {% if new %}<input type="hidden" name="new" value="">{% endif %}
     <div class="pg-row">
-      {% if new %}<label class="pg-pick"><span class="small">Key</span><input type="text" id="pg-key" class="pg-short" name="benchmark" value="{{ key }}" pattern="[a-z][a-z0-9\-]*" maxlength="40" required spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"{{ ro }}></label>{% endif %}
-      {% if not was %}<label class="pg-pick"><span class="small">Name</span><input type="text" id="pg-name" class="pg-short" name="name" value="{{ task.name or '' }}" pattern="[a-z][a-z0-9\-]*" maxlength="30" required spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"{{ ro }}></label>{% endif %}
-      <label class="pg-pick pg-grow"><span class="small">Title</span><input type="text" id="pg-title" name="title" value="{{ task.title or '' }}" placeholder="{{ was }}" autocomplete="off"{{ ro }}></label>
+      {% if new %}<label class="pg-pick"><span class="small">Key</span><input type="text" id="pg-key" class="pg-short sm" name="benchmark" value="{{ key }}" pattern="[a-z][a-z0-9\-]*" maxlength="40" required spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"{{ ro }}></label>{% endif %}
+      {% if not was %}<label class="pg-pick"><span class="small">Name</span><input type="text" id="pg-name" class="pg-short sm" name="name" value="{{ task.name or '' }}" pattern="[a-z][a-z0-9\-]*" maxlength="30" required spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"{{ ro }}></label>{% endif %}
+      <label class="pg-pick pg-grow"><span class="small">Title</span><input type="text" id="pg-title" class="sm" name="title" value="{{ task.title or '' }}" placeholder="{{ was }}" autocomplete="off"{{ ro }}></label>
     </div>
     <textarea id="pg-instruction" class="mono pg-editor" name="instruction" aria-label="Task instruction" placeholder="Task instruction" spellcheck="false" required{{ ro }}>{{ task.instruction or '' }}</textarea>
 
@@ -64,26 +64,26 @@
       <label class="pg-pick"><span class="small">Verifier</span><span><select id="pg-verifier" name="verifier"{{ ro }}>
         {% for value, text in verifiers.items() %}<option value="{{ value }}"{{ ' selected' if value == check }}>{{ text }}</option>{% endfor %}
       </select></span></label>
-      <input type="text" id="pg-answer" class="pg-grow" name="answer" aria-label="Expected answer" placeholder="Expected answer" value="{{ (task.verifier or {}).get('answer', '') }}" autocomplete="off" data-pg-when="verifier answer"{% if check != 'answer' %} hidden{% endif %}{% if check != 'answer' or not local %} disabled{% endif %}>
-      <input type="text" id="pg-command" class="pg-grow" name="command" aria-label="Command" placeholder="Command" value="{{ (task.verifier or {}).get('command', '') }}" spellcheck="false" autocomplete="off" data-pg-when="verifier command"{% if check != 'command' %} hidden{% endif %}{% if check != 'command' or not local %} disabled{% endif %}>
+      <input type="text" id="pg-answer" class="pg-grow sm" name="answer" aria-label="Expected answer" placeholder="Expected answer" value="{{ (task.verifier or {}).get('answer', '') }}" autocomplete="off" data-pg-when="verifier answer"{% if check != 'answer' %} hidden{% endif %}{% if check != 'answer' or not local %} disabled{% endif %}>
+      <input type="text" id="pg-command" class="pg-grow sm" name="command" aria-label="Command" placeholder="Command" value="{{ (task.verifier or {}).get('command', '') }}" spellcheck="false" autocomplete="off" data-pg-when="verifier command"{% if check != 'command' %} hidden{% endif %}{% if check != 'command' or not local %} disabled{% endif %}>
       <label class="pg-pick pg-end"><span class="small">Environment</span><span><select id="pg-software" name="software"{{ ro }}>
         {% for value, text in software.items() %}<option value="{{ value }}"{{ ' selected' if value == soft }}>{{ text }}</option>{% endfor %}
       </select></span></label>
     </div>
     <div data-pg-when="software dockerfile"{% if soft != 'dockerfile' %} hidden{% endif %}><textarea id="pg-dockerfile" class="mono pg-editor pg-dockerfile" name="dockerfile" rows="6" aria-label="Dockerfile" placeholder="Dockerfile" spellcheck="false"{% if soft != 'dockerfile' or not local %} disabled{% endif %}>{{ env.get('dockerfile', '') }}</textarea></div>
     <div class="pg-row" data-pg-when="software image"{% if soft != 'image' %} hidden{% endif %}>
-      <label class="pg-pick pg-grow"><span class="small">Image</span><input type="text" id="pg-image" name="image" value="{{ env.get('image', '') }}" placeholder="name@sha256:..." spellcheck="false" autocomplete="off"{% if soft != 'image' or not local %} disabled{% endif %}></label>
+      <label class="pg-pick pg-grow"><span class="small">Image</span><input type="text" id="pg-image" class="sm" name="image" value="{{ env.get('image', '') }}" placeholder="name@sha256:..." spellcheck="false" autocomplete="off"{% if soft != 'image' or not local %} disabled{% endif %}></label>
     </div>
     <div class="pg-row" data-pg-when="own"{% if not own %} hidden{% endif %}>
-      <label class="pg-pick pg-grow"><span class="small">Working directory</span><input type="text" id="pg-workdir" name="workdir" value="{{ task.workdir or '' }}" placeholder="/work" spellcheck="false" autocomplete="off"{% if not own or not local %} disabled{% endif %}></label>
+      <label class="pg-pick pg-grow"><span class="small">Working directory</span><input type="text" id="pg-workdir" class="sm" name="workdir" value="{{ task.workdir or '' }}" placeholder="/work" spellcheck="false" autocomplete="off"{% if not own or not local %} disabled{% endif %}></label>
     </div>
 
     <div class="pg-row pg-data">
       <div id="pg-data">
         {%- for d, path in rows %}{% set s = sizes.get(d) %}
         <div class="pg-data-row" data-pg-row>
-          <input type="text" name="data_name" value="{{ d }}" aria-label="Name" placeholder="Name" spellcheck="false" autocomplete="off"{{ ro }}>
-          <input type="text" name="data_path" value="{{ path }}" list="pg-dirs" aria-label="Path on the application host" placeholder="Path on the application host" spellcheck="false" autocomplete="off"{{ ro }}>
+          <input type="text" class="sm" name="data_name" value="{{ d }}" aria-label="Name" placeholder="Name" spellcheck="false" autocomplete="off"{{ ro }}>
+          <input type="text" class="sm" name="data_path" value="{{ path }}" list="pg-dirs" aria-label="Path on the application host" placeholder="Path on the application host" spellcheck="false" autocomplete="off"{{ ro }}>
           <span class="muted small">{% if s %}{{ size(s) }}{% endif %}</span>
           {% if local %}<button type="button" class="icon-btn" data-pg-remove aria-label="Remove {{ d }}" title="Remove"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>{% endif %}
         </div>
@@ -93,8 +93,8 @@
     </div>
     <template id="pg-data-row">
       <div class="pg-data-row" data-pg-row>
-        <input type="text" name="data_name" aria-label="Name" placeholder="Name" spellcheck="false" autocomplete="off">
-        <input type="text" name="data_path" list="pg-dirs" aria-label="Path on the application host" placeholder="Path on the application host" spellcheck="false" autocomplete="off">
+        <input type="text" class="sm" name="data_name" aria-label="Name" placeholder="Name" spellcheck="false" autocomplete="off">
+        <input type="text" class="sm" name="data_path" list="pg-dirs" aria-label="Path on the application host" placeholder="Path on the application host" spellcheck="false" autocomplete="off">
         <span class="muted small"></span>
         <button type="button" class="icon-btn" data-pg-remove aria-label="Remove" title="Remove"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
       </div>
@@ -103,7 +103,7 @@
   </form>
 
   {#- what holds Run, a line each, and only while there is something to say #}
-  <div class="pg-said">
+  <div class="pg-said nb-compact">
     <p id="nb-localerrors" class="bad small" role="status"></p><p id="pg-inside" class="bad small"></p><div id="nb-reviewnotes"></div><div data-pg-slot="key"></div><p id="nb-prereq" class="bad small" data-one-line hidden></p><p id="nb-runstate"></p>
   </div>
 

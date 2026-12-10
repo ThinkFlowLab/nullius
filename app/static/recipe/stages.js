@@ -700,10 +700,12 @@
   const fixedModel = (value, whose) => `<span class="nb-fixed">${esc(value)} (${whose})</span>`;
   // One line of the Model step: the role, what it does on hover, its provider, model, reasoning and Served by. Each
   // cell's own word shows where the lines stack (a phone), the heads above them elsewhere.
-  // `line`, a role's cells alone on a line of the page's own: no empty Served by
+  // `line`, a role's cells alone on a line of the page's own: no empty Served by, no word of a cell's own (its page names
+  // them once)
   const cell = (word, html) => `<span class="nb-field std-role-cell"><small class="std-role-word">${word}</small>${html}</span>`;
-  const roleCells = (rec, role, model, who, line = false) => cell('Provider', roleProvider(rec, role, who)) + cell('Model', model) + cell('Reasoning', reasoningLine(rec, role))
-    + (line && !C.servedRoles(rec).includes(role) ? '' : cell(C.servedRoles(rec).includes(role) ? 'Served by' : '', servedField(rec, role)));
+  const roleCells = (rec, role, model, who, line = false) => { const at = (word, html) => cell(line ? '' : word, html);
+    return at('Provider', roleProvider(rec, role, who)) + at('Model', model) + at('Reasoning', reasoningLine(rec, role))
+      + (line && !C.servedRoles(rec).includes(role) ? '' : at(C.servedRoles(rec).includes(role) ? 'Served by' : '', servedField(rec, role))); };
   const roleLine = (rec, role, name, tip, model, who) => `<div class="std-role" data-role-line="${role}"><span class="ui-field-copy std-role-name"${tip ? ` title="${esc(tip)}"` : ''}>${esc(name)}</span>`
     + roleCells(rec, role, model, who) + '</div>';
   // What Run waits for, said once here: a key not set, headed so, with its Settings link; a provider that cannot serve

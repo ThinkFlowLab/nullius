@@ -8,7 +8,6 @@
 .pg-frame .pg-grow { flex: 1 1 12rem; }
 .pg-end { margin-left: auto; }
 .pg-bench { display: inline-flex; min-width: 10rem; }
-.pg-frame input[type=text] { height: 34px; padding-block: 0; }   /* as high as the selects beside it */
 .pg-frame .pg-short { flex: 0 1 12rem; width: 12rem; }
 .pg-pick > input[type=text] { min-width: 8rem; }
 /* the instruction, and a Dockerfile under it, written in the frame itself */
@@ -22,22 +21,15 @@
 .pg-said { display: grid; gap: 4px; padding: 0 12px; }
 .pg-said > :first-child:not(:empty) { margin-top: 8px; }
 .pg-said > :empty { display: none; }
-.pg-said .nb-note { padding: 0; }
 .pg-bar { border-bottom: 0; }
 .pg-tabs { flex: 1 1 12rem; max-width: max-content; flex-wrap: wrap; }   /* beside +, its tabs wrapping inside */
 .pg-tabs > * { gap: 6px; }
 .pg-tabs a { color: inherit; }
 .pg-editor:focus-visible { outline-offset: -2px; }   /* inside the frame */
-/* the model's cells on the first row: its field takes what the others leave; a model with no reasoning to choose
-   shows none (the run builder's line says so in its column) */
+/* the model's cells on the first row: its field takes what the others leave */
 [data-pg-of="model"] { flex: 1 1 22rem; }
 [data-pg-of="model"] > [data-pg-slot] { flex: 1 1 auto; }
 [data-pg-slot="model"] > :nth-child(2) { flex: 1 1 9rem; min-width: 7rem; }
-#pg-stages [data-pg-slot="model"] > :has(> .nb-reasoning):not(:has(> .nb-reasoning > select:is(:enabled, [title]))),
-#pg-stages [data-pg-slot="model"] .std-role-word { display: none; }
-/* the yes to running unsandboxed, beside Where rather than a card under it */
-#pg-stages label.nb-consent { margin: 0; padding: 0; border: 0; background: none; }
-#pg-stages label.nb-consent input { min-height: 0; }
 #pg-more [data-pg-slot]:not(:empty), .pg-review { margin-top: 20px; }
 @media (max-width: 640px) {
   .pg-data-row { grid-template-columns: minmax(0, 1fr) auto auto; }
