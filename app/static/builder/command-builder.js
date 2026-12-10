@@ -608,11 +608,7 @@
   // Next and Back skip a step no recipe shows (Setup, its number kept for saved drafts)
   const nextShown=(i,dir)=>{let j=i+dir;while(j>S.benchmark&&j<REVIEW&&!C.stepShown(r(),j))j+=dir;return Math.max(S.benchmark,Math.min(REVIEW,j));};
   // draw again where the reader is: every scrolled box the builder sits in keeps its offset (a pick redraws the step)
-  function inPlace(draw){
-    const boxes=[];for(let e=root;e;e=e.parentElement)if(e.scrollTop)boxes.push([e,e.scrollTop]);
-    const page=document.scrollingElement,y=page?page.scrollTop:0;
-    draw();boxes.forEach(([e,t])=>{e.scrollTop=t;});if(page)page.scrollTop=y;
-  }
+  function inPlace(draw){window.NulliusParts.inPlace(root,draw);}
   function render(focus=false,form=true) {
     const nav=$('.nb-steps');
     if(!nav.querySelector('.nb-stepbar'))nav.innerHTML='<span class="nb-stepbar" aria-hidden="true"></span>';

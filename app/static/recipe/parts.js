@@ -67,5 +67,11 @@
   const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}"${options.some(([,,off])=>!off)?'':' disabled'}>${placeholder&&!options.some(([v,,off])=>v===value&&!off)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t,off])=>`<option value="${esc(v)}" ${v===value&&!off?'selected':''}${off?' disabled':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
-  return {esc, button, words, tile, radioOf, icon, machineTile, atMost, field, select, fixed, note, prereqHead, fieldErrors, keepFocus};
+  // `draw` run with the reader where they were: the page's scroll, and each box around `root` that scrolls
+  function inPlace(root, draw) {
+    const boxes=[];for(let e=root;e;e=e.parentElement)if(e.scrollTop)boxes.push([e,e.scrollTop]);
+    const page=document.scrollingElement,y=page?page.scrollTop:0;
+    draw();boxes.forEach(([e,t])=>{e.scrollTop=t;});if(page)page.scrollTop=y;
+  }
+  return {esc, button, words, tile, radioOf, icon, machineTile, atMost, field, select, fixed, note, prereqHead, fieldErrors, keepFocus, inPlace};
 })());
