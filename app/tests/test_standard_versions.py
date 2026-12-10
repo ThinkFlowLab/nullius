@@ -285,7 +285,7 @@ class BenchmarkVersions(unittest.TestCase):
         self.assertEqual(out["errors"], [])
         self.assertIn("run toy@2 flat", out["script"])
         self.assertEqual(recipe.compile(dict(r, benchmark="toy"), defs)["errors"][0]["step"], recipe.STEP["dataset"])   # 1 has no hard
-        with patch.object(recipe, "_all", return_value=defs):
+        with patch.object(recipe, "_all", return_value=defs), patch.object(recipe.suites, "load", return_value=([], [])):
             page = recipe.choices()["benchmarks"]
         self.assertEqual(len(page), 1)
         self.assertEqual([(v["ref"], v["default"]) for v in page[0]["versions"]], [("toy@2", False), ("toy", True)])
