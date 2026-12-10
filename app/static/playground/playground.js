@@ -5,8 +5,10 @@
 // (directories.js). Away from the application host (data-pg-readonly) every field stays disabled. Landing on the form
 // (#pg-form, after a save, a refusal or a card's click), its first field has the focus.
 // Run: the run builder's stages (recipe/stages.js), drawn in their slots, on a recipe the core makes (command-builder-core.js)
-// whose units are the ticked tasks. Its press saves the task being edited first when it changed (the save's JSON answer),
-// reads the ticked tasks' ids again, waits for their compile and the machines, then the stages' own Run goes on.
+// whose units are the ticked tasks, and a new task being written, by its name until it is saved. Its press saves the
+// task being edited first when it changed (the save's JSON answer), else asks the benchmark's tasks now; when the page
+// no longer shows them, the page is loaded again and Run goes on there, so what runs is what the page shows. Then it
+// waits for the compile and the machines, and the stages' own Run goes on.
 // A draft per benchmark, the core's (packDraft), keeps the choices, the ticks by task name and the form's unsaved text;
 // never the builder's. One window global under Node only: the parts with logic, for the tests.
 (function (global, glue) {
@@ -14,7 +16,7 @@
   else glue().page();
 })(typeof globalThis !== 'undefined' ? globalThis : this, () => {
   'use strict';
-  const DRAFT = 'nullius.playground-draft.v1:';
+  const DRAFT = 'nullius.playground-draft.v1:', GOING = 'nullius.playground-run';
   // the ticks shown: each task's as kept, by its name; a task none was kept for (a new one) ticked, a kept name gone dropped
   const ticksOf = (tasks, kept = {}) => Object.fromEntries(tasks.map(t => [t.name, (kept || {})[t.name] !== false]));
   // what units holds: the ticked tasks' ids, in the list's order
@@ -22,13 +24,6 @@
   // a form a draft keeps, as the page writes it: the name of the task it edits and its fields, [name, value] each
   const formOf = f => f && typeof f.was === 'string' && Array.isArray(f.fields)
     && f.fields.every(x => Array.isArray(x) && x.length === 2 && x.every(v => typeof v === 'string')) ? f : null;
-  // the list after a save (playground_save's JSON): the task saved at its id, added when new, and those whose shared data changed
-  function afterSave(tasks, answer) {
-    const next = tasks.map(t => ({...t, id: (answer.changed || {})[t.name] || t.id}));
-    const at = next.findIndex(t => t.name === answer.task.name);
-    if (at < 0) next.push({name: answer.task.name, id: answer.task.id}); else next[at] = {...next[at], id: answer.task.id};
-    return next;
-  }
   // a benchmark's draft, packed and read by the core: the recipe (none on a page without the stages), and the page's own
   const pack = (C, recipe, page) => C.packDraft({recipe, step: C.STEP.review, tab: '', saved: '', page});
   const unpack = (C, text) => { const d = text ? C.unpackDraft(text, {}, []) : null; return d ? {recipe: d.recipe, page: d.page || {}} : {recipe: null, page: {}}; };
@@ -108,7 +103,8 @@
     }
     if (!readonly && !unsaved && mine()) restore(formDraft.fields);
     if (!readonly) keepForm();
-    for (const type of ['input', 'change']) document.addEventListener(type, e => { if (e.target.form === form && e.target !== bench) keepForm(); });
+    let formChanged = () => {};                     // the stages' units follow a new task's name
+    for (const type of ['input', 'change']) document.addEventListener(type, e => { if (e.target.form === form && e.target !== bench) { keepForm(); formChanged(); } });
     form.addEventListener('submit', () => { if (mine()) { formDraft = null; write(); } });   // a refusal's page keeps it again
 
     if (!schema) return;
@@ -117,11 +113,14 @@
     recipe = recipe && C.benchKey(recipe) === key ? recipe : Object.assign(C.createStandard(key), {name: key});
     const boxes = () => [...document.querySelectorAll('#pg-tasks [data-check]')];
     boxes().forEach(b => { b.checked = ticks[b.value] !== false; });
-    const setUnits = () => { recipe.units = {[key]: idsOf(tasks, ticks)}; C.keepUnits(recipe); };
-    let running = false, waiting = [];
+    // a new task being written is ticked, as every task starts: its name stands for its id until Run saves it
+    const standIn = () => { const n = field('name'); return !was() && dirty() && n && /^[a-z][a-z0-9-]*$/.test(n.value) ? n.value : ''; };
+    const setUnits = () => { recipe.units = {[key]: [...idsOf(tasks, ticks), ...(standIn() ? [standIn()] : [])]}; C.keepUnits(recipe); };
+    let stood = standIn();
+    formChanged = () => { if (standIn() !== stood) { stood = standIn(); setUnits(); plan(); } };
+    let running = false, leaving = false, waiting = [];
     const stages = window.NulliusStages({root: mount, schema, C, r: () => recipe, shown: () => true, request: nulliusFetch,
-      changed: what => ({form: draw, plan, page: () => { draw(); plan(); }, place: () => inPlace(() => { draw(); plan(); }), draft: write})[what]()});
-    function inPlace(go) { const page = document.scrollingElement, y = page ? page.scrollTop : 0; go(); if (page) page.scrollTop = y; }
+      changed: what => ({form: draw, plan, page: () => { draw(); plan(); }, place: () => window.NulliusParts.inPlace(mount, () => { draw(); plan(); }), draft: write})[what]()});
     // Every stage drawn again, each in its slot, but the one a field is being typed in: the recipe holds what it shows,
     // and a compile coming in while it is typed would take the keyboard's place
     function draw() {
@@ -136,13 +135,13 @@
         fill('limits', stages.limits(recipe));
         fill('where', stages.where(recipe, 'body'));
         fill('review', stages.review(recipe, 'rows'));
+        // no Review row for what this page does not choose (the runner), no Edit where there is nothing to edit
+        slot('review').querySelectorAll(`[data-step="${S.runner}"]`).forEach(b => b.closest('.nb-reviewrow').remove());
+        if (!bench) slot('review').querySelectorAll(`[data-step="${S.benchmark}"]`).forEach(b => b.remove());
         fill('run', stages.review(recipe, 'run'));
         stages.placeGrids();
       });
       mount.querySelector('[data-pg-of="settings"]').hidden = !settings;
-        // no Review row for what this page does not choose (the runner), no Edit where there is nothing to edit
-        slot('review').querySelectorAll(`[data-step="${S.runner}"]`).forEach(b => b.closest('.nb-reviewrow').remove());
-        if (!bench) slot('review').querySelectorAll(`[data-step="${S.benchmark}"]`).forEach(b => b.remove());
       if (schema.local) stages.drawPrereq();
     }
     // The recipe checked again; once its compile is in, what waited for it goes on, and the prerequisites are asked, as
@@ -166,34 +165,43 @@
       if (d) d.open = true;
       at.scrollIntoView({block: named ? 'center' : 'start'});       // a stage from its start
     }
-    // The task being edited, saved by the form's own address answering JSON; a refusal said, each line a toast
+    // The task being edited, saved by the form's own address answering JSON: the task saved ({name, id}), else null
+    // and the refusal said, each line a toast
     async function saveTask() {
-      if (!form.reportValidity()) return false;
+      if (!form.reportValidity()) return null;
       let res, j;
       try {
         res = await nulliusFetch(form.action, {method: 'POST', headers: {Accept: 'application/json', 'X-CSRF-Token': field('csrf').value}, body: new FormData(form)});
         j = await res.json();
       } catch (e) { j = {ok: false, lines: ['Not saved: ' + (res ? 'HTTP ' + res.status : e)]}; }
-      if (!j.ok) { (j.lines || []).forEach(line => window.nulliusNotify?.(line, {error: true})); return false; }
-      tasks = afterSave(tasks, j);
-      ticks = ticksOf(tasks, ticks);
+      if (!j.ok) { (j.lines || []).forEach(line => window.nulliusNotify?.(line, {error: true})); return null; }
       formDraft = null;          // the form's own, being changed: saved now
-      if (!field('was')) form.prepend(Object.assign(document.createElement('input'), {type: 'hidden', name: 'was', value: j.task.name}));
-      history.replaceState(null, '', '/playground?benchmark=' + encodeURIComponent(key) + '&task=' + encodeURIComponent(j.task.name) + '#pg-form');
-      clean = JSON.stringify(fields()); unsaved = false;
-      return true;
+      return j.task;
     }
-    async function run(event) {
+    // the benchmark's tasks now ({name, id} each), by the page's own address; null when it does not answer
+    async function current() {
+      try { return (await (await nulliusFetch('/playground?benchmark=' + encodeURIComponent(key), {headers: {Accept: 'application/json'}})).json()).tasks; }
+      catch { return null; }
+    }
+    // the page loaded again at `to`, and Run going on there once it is drawn
+    function again(to) { leaving = true; write(); try { sessionStorage.setItem(GOING, key); } catch {} location.replace(to); }
+    async function run(event, resumed = false) {
       if (running) return;
       running = true;
       try {
-        if (dirty() && !await saveTask()) return;
+        if (dirty()) {
+          const saved = await saveTask();
+          if (saved) again('/playground?benchmark=' + encodeURIComponent(key) + '&task=' + encodeURIComponent(saved.name));
+          return;
+        }
+        const now = resumed ? null : await current();
+        if (now && JSON.stringify(now) !== JSON.stringify(tasks)) { again(location.pathname + location.search); return; }
         setUnits();
         await compiled();
         if (schema.local) await stages.checkPrereq();
         const b = mount.querySelector('#nb-run');
-        if (b && !b.disabled) await stages.on(event);   // else the page says why: an error, or a machine short
-      } finally { running = false; }
+        if (b && !b.disabled) await stages.on(event || {type: 'click', target: b});   // else the page says why: an error, or a machine short
+      } finally { if (!leaving) running = false; }
     }
     document.addEventListener('change', e => {
       if (!e.target.closest('#pg-tasks') || !e.target.matches('[data-check], [data-check-all]')) return;
@@ -209,9 +217,12 @@
     for (const type of ['input', 'change', 'focusout', 'nullius-pick', 'nb-pick']) mount.addEventListener(type, event => stages.on(event));
     // Settings closed: the page again, to read what changed
     document.addEventListener('close', e => { if (e.target.id === 'settings-modal') { write(); location.replace(location.pathname + location.search); } }, true);
+    let going = false;
+    try { going = sessionStorage.getItem(GOING) === key; sessionStorage.removeItem(GOING); } catch {}
     setUnits();
     draw();
     plan();
+    if (going) { slot('run').scrollIntoView({block: 'center'}); run(null, true); }
   }
-  return {DRAFT, ticksOf, idsOf, afterSave, formOf, pack, unpack, page};
+  return {DRAFT, ticksOf, idsOf, formOf, pack, unpack, page};
 });

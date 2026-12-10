@@ -183,8 +183,9 @@ class Playground(unittest.TestCase):
         program = (f"const C=require({json.dumps(str(static / 'builder/command-builder-core.js'))})({json.dumps(data)}),"
                    f"P=require({json.dumps(str(static / 'playground/playground.js'))}),tasks={json.dumps(tasks)},KEY={json.dumps(KEY)};"
                    "const kept=P.ticksOf(tasks,{two:false,gone:true}),before=P.idsOf(tasks,kept);"
-                   # a save gives notes a new id and two another (a folder they share), and a new task comes ticked
-                   "const now=P.afterSave(P.afterSave(tasks,{task:{name:'notes',id:'notes-new'},changed:{two:'two-new'}}),{task:{name:'three',id:'three-1'},changed:{}});"
+                   # the page loaded again after a save that gave notes a new id and two another (a folder they share),
+                   # and a new task, which comes ticked
+                   "const now=[{name:'notes',id:'notes-new'},{name:'two',id:'two-new'},{name:'three',id:'three-1'}];"
                    "const ticks=P.ticksOf(now,kept),r=Object.assign(C.createStandard(KEY),{model:'echo-1',concurrency:2,units:{[KEY]:P.idsOf(now,ticks)}});"
                    "const back=P.unpack(C,P.pack(C,r,{ticks,form:{was:'notes',fields:[['instruction','typed']]}}));"
                    "const builder=JSON.parse(C.packDraft({recipe:r,step:8,tab:'select',saved:''}));"
@@ -216,6 +217,10 @@ class Playground(unittest.TestCase):
         r = self.save(was="notes", headers={"Accept": "application/json"})
         ids = {t["name"]: t["id"] for t in store.read(KEY)["tasks"]}
         self.assertEqual(r.get_json(), {"ok": True, "task": {"name": "notes", "id": ids["notes"]}, "changed": {"other": ids["other"]}})
+        # the tasks now, as Run asks them before it lists their ids
+        r = self.get(f"/playground?benchmark={KEY}", headers={"Accept": "application/json"})
+        self.assertEqual(r.get_json(), {"tasks": [{"name": "notes", "id": ids["notes"]}, {"name": "other", "id": ids["other"]}]})
+        self.assertEqual(self.get("/playground?benchmark=nope", headers={"Accept": "application/json"}).get_json(), {"tasks": []})
         r = self.save(was="notes", data_path=["relative/notes"], headers={"Accept": "application/json"})
         self.assertEqual((r.status_code, r.get_json()), (200, {"ok": False, "lines": [
             "Data folder notes: give the folder's whole path on the application host, from / or ~"]}))

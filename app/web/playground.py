@@ -39,6 +39,11 @@ def _blocked(key: str, tasks: list) -> dict:
     return dict.fromkeys(stuck, "Start Docker on this machine to run it.")
 
 
+def _named(tasks: list) -> list:
+    """A benchmark's tasks as the ticks run them: their names and ids, in order."""
+    return [{"name": t["name"], "id": t["id"]} for t in tasks]
+
+
 def _page(key: str, task: dict, was: str = "", new: bool = False, rows: list = None, unsaved: bool = False, status: int = 200):
     """The page with the benchmark ``key`` chosen and ``task`` in the form, ``was`` the name of the task it edits,
     ``rows`` the data folders' rows as typed ((name, path) each; by default the task's, no path), ``unsaved`` when
@@ -49,7 +54,7 @@ def _page(key: str, task: dict, was: str = "", new: bool = False, rows: list = N
     if key in {b["key"] for b in mine}:
         doc = store.read(key)
         stages = _builder_data(benchmarks={key})
-        stages["playground"] = {"key": key, "tasks": [{"name": t["name"], "id": t["id"]} for t in doc["tasks"]]}
+        stages["playground"] = {"key": key, "tasks": _named(doc["tasks"])}
     local = shared._local_client()
     if not local:
         flash("Open this page on the application host to save tasks.", "ok")
@@ -71,10 +76,13 @@ def _gone(said: str, key: str = "", status: int = 404):
 @app.get("/playground")
 def playground():
     """?benchmark=KEY, ?task=NAME to edit one of its tasks, ?new for a benchmark of a new key. A benchmark or a task
-    that is not there opens the Playground at what is, and says so."""
+    that is not there opens the Playground at what is, and says so. Asked for JSON (the page's Run, before it lists
+    the ticked tasks' ids): {tasks: [{name, id}]}, the benchmark's now, none for one there is not."""
     mine = [b["key"] for b in store.benchmarks()]
     new = "new" in request.args
     key = "" if new else request.args.get("benchmark") or (mine[0] if mine else DEFAULT)
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify(tasks=_named(store.read(key)["tasks"]) if key in mine else [])
     name = request.args.get("task") or ""
     if not new and key not in mine and (key != DEFAULT or name or mine):
         return _gone(f"no tasks of yours named {key}")
