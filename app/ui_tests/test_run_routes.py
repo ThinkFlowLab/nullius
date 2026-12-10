@@ -455,10 +455,19 @@ class RunRoutes(unittest.TestCase):
 
     def test_parts_run_in_the_order_posted(self):
         parts = [{"id": "nop", "label": "nop run", "script": "echo nop"}, {"id": "custom-0", "label": "my_agent run", "script": "echo custom"}]
-        r = self.post({"name": "p", "script": "", "where": "local", "parts": parts}); self.assertEqual(r.status_code, 200, r.get_data(as_text=True)); self.wait()
+        jobs = [{"name": "p-nop", "agent": "nop"}, {"name": "p-custom-0", "agent": "custom-0"}]
+        r = self.post({"name": "p", "script": "", "where": "local", "parts": parts, "jobs": jobs}); self.assertEqual(r.status_code, 200, r.get_data(as_text=True)); self.wait()
         d = self.tmp / "runs" / "p"
         self.assertEqual((d / "run-nop.log").read_text(), "nop\n"); self.assertEqual((d / "run-custom-0.log").read_text(), "custom\n")
         self.assertLess((d / "run-nop.exit").stat().st_mtime_ns, (d / "run-custom-0.exit").stat().st_mtime_ns)
+        # each job's log is its own part's, after what the launch said before its first part; the launch's has both
+        whole = self.client.get(f"/run/{r.json['id']}").json
+        self.assertIn("nop", whole["log"]); self.assertIn("custom", whole["log"])
+        for job, mine, theirs in (("p-nop", "nop", "custom"), ("p-custom-0", "custom", "nop")):
+            got = self.client.get(f"/run/{r.json['id']}?job={job}").json
+            self.assertIn(mine, got["log"]); self.assertNotIn(theirs, got["log"])
+            self.assertEqual(got["lines"], len(got["log"]))
+            self.assertEqual(self.client.get(f"/run/{r.json['id']}?job={job}&since={got['lines']}").json["log"], [])
 
     def test_the_recipe_travels_with_the_run_and_comes_back_to_the_builder(self):
         """A run keeps the recipe it was built from: the job page's one

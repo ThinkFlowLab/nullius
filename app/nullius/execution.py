@@ -694,9 +694,32 @@ class Execution:
         self.progress = None
         self.log(line)
 
-    def tail(self, since: int = 0) -> List[str]:
+    def tail(self, since: int = 0, job_id: Optional[str] = None) -> List[str]:
+        return self.lines_of(job_id)[since:]
+
+    def lines_of(self, job_id: Optional[str] = None) -> List[str]:
+        """The log a job's page shows. In a run of several parts: what was said before the first part began, then
+        the lines of the parts that write the job (the one that writes it, and any part running it again), each
+        from the line that begins it (``_launch``, followed again, run again) to the next part's. Otherwise, or
+        without a job, the whole log."""
         with self._lock:
-            return self.lines[since:]
+            lines = list(self.lines)
+        steps = self.plan.steps()
+        own = self.part_for(job_id) if job_id is not None and len(steps) > 1 else None
+        if own is None:
+            return lines
+        where = self.plan.host.label if self.on_host else "this machine"
+        begins = {}
+        for p in steps:
+            for said in (f"— running {p['label']} on {where}", f"— following {p['label']} again on {where}", f"— {p['label']}, on {where}"):
+                begins.setdefault(said, p["id"])
+        mine = {own} | {p["id"] for p in steps if p.get("again") == job_id}
+        out, part = [], None
+        for line in lines:
+            part = begins.get(line, part)
+            if part is None or part in mine:
+                out.append(line)
+        return out
 
     def part_for(self, job_id: str) -> Optional[str]:
         """The part that writes a job: the part it names (a suite's member), the agent it names (an arm of a run of several), or
@@ -815,7 +838,7 @@ class Execution:
     def summary(self, job_id: Optional[str] = None) -> dict:
         return {"id": self.id, "name": self.plan.name, "state": self.state, "step": self.step, "host": self.plan.host.label if self.plan.host else "this machine",
                 "exit_code": self.exit_code, "error": self.error, "started": self.started, "finished": self.finished, "jobs": self.jobs,
-                "job_ids": [str(j.get("name")) for j in self.plan.jobs], "lines": len(self.lines), "question": self.question,
+                "job_ids": [str(j.get("name")) for j in self.plan.jobs], "lines": len(self.lines_of(job_id)), "question": self.question,
                 "progress": self.progress, "stages": self.stages(job_id), "unsynced": self.unsynced, "copying": self.copying}
 
     def stages(self, job_id: Optional[str] = None) -> dict:
