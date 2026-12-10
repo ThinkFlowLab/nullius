@@ -422,7 +422,8 @@
   // The standard's Where step. Machines: hosts (this machine, Settings hosts; one shard each) or Boat sandboxes (a VM
   // per unit, as many at once as the account runs), never both. How it runs: on hosts, local processes or a container;
   // in a sandbox, or for a benchmark whose units boot VMs of their own (which a container cannot start), fixed.
-  function standardWhere(rec) {
+  // `part` 'body', for a page that titles the stage itself: all but its title.
+  function standardWhere(rec, part = '') {
     const here = schema.standardHere || {}, list = C.whereList(rec), H = schema.hosts || [], b = C.standardBench(rec);
     const sandboxes = rec.backend === 'boat', vms = bootsVms(b), noun = unitsOf(rec).noun;
     const backend = rec.backend || 'local';
@@ -448,7 +449,7 @@
         + `<div class="nb-pick-grid std-backends std-boat-sizes">${offered.map(z => tile({attr: 'std-boat-size', key: z.key, on: size === z.key && !z.why,
           disabled: !!z.why, why: z.why, note: z.note || z.spec, title: z.label})).join('')}</div>`;
     }
-    return '<div class="nb-sectionhead"><h2>Where does it run?</h2></div>'
+    return (part === 'body' ? '' : '<div class="nb-sectionhead"><h2>Where does it run?</h2></div>')
       + `<div class="std-machines" role="group" aria-label="Machines">${kind('hosts', 'Hosts')}${kind('boat', 'Sandboxes', here.boatKey ? here.boat || '' : '')}</div>`
       + (sandboxes ? `<div class="std-boat-card${here.boat ? ' off' : ''}"><strong><img class="std-boat-logo on-light-bg" src="/static/brand/boat.svg" alt="" aria-hidden="true"><img class="std-boat-logo on-dark-bg" src="/static/brand/boat-dark.svg" alt="" aria-hidden="true">Boat</strong>${here.boat ? (here.boatKey ? `<span class="nb-error">${esc(here.boat)}</span>` : button('Add API Key', 'data-href="/settings#sandbox-boat-key"', 'nb-inlinebutton std-boat-key')) : ''}</div>` + sizes
         : `<div class="nb-pick-grid nb-where std-hosts">${machine('local', 'This machine', 'Runs here')}${H.map(h => machine(h.entry, h.label, 'Over SSH')).join('')}</div>`
@@ -798,9 +799,9 @@
     const rec=r(), where=C.isStandard(rec)&&rec.backend==='boat'?'Boat sandboxes':C.whereList(rec).map(w=>w==='local'?'this machine':C.machineLabel(w)).join(' + ');
     if(!schema.local)return note('Run from the application host','Runs start from a browser on the machine Nullius runs on.');
     // A provider not set in Settings: Run waits and says why. One that cannot serve a standard recipe its compile has
-    // said under Model (recipe.py): not said twice.
+    // said under Model (recipe.py): not said twice, nor where the Model stage is on screen beside Run (keyLine says it).
     const blocked=C.unsaidBlocker(rec,runnerOut&&runnerOut.errors);
-    if(blocked)return `<div class="nb-runbox" id="nb-runbox"><div class="nb-runline">${button('<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Run on '+esc(where),'id="nb-run" disabled data-held title="'+esc(blocked)+'"','nb-button nb-primary')}</div><p class="nb-note nb-error">${esc(blocked)} ${button('Model step','data-step="'+S.model+'"','nb-inlinebutton')} · ${button('Settings','data-href="/settings#'+C.needsOf(C.blockedProvider(rec))+'"','nb-inlinebutton')}</p></div>`;
+    if(blocked)return `<div class="nb-runbox" id="nb-runbox"><div class="nb-runline">${button('<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Run on '+esc(where),'id="nb-run" disabled data-held title="'+esc(blocked)+'"','nb-button nb-primary')}</div>${shown(S.model)?'':`<p class="nb-note nb-error">${esc(blocked)} ${button('Model step','data-step="'+S.model+'"','nb-inlinebutton')} · ${button('Settings','data-href="/settings#'+C.needsOf(C.blockedProvider(rec))+'"','nb-inlinebutton')}</p>`}</div>`;
     if(C.isStandard(rec)){
       const out=runnerOut||{errors:[{message:'Compiling the recipe…'}]}, noun=C.isStandard(rec)?unitsOf(rec).noun:'item';
       return `<div class="nb-runbox" id="nb-runbox">${(out.errors||[]).length?(runnerOut?[]:out.errors).map(e=>`<p class="nb-note">${esc(e.message)}</p>`).join(''):`<div class="nb-runline">${button('<svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Run on '+esc(where),'id="nb-run"','nb-button nb-primary')}<span id="nb-runstate" class="nb-note"></span></div>`+(out.confirm?`<p class="nb-note nb-nolimit">${/^Run /.test(out.confirm)?`No ${esc(noun)} limit: `+esc(out.confirm.replace(/^Run /,'').replace(/\?$/,'')):esc(out.confirm.replace(/\?$/,''))}. Run asks before it starts.</p>`:'')}</div>`;

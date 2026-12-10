@@ -62,7 +62,7 @@
 <section class="pg-section" aria-labelledby="pg-tasks-h">
   <h2 id="pg-tasks-h">Tasks</h2>
   {#- a tick runs the task (playground.js keeps the ticks); without the run stages, none #}
-  {% set cols = ([dict(key='run', label='Run every task shown', card='check')] if stages else [])
+  {% set cols = ([dict(key='tick', label='Run every task shown', card='check')] if stages else [])
               + [dict(key='title', label='Task', card='title'), dict(key='verifier', label='Verifier', card='tag', class='cat-tag'),
                  dict(key='environment', label='Environment', card='tag', class='cat-tag'), dict(key='files', label='Files', card='stat', type='num'),
                  dict(key='id', label='Id', card='text', style='code'), dict(key='blocked', label='Warning', card='alert')] %}
@@ -70,7 +70,7 @@
   {#- what a task has beyond the defaults: a verifier, an environment of its own, data; nothing for none #}
   {% for t in tasks %}{% set v = (t.verifier or {'none': ''}).keys()|first %}{% set e = (t.environment or {'base': ''}).keys()|first %}
     {% set n = namespace(files=0) %}{% for d in t.data %}{% set n.files = n.files + (sizes.get(d) or {}).get('files', 0) %}{% endfor %}
-    {% set _ = items.append({'run': {'text': 'Run ' ~ (t.title or t.name), 'value': t.name}, 'title': {'text': t.title or t.name, 'current': t.name == was}, 'href': url_for('playground', benchmark=key, task=t.name, _anchor=form),
+    {% set _ = items.append({'tick': {'text': 'Run ' ~ (t.title or t.name), 'value': t.name}, 'title': {'text': t.title or t.name, 'current': t.name == was}, 'href': url_for('playground', benchmark=key, task=t.name, _anchor=form),
         'verifier': '' if v == 'none' else verifiers[v], 'environment': '' if e == 'base' else environments[e],
         'files': n.files if t.data else '', 'hide': [] if t.data else ['files'],
         'id': t.id, 'blocked': blocked.get(t.id, ''), 'search': t.name ~ ' ' ~ t.title ~ ' ' ~ t.id}) %}

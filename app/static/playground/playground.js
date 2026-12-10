@@ -129,12 +129,15 @@
         fill('settings', settings);
         fill('model', stages.model(recipe));
         fill('limits', stages.limits(recipe));
-        fill('where', stages.where(recipe));
+        fill('where', stages.where(recipe, 'body'));
         fill('review', stages.review(recipe, 'rows'));
         fill('run', stages.review(recipe, 'run'));
         stages.placeGrids();
       });
       mount.querySelector('[data-pg-of="settings"]').hidden = !settings;
+        // no Review row for what this page does not choose (the runner), no Edit where there is nothing to edit
+        slot('review').querySelectorAll(`[data-step="${S.runner}"]`).forEach(b => b.closest('.nb-reviewrow').remove());
+        if (!bench) slot('review').querySelectorAll(`[data-step="${S.benchmark}"]`).forEach(b => b.remove());
       if (schema.local) stages.drawPrereq();
     }
     // The recipe checked again; once its compile is in, what waited for it goes on, and the prerequisites are asked, as
@@ -152,10 +155,11 @@
     // a step a Review row or an error names: its stage, its disclosure opened; the tasks or the benchmark above
     const AT = {[S.agent]: 'agent', [S.model]: 'model', [S.limits]: 'limits', [S.where]: 'where', [S.review]: 'review'};
     function reveal(step, name) {
-      const at = (name && mount.querySelector(`[data-field="${CSS.escape(name)}"]`)) || (AT[step] ? slot(AT[step]) : step === S.dataset ? $('#pg-tasks-h') || $('#pg-task-h') : $('#pg-bench-h'));
+      const named = name && mount.querySelector(`[data-field="${CSS.escape(name)}"]`);
+      const at = named || (AT[step] ? slot(AT[step]) : step === S.dataset ? $('#pg-tasks-h') || $('#pg-task-h') : $('#pg-bench-h'));
       const d = at.closest('details');
       if (d) d.open = true;
-      at.scrollIntoView({block: 'center'});
+      at.scrollIntoView({block: named ? 'center' : 'start'});       // a stage from its start
     }
     // The task being edited, saved by the form's own address answering JSON; a refusal said, each line a toast
     async function saveTask() {
