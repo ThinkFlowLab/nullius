@@ -13,8 +13,8 @@ Foreign results open the same way: [Open existing results](getting-started.md#op
 
 | Metric | Meaning |
 | --- | --- |
-| Raw solve rate | Resolved trials ÷ all trials; infrastructure failures count as misses |
-| Adjusted solve rate | Resolved trials ÷ trials excluding infrastructure failures |
+| Raw solve rate | Resolved trials ÷ all trials but Not checked ones; infrastructure failures count as misses |
+| Adjusted solve rate | Resolved trials ÷ trials excluding infrastructure failures and Not checked trials |
 | Mean score | The average graded score, for scored benchmarks |
 | `–` | No verdict, not a zero |
 

@@ -122,7 +122,7 @@ A benchmark grants a unit's containers a network beyond the model route. `--netw
 | Rule | Detail |
 | --- | --- |
 | What is counted | Each call the provider answered on the unit's agent route. A refused call (a 429, an error) is not one; the judge's and the simulated user's never are |
-| Past it | The unit ends as `UnitCallCapError`, an execution error, and is not checked, unless the benchmark [scores the cut](#a-unit-cut-at-a-limit). The run goes on |
+| Past it | The unit ends as `UnitCallCapError`, an execution error, and its check does not run, unless the benchmark [scores the cut](#a-unit-cut-at-a-limit). The run goes on |
 | Not exact | Calls in flight together may pass it by the few already sent |
 | The upstream's own | A step limit of the benchmark's (τ³-bench's `--max-steps`, an OSWorld agent's `--max_steps`) still holds; this cap is on top |
 | The result | `config.json` records it under `standard.max_calls` |
@@ -201,7 +201,7 @@ HumanEval/12
 | --- | --- |
 | The file | One id a line, the spaces around it dropped; blank lines and lines that start with `#` are skipped |
 | `ids:ID,ID,...` | Separated by commas, none empty, no space around one; the record's name is `--units` |
-| Refused before any unit starts | An id the dataset does not hold, the ids named; an id listed twice; a file that lists none. No job is written |
+| Refused before any unit starts | An id the dataset does not hold, the ids named; an id listed twice; a file that lists none. No unit starts; the job folder keeps the refusal |
 | Order | The dataset's, whatever the file's; each unit keeps its place in the whole dataset (`HumanEval/12` is `u0012`) |
 | With `--limit N` | The first N of the listed units, in the dataset's order |
 | With `--shard I/N` | The listed units of that shard; `standard.shard.units_total` counts the listed units; `merge` compares the units each list holds and refuses shards whose lists differ, even with `--force` |
