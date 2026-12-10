@@ -36,7 +36,7 @@ from typing import Dict, List, Optional
 from nullius import ondisk
 from nullius.standard.calls import ledger, relay
 from nullius.standard.contract import definitions
-from nullius.traces import otel
+from nullius.traces import otel, trajectory as traj
 from nullius.traces.breakdown import breakdown
 
 
@@ -344,23 +344,30 @@ def _call_span(n: int, c: dict) -> Optional[dict]:
     return _span(f"llm-{n}", "Model call", "llm_request", "relay", start, end, tokens=tokens, content=content, attributes=attributes)
 
 
-def _name_calls(spans: List[dict], steps: List[dict]) -> None:
-    """Each model call by what it produced: the tools it asked for, the agent's reply (its text is
-    a message the agent sent), or other (an answer the agent kept to itself, a session's title say).
-    Its model too, when the run asked more than one."""
+def _tool_words(name: str, servers=()) -> tuple:
+    """``(server, tool)`` of a tool call, the tool in words: an MCP tool in any agent's spelling
+    (``mcp.airline.get_details``, ``airline_get_details``) reads the same, its server apart."""
+    server, tool = traj.mcp_tool(name, servers) or ("", name.rsplit("__", 1)[-1])
+    return server, tool.replace("_", " ")
+
+
+def _name_calls(spans: List[dict], steps: List[dict], servers=()) -> None:
+    """Each model call by what it produced: the tools it asked for, each once with how many times,
+    the agent's reply (its text is a message the agent sent), or other (an answer the agent kept
+    to itself, a session's title say). Its model too, when the run asked more than one."""
     said = [_text(st.get("message")) for st in steps if st.get("source") == "agent" and st.get("message")]
     calls = [s for s in spans if s["kind"] == "llm_request"]
     several = len({s["attributes"].get("model") for s in calls}) > 1
     for s in calls:
-        tools = (s["attributes"].get("tool_calls") or "").split(", ")
+        tools = [_tool_words(t, servers)[1] for t in (s["attributes"].get("tool_calls") or "").split(", ") if t]
         text = (s.get("content") or {}).get("output") or ""
-        what = (", ".join(t.rsplit("__", 1)[-1].replace("_", " ") for t in tools if t) or
+        what = (", ".join(t + (f" ×{tools.count(t)}" if tools.count(t) > 1 else "") for t in dict.fromkeys(tools)) or
                 ("reply" if text.strip() and any(text.strip()[:80] in m for m in said) else "other"))
         model = s["attributes"].get("model")
         s["name"] = f"Model call: {what}" + (f" · {model}" if several and model else "")
 
 
-def _step_spans(n: int, st: dict, source: str) -> List[dict]:
+def _step_spans(n: int, st: dict, source: str, servers=()) -> List[dict]:
     """What a trajectory step adds to the relay's calls: its tool call, or what the agent said at that moment."""
     at = _ns(st.get("timestamp"))
     if at is None:
@@ -370,9 +377,10 @@ def _step_spans(n: int, st: dict, source: str) -> List[dict]:
         call = st["tool_calls"][0]
         said = ((st.get("observation") or {}).get("results") or [{}])[0].get("content")
         name = str(call.get("function_name") or "tool")
+        server, tool = _tool_words(name, servers) if traj.mcp_tool(name, servers) else ("", "")
         return [_span(f"tool-{n}", name, "tool", source, _ns(extra.get("running_at")) or at, _ns(extra.get("ended_at")),
                       content={"arguments": call.get("arguments"), "result": said},
-                      attributes={"tool_name": _short_title(name), "title": name, **{k: extra[k] for k in ("kind", "status") if extra.get(k)}})]
+                      attributes={"tool_name": f"{server}: {tool}" if server else _short_title(name), "title": name, **{k: extra[k] for k in ("kind", "status") if extra.get(k)}})]
     spans = []
     if st.get("reasoning_content"):
         spans.append(_span(f"reasoning-{n}", "reasoning", "reasoning", source, at, None, moment=True, content={"reasoning": st["reasoning_content"]}))
@@ -395,7 +403,8 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
     source = "acp" if agent else "driver"
     steps = trajectory.get("steps") or []
     spans = [s for s in (_call_span(i + 1, c) for i, c in enumerate(calls)) if s is not None]
-    _name_calls(spans, steps)
+    servers = (trajectory.get("extra") or {}).get("mcp_servers") or ()
+    _name_calls(spans, steps, servers)
     turns = []
     for i, st in enumerate(steps):
         if agent and st.get("source") == "user":
@@ -404,7 +413,7 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
                 turns.append(_span(f"turn-{len(turns) + 1}", f"turn {len(turns) + 1}", "user_message", source, at, None, moment=True,
                                    content={"input": st.get("message")}))
         elif agent or (st.get("tool_calls") and not st.get("model_name")):
-            spans.extend(_step_spans(i + 1, st, source))
+            spans.extend(_step_spans(i + 1, st, source, servers))
     if not spans and not turns:
         return None
     # its tokens are the benchmark's, not the agent's: the breakdown would add them to the agent's
@@ -482,6 +491,11 @@ def backfill_trace(trial_dir: str, write: bool = False) -> str:
             trajectory = json.load(f)
     else:
         trajectory = {"session_id": session}
+    if full and os.path.isfile(kept_at):         # the servers the run gave the agent, kept beside its events
+        with open(kept_at) as f:
+            servers = ((json.load(f).get("extra") or {}).get("mcp_servers"))
+        if servers:
+            trajectory["extra"] = dict(trajectory.get("extra") or {}, mcp_servers=servers)
     window = res.get("agent_execution") or {}
     clock = lambda name: datetime.fromisoformat(window[name]).timestamp() if window.get(name) else None
     timeline = trace_from_run(trajectory, calls, other, (clock("started_at"), clock("finished_at")), simulated)

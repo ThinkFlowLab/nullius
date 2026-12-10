@@ -98,6 +98,13 @@ class AgentTrace(unittest.TestCase):
         two = [llm("a"), llm("b", model="n")]
         job._name_calls(two, [])
         self.assertEqual([s["name"] for s in two], ["Model call: other · m", "Model call: other · n"])
+        # an MCP tool reads the same in every agent's spelling, once with how many times
+        spelled = [llm(tools="airline_search_direct_flight, airline_search_direct_flight"), llm(tools="mcp.airline.get_user_details")]
+        job._name_calls(spelled, [], ["airline"])
+        self.assertEqual([s["name"] for s in spelled], ["Model call: search direct flight ×2", "Model call: get user details"])
+        tools = [job._step_spans(1, {"timestamp": "2026-01-01T00:00:00Z", "tool_calls": [{"function_name": name}]}, "acp", ["airline"])[0]
+                 for name in ("airline_get_user_details", "mcp.airline.get_user_details", "bash")]
+        self.assertEqual([t["attributes"]["tool_name"] for t in tools], ["airline: get user details"] * 2 + ["bash"])
 
     def test_the_reader_draws_it_and_the_totals_add_up(self):
         parsed = trace.parse(self.doc)
