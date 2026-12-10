@@ -468,7 +468,7 @@
     <button class="btn sm" id="wf-perfetto" type="button" data-src="{{ pf }}" data-title="{{ trial.trial_name }}">Open in Perfetto</button>
   </div>
   <div class="wf-head">
-    <div>Span</div>
+    <div class="wf-name-head">Span<span class="wf-resize" role="separator" aria-orientation="vertical" aria-label="Span name width" tabindex="0"></span></div>
     <div class="wf-axis">
       {% for t in trace.ticks %}<span class="wf-tick" style="left:{{ t.pct }}%">{{ t.ns|nsoff }}</span>{% endfor %}
     </div>
@@ -685,6 +685,34 @@
   tip.hidden = true;
   const wf = document.getElementById('wf');
   if (!wf) return;
+
+  // The name column's width: dragged or arrowed, kept for the next trace.
+  const sizer = document.querySelector('.wf-resize');
+  const area = wf.parentElement;
+  const fitName = px => Math.round(Math.max(120, Math.min(px, area.clientWidth * .6)));
+  const setName = px => {
+    const w = fitName(px);
+    area.style.setProperty('--wf-name', w + 'px');
+    try { localStorage.setItem('wf-name', w); } catch {}
+  };
+  try { const w = +localStorage.getItem('wf-name'); if (w) area.style.setProperty('--wf-name', fitName(w) + 'px'); } catch {}
+  if (sizer && !sizer.dataset.bound) {
+    sizer.dataset.bound = '1';
+    sizer.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      sizer.setPointerCapture(e.pointerId);
+      const left = sizer.parentElement.getBoundingClientRect().left;
+      const move = m => setName(m.clientX - left);
+      sizer.addEventListener('pointermove', move);
+      sizer.addEventListener('pointerup', () => sizer.removeEventListener('pointermove', move), { once: true });
+    });
+    sizer.addEventListener('keydown', e => {
+      const step = { ArrowLeft: -20, ArrowRight: 20 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      setName(sizer.parentElement.getBoundingClientRect().width + step);
+    });
+  }
 
   const rows = Array.from(wf.querySelectorAll('.wf-row'));
   // Span ids are opaque: log-derived ones look like `block:<uuid>:0`. A colon is

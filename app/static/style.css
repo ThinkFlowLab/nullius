@@ -778,7 +778,7 @@ button.seg:hover { filter: brightness(1.25); }
    construction and a tick at 50% lands over the middle of every bar. */
 .wf-head, .wf-row {
   display: grid;
-  grid-template-columns: 300px 1fr 5.5rem;
+  grid-template-columns: var(--wf-name, 300px) 1fr 5.5rem;
   gap: .5rem;
   align-items: center;
 }
@@ -797,7 +797,7 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-head .wf-dur { text-align: right; }
 /* a phone: the name column gives way, and the axis keeps its first and last ticks */
 @media (max-width: 640px) {
-  .wf-head, .wf-row { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr) 5.5rem; }
+  .wf-head, .wf-row { grid-template-columns: var(--wf-name, minmax(0, 3fr)) minmax(0, 2fr) 5.5rem; }
   .wf-tick:not(:first-child):not(:last-child) { display: none; }
 }
 
@@ -849,8 +849,18 @@ button.seg:hover { filter: brightness(1.25); }
 .wf-label {
   border: none; background: none; padding: 0; cursor: pointer;
   color: var(--text); font: inherit; text-align: left;
-  min-width: 0; white-space: normal; overflow-wrap: anywhere;
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* The name column's edge: drag it, or arrow it from the keyboard. */
+.wf-name-head { position: relative; height: 100%; }
+.wf-resize {
+  position: absolute; top: -4px; bottom: -4px; right: -.5rem; width: 9px;
+  cursor: col-resize; touch-action: none;
+}
+.wf-resize::after {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--border);
+}
+.wf-resize:hover::after, .wf-resize:focus-visible::after { background: var(--accent); width: 2px; }
 .wf-row.selected .wf-label { font-weight: 500; }
 
 .wf-track {
