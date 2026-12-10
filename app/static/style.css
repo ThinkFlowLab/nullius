@@ -859,9 +859,10 @@ button.seg:hover { filter: brightness(1.25); }
   cursor: col-resize; touch-action: none; z-index: 1;
 }
 .wf-resize::after {
-  content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: var(--border);
+  content: ""; position: absolute; top: 0; bottom: 0; left: 2.5px; width: 4px;
+  border-left: 1px solid var(--border); border-right: 1px solid var(--border);
 }
-.wf-resize:is(:hover, :focus-visible, .dragging)::after { background: var(--accent); }
+.wf-resize:is(:hover, :focus-visible, .dragging)::after { border-color: var(--accent); }
 .wf-row.selected .wf-label { font-weight: 500; }
 
 .wf-track {
