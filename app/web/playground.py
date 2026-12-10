@@ -39,10 +39,11 @@ def _blocked(key: str, tasks: list) -> dict:
     return dict.fromkeys(stuck, "Start Docker on this machine to run it.")
 
 
-def _page(key: str, task: dict, was: str = "", new: bool = False, rows: list = None, status: int = 200):
+def _page(key: str, task: dict, was: str = "", new: bool = False, rows: list = None, unsaved: bool = False, status: int = 200):
     """The page with the benchmark ``key`` chosen and ``task`` in the form, ``was`` the name of the task it edits,
-    ``rows`` the data folders' rows as typed ((name, path) each; by default the task's, no path). A benchmark there
-    is gets the run stages: the builder's data for it, and its tasks' names and ids, which the ticks run."""
+    ``rows`` the data folders' rows as typed ((name, path) each; by default the task's, no path), ``unsaved`` when
+    the form holds a refused save's text. A benchmark there is gets the run stages: the builder's data for it, and
+    its tasks' names and ids, which the ticks run."""
     mine = store.benchmarks()
     doc, stages = {"tasks": [], "data": {}}, None
     if key in {b["key"] for b in mine}:
@@ -56,7 +57,7 @@ def _page(key: str, task: dict, was: str = "", new: bool = False, rows: list = N
                            sizes=doc["data"], blocked=_blocked(key, doc["tasks"]), task=task, was=was,
                            rows=rows if rows is not None else [(d, "") for d in task.get("data") or []],
                            own=store.own_image(task.get("environment")), verifiers=store.VERIFIERS, software=store.SOFTWARE,
-                           environments=store.ENVIRONMENTS, local=local, form=FORM, size=store.size,
+                           environments=store.ENVIRONMENTS, local=local, form=FORM, unsaved=unsaved, size=store.size,
                            csrf=shared._csrf_token(), title=store.title), status
 
 
@@ -133,7 +134,7 @@ def _said(line: str) -> str:
 def playground_save():
     """Add a task, or replace the task ``was`` names; the first makes the benchmark. Then the task in the form. A
     refusal answers here, the address the page's own, each problem a toast in the form's words. Asked for JSON (the
-    page's Run saving first): {ok, task: {name, id}, changed: {name: id}}, or {ok: false, lines} and the same status."""
+    page's Run saving first): {ok, task: {name, id}, changed: {name: id}}, or {ok: false, lines}."""
     _guard()
     key, was = request.form.get("benchmark", "").strip(), request.form.get("was", "")
     task, take, rows, bad = _form()
@@ -143,12 +144,12 @@ def playground_save():
             raise store.Refused(*bad)
         got = store.save(key, task, take, was=was or None)
     except store.Refused as e:
-        status = 404 if isinstance(e, store.NotFound) else 400
         if as_json:
-            return jsonify(ok=False, lines=[_said(line) for line in e.lines]), status
+            return jsonify(ok=False, lines=[_said(line) for line in e.lines])
         for line in e.lines:
             flash(_said(line), "error")
-        return _page(key, task, was=was, new="new" in request.form, rows=rows, status=status)
+        return _page(key, task, was=was, new="new" in request.form, rows=rows, unsaved=True,
+                     status=404 if isinstance(e, store.NotFound) else 400)
     t = got["task"]
     if as_json:
         return jsonify(ok=True, task={"name": t["name"], "id": t["id"]}, changed=got["changed"])

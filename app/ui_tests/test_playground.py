@@ -104,6 +104,7 @@ class Playground(unittest.TestCase):
         r = self.save(software="image", image="nope", dockerfile="")
         self.assertEqual(r.status_code, 400)
         html = r.get_data(as_text=True)
+        self.assertIn("data-pg-unsaved", html)                                    # its form holds what was typed
         self.assertIn("Working directory: with its own image", html)              # in the form's words, a toast each
         self.assertIn("Read the notes.", html)
         self.assertEqual(store.benchmarks(), [])
@@ -135,7 +136,9 @@ class Playground(unittest.TestCase):
         self.assertEqual((r.status_code, [t["name"] for t in store.read(KEY)["tasks"]]), (302, ["other"]))
         r = self.post("/playground/delete", {"benchmark": KEY, "was": "other"})
         self.assertEqual((r.status_code, store.benchmarks()), (302, []))
-        self.assertEqual(self.post("/playground/delete", {"benchmark": KEY, "was": "other"}).status_code, 404)
+        r = self.post("/playground/delete", {"benchmark": KEY, "was": "other"})
+        self.assertEqual(r.status_code, 404)
+        self.assertNotIn("data-pg-unsaved", r.get_data(as_text=True))           # an empty form: nothing typed to keep
 
     def test_a_custom_benchmark_s_page_says_only_what_it_knows(self):
         self.assertEqual(self.save().status_code, 302)
@@ -186,7 +189,10 @@ class Playground(unittest.TestCase):
                    "const back=P.unpack(C,P.pack(C,r,{ticks,form:{was:'notes',fields:[['instruction','typed']]}}));"
                    "const builder=JSON.parse(C.packDraft({recipe:r,step:8,tab:'select',saved:''}));"
                    "process.stdout.write(JSON.stringify({before,now,ticks,page:back.page,back:[back.recipe.units,back.recipe.model,back.recipe.concurrency,back.recipe.others],"
-                   "others:r.others,bare:P.unpack(C,P.pack(C,null,{form:{was:'',fields:[]}})),none:P.unpack(C,null),builder:'page' in builder}));")
+                   "others:r.others,bare:P.unpack(C,P.pack(C,null,{form:{was:'',fields:[]}})),none:P.unpack(C,null),builder:'page' in builder,"
+                   # a draft of another shape under the same key: no page of its own, a form that is not one
+                   "other:P.unpack(C,JSON.stringify({version:1,recipe:{version:1,harness:'other'}})),"
+                   "forms:[{was:'',fields:'x'},{fields:[]},{was:'a',fields:[['n',1]]},{was:'a',fields:[['n','v']]}].map(P.formOf)}));")
         out = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out["before"], [tasks[0]["id"]])                               # two unticked, a name gone dropped
         self.assertEqual(out["now"], [{"name": "notes", "id": "notes-new"}, {"name": "two", "id": "two-new"}, {"name": "three", "id": "three-1"}])
@@ -196,6 +202,9 @@ class Playground(unittest.TestCase):
         self.assertEqual(out["bare"], {"recipe": None, "page": {"form": {"was": "", "fields": []}}})   # no stages yet: the form alone
         self.assertEqual(out["none"], {"recipe": None, "page": {}})
         self.assertFalse(out["builder"])                                                  # the builder's draft is as it was
+        self.assertEqual(out["other"], {"recipe": None, "page": {}})
+        self.assertEqual(out["forms"], [None, None, None, {"was": "a", "fields": [["n", "v"]]}])
+        self.assertEqual(out["others"], [])                       # one's own tasks: nobody runs them until chosen
 
     def test_run_saves_by_the_same_address_and_reads_its_json_answer(self):
         r = self.save(headers={"Accept": "application/json"})
@@ -208,7 +217,7 @@ class Playground(unittest.TestCase):
         ids = {t["name"]: t["id"] for t in store.read(KEY)["tasks"]}
         self.assertEqual(r.get_json(), {"ok": True, "task": {"name": "notes", "id": ids["notes"]}, "changed": {"other": ids["other"]}})
         r = self.save(was="notes", data_path=["relative/notes"], headers={"Accept": "application/json"})
-        self.assertEqual((r.status_code, r.get_json()), (400, {"ok": False, "lines": [
+        self.assertEqual((r.status_code, r.get_json()), (200, {"ok": False, "lines": [
             "Data folder notes: give the folder's whole path on the application host, from / or ~"]}))
         self.assertEqual({t["name"]: t["id"] for t in store.read(KEY)["tasks"]}, ids)
         self.assertNotIn("Saved the task", self.get(f"/playground?benchmark={KEY}").get_data(as_text=True))   # nothing flashed for later

@@ -19,6 +19,9 @@
   const ticksOf = (tasks, kept = {}) => Object.fromEntries(tasks.map(t => [t.name, (kept || {})[t.name] !== false]));
   // what units holds: the ticked tasks' ids, in the list's order
   const idsOf = (tasks, ticks) => tasks.filter(t => ticks[t.name] !== false).map(t => t.id);
+  // a form a draft keeps, as the page writes it: the name of the task it edits and its fields, [name, value] each
+  const formOf = f => f && typeof f.was === 'string' && Array.isArray(f.fields)
+    && f.fields.every(x => Array.isArray(x) && x.length === 2 && x.every(v => typeof v === 'string')) ? f : null;
   // the list after a save (playground_save's JSON): the task saved at its id, added when new, and those whose shared data changed
   function afterSave(tasks, answer) {
     const next = tasks.map(t => ({...t, id: (answer.changed || {})[t.name] || t.id}));
@@ -28,7 +31,7 @@
   }
   // a benchmark's draft, packed and read by the core: the recipe (none on a page without the stages), and the page's own
   const pack = (C, recipe, page) => C.packDraft({recipe, step: C.STEP.review, tab: '', saved: '', page});
-  const unpack = (C, text) => { const d = text ? C.unpackDraft(text, {}, []) : null; return d ? {recipe: d.recipe, page: d.page} : {recipe: null, page: {}}; };
+  const unpack = (C, text) => { const d = text ? C.unpackDraft(text, {}, []) : null; return d ? {recipe: d.recipe, page: d.page || {}} : {recipe: null, page: {}}; };
 
   function page() {
     const $ = s => document.querySelector(s);
@@ -41,13 +44,15 @@
     const key = schema ? schema.playground.key : field('new') ? '' : (field('benchmark') || {}).value || '';
     const kept = unpack(C, read(key));
     let tasks = schema ? schema.playground.tasks : [], ticks = ticksOf(tasks, kept.page.ticks), recipe = kept.recipe;
-    let formDraft = kept.page.form || null, unsaved = form.hasAttribute('data-pg-unsaved');
+    // a kept form of a task gone since is forgotten
+    let formDraft = formOf(kept.page.form), unsaved = form.hasAttribute('data-pg-unsaved');
+    if (schema && formDraft && formDraft.was && !tasks.some(t => t.name === formDraft.was)) formDraft = null;
     const write = () => { try { store.setItem(DRAFT + key, pack(C, recipe, {ticks, ...(formDraft ? {form: formDraft} : {})})); } catch {} };
 
     // the benchmark's own page, at the task its draft was editing
     const bench = $('#pg-benchmark');
     bench?.addEventListener('change', () => {
-      const other = unpack(C, read(bench.value)).page.form;
+      const other = formOf(unpack(C, read(bench.value)).page.form);
       location.href = '/playground?benchmark=' + encodeURIComponent(bench.value) + (other && other.was ? '&task=' + encodeURIComponent(other.was) : '') + (other ? '#pg-form' : '');
     });
     const value = name => document.querySelector(`[data-pg-choice="${name}"] > input`).value;
@@ -208,5 +213,5 @@
     draw();
     plan();
   }
-  return {DRAFT, ticksOf, idsOf, afterSave, pack, unpack, page};
+  return {DRAFT, ticksOf, idsOf, afterSave, formOf, pack, unpack, page};
 });

@@ -80,7 +80,7 @@
 {% endif %}
 
 {#- data-pg-unsaved: a refused save's page, its form holding what was typed #}
-<form method="post" action="{{ url_for('playground_save', benchmark=key or none, task=was or none, new='' if new else none, _anchor=form) }}" id="{{ form }}" class="pg-section" aria-labelledby="pg-task-h"{{ ' data-pg-readonly' if not local }}{{ ' data-pg-unsaved' if request.method == 'POST' }}>
+<form method="post" action="{{ url_for('playground_save', benchmark=key or none, task=was or none, new='' if new else none, _anchor=form) }}" id="{{ form }}" class="pg-section" aria-labelledby="pg-task-h"{{ ' data-pg-readonly' if not local }}{{ ' data-pg-unsaved' if unsaved }}>
   <input type="hidden" name="csrf" value="{{ csrf }}">
   {% if was %}<input type="hidden" name="was" value="{{ was }}">{% endif %}
   <h2 id="pg-task-h">{% if was %}Task <span class="mono">{{ was }}</span>{% else %}New task{% endif %}</h2>
