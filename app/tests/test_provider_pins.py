@@ -1,4 +1,5 @@
 """Serving pins alongside the protocol registry and the relay's route authentication."""
+import http.client
 import io
 import json
 import os
@@ -86,9 +87,11 @@ class ProtocolRouting(unittest.TestCase):
                 handler = Mock(path=f"/{tag}/v1{path}", command="POST", headers={"Content-Length": str(len(raw))},
                                rfile=io.BytesIO(raw), wfile=io.BytesIO())
                 body = json.dumps(calls.SHAPES.get((path, False), (calls.CHAT,))[0]).encode()
-                response = Mock(status=200, headers={"Content-Type": "application/json"})
-                response.getheader.return_value = "application/json"
-                response.read.return_value = body
+                sock = Mock()
+                head = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
+                sock.makefile.return_value = io.BytesIO(head.encode("ascii") + body)
+                response = http.client.HTTPResponse(sock)
+                response.begin()
                 pool.send.return_value = (Mock(), response)
                 r._forward(handler)
                 headers = {k.lower(): v for k, v in pool.send.call_args.args[3].items()}
