@@ -607,3 +607,18 @@ def status(bench: dict) -> Dict[str, Dict[str, dict]]:
             row[c] = {"proven": rec.get(c), "failed": failed.get(c)}
         out[ds["id"]] = row
     return out
+
+
+def beyond_whole(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, bool]:
+    """Per dataset, whether a list cut from another (``subset_of``) carries a
+    check its whole does not: a failure, or a result where the whole has none.
+    A page folds cuts under their whole, which may hide the only evidence
+    there is. False for a whole, and for a cut that repeats what it is cut
+    from. ``every``: ``status(bench)``."""
+    out = {}
+    for ds in bench["datasets"]:
+        whole = every.get(ds.get("subset_of") or "") or {}
+        out[ds["id"]] = bool(ds.get("subset_of")) and any(
+            r.get("failed") or (r.get("proven") and not (whole.get(k) or {}).get("proven"))
+            for k, r in every[ds["id"]].items())
+    return out

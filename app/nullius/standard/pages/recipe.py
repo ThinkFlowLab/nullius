@@ -188,8 +188,11 @@ def _bench_page(b: dict) -> dict:
     each with who wrote it and where it comes from - what the builder offers
     beside the agents or Modules. Each dataset carries the same controls,
     each with its ``proven`` record on that dataset (None: not proven), and
-    ``proofs``, the units and leak checks the same way (``prove.status``)."""
+    ``proofs``, the units and leak checks the same way (``prove.status``).
+    ``beyond_whole``: a cut whose checks hold what its whole does not
+    (``prove.beyond_whole``)."""
     status = prove.status(b)
+    beyond = prove.beyond_whole(b, status)
     controls = [{**{k: c[k] for k in ("key", "label", "source", "from", "expect")}, "must": prove.must_score(c["expect"])}
                 for c in (definitions.control(b, w) for w in definitions.CONTROLS) if c]
     versioned = definitions.version_of(b) is not None
@@ -251,6 +254,8 @@ def _bench_page(b: dict) -> dict:
                           "judge": (definitions.judge_of(b, d) or {}).get("model", ""), "environment": d.get("environment") or "",
                           # the list it is cut from, when the benchmark declares one: drawn as that dataset's own task set
                           "subset_of": d.get("subset_of") or "",
+                          # a cut checked where its whole is not, or failing: its proofs are its own, so a page shows them
+                          "beyond_whole": beyond[d["id"]],
                           "controls": [dict(c, **{k: status[d["id"]][c["key"]][k] for k in ("proven", "short", "failed")})
                                        for c in controls],
                           "selections": prove.selections_of(b, d["id"]),
