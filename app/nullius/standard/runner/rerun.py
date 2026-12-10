@@ -642,7 +642,7 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
     model = str(((cfg.get("agents") or [{}])[0] or {}).get("model_name") or "")
     dataset = str(((cfg.get("datasets") or [{}])[0] or {}).get("name") or "").partition("/")[2]
     prices = ((std.get("prices") or {}).get("models") or {})
-    r = run.Run(bench, other, model=str((std.get("setup") or {}).get("asked") or model), provider=std.get("provider") or "openai",
+    r = run.Run(bench, other, regression="regression" in std, model=str((std.get("setup") or {}).get("asked") or model), provider=std.get("provider") or "openai",
                 dataset=dataset or None, concurrency=concurrency or cfg.get("n_concurrent_trials") or 4,
                 jobs_root=os.path.dirname(job_dir), name=os.path.basename(job_dir), say=say, env=env,
                 unsandboxed=bool(std.get("unsandboxed")), judge_model=std.get("judge") or None,

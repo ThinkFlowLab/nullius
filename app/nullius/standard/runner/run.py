@@ -819,7 +819,7 @@ class Run:
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
                  exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
                  judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
-                 role_env: Optional[Dict[str, dict]] = None, network: Optional[dict] = None):
+                 role_env: Optional[Dict[str, dict]] = None, network: Optional[dict] = None, regression: bool = False):
         """``proving``: the run is a conformance kit's, the one run that may
         start before the port it checks is proven - the family must still match.
         ``unsandboxed``: consent to execute code as the user: required for
@@ -958,6 +958,12 @@ class Run:
                               "VMs: run it with --backend container")
         container.allow(network_requirements.allowed(self.network))      # every proxy the run starts, as cap below
         why = match.fit(bench, other)
+        self.regression = None
+        if regression:
+            if other.get("_kind") != "agent" or bench.get("family") != "agent":
+                raise Refused("regression requires an agent and an agent benchmark")
+            self.regression = {"unmet_requirements": why}
+            why = match.fit(bench, other, require_proof=False)
         if proving:
             why = [w for w in why if "does not offer" not in w and "has not passed its kit" not in w]
         if why:
@@ -1514,7 +1520,7 @@ class Run:
                          options=self.options, launch=self.launch or "", suite=self.suite, bench_options=self.bench_options,
                          # a shard of a list splits the listed units: they are its whole
                          shard=shards.record(*self.shard, len(everything) if listed is None else len(listed), units, self.limit, by=self.shard_by)
-                         if self.shard else None, units_file=self.units_file, task_set=self.task_set,
+                         if self.shard else None, units_file=self.units_file, task_set=self.task_set, regression=self.regression,
                          start_with=self.start_record(start) if start is not None else None,
                          repeat=self.repeat, retries=self.retries, prices=self.prices_record(), constraints=self.constraints, served_by=self.serving, reasoning=self.reasoning,
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
@@ -2221,6 +2227,10 @@ class Run:
             if getattr(self, "ticker", None) is not None:
                 self.ticker.drop(name)           # Its last counts are given one tick before its end.
         calls = rl.calls(tag) if rl is not None else []
+        if rl is not None:
+            progress = relay.call_progress(rl.dir, tag)
+            if progress:
+                logs = dict(logs or {}, **{"call-events.jsonl": progress})
         words = not self.bench.get("gated")
         failed = relay.failure(calls, words, agent=True)
         if failed and clock.get("cut") and failed[0] not in (ledgers.ERROR, ledgers.UNIT_ERROR):

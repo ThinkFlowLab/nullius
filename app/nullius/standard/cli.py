@@ -782,6 +782,7 @@ def cmd_run(a):
                       constraints=given,
                       timeouts=timeouts(a.timeout), max_turns=a.max_turns, max_calls=a.max_calls,
                       exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
+                      **({"regression": True} if getattr(a, "regression", False) else {}),
                       **({"units_file": run.units_file(a.units)} if a.units is not None else
                          {"units_file": a.suite_units} if getattr(a, "suite_units", None) else {}),
                       **({"task_set": task_set} if task_set else {}),
@@ -1735,6 +1736,8 @@ def main(argv=None):
                            help="run each check K times; a check passes when it passes in most of them (default 1)")
         else:
             p.add_argument("--dataset")
+            p.add_argument("--regression", action="store_true",
+                           help="compare an agent before its ports are proven; record all port gaps in the job")
             p.add_argument("--units", metavar="FILE",
                            help="only the units this file lists, one id a line (# starts a comment): in the dataset's order, "
                                 "before --shard and --limit; the job's config records the file's name, sha256 and units")

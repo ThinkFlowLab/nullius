@@ -91,6 +91,10 @@
           "backend": "container"
         }
       }
+    },
+    "main-evaluation-v1": {
+      "offers": [],
+      "proven": {}
     }
   }
 }
