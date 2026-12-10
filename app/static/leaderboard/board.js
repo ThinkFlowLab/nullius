@@ -42,10 +42,8 @@
   /* the score a row is ranked by: on a suite's board its Suite line, in the shown measure */
   const headline = r => data.suite ? r.suite?.[measure] ?? null : overall(r);
   /* a name says only as much as tells two rows apart: the version when an agent has several, the model when a version has several */
-  /* what tells a row from the others of its agent and version: the parts of its setup that differ among them */
-  const part = v => v == null ? '' : typeof v === 'object' ? Object.entries(v).map(([k,x])=>`${k} ${typeof x === 'object' ? JSON.stringify(x) : x}`).join(' ') : String(v);
-  const setup = r => { const twins=data.rows.filter(v=>v.agent===r.agent&&v.version===r.version);
-    return twins.length>1 ? ['model','effort','provider','backend','options','limits'].filter(k=>new Set(twins.map(v=>part(v.identity[k]))).size>1).map(k=>part(r.identity[k])).filter(Boolean).join(' ') : ''; };
+  /* what tells a row from the others of its agent and version, as the server says it */
+  const setup = r => r.setup;
   const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : '', setup(r)].filter(Boolean).join(' ');
   const compared = axis => versus === 'average' ? fieldAverage(axis) : versus === 'best' ? fieldBest(axis) : value(row(versus), axis);
   const comparedName = () => row(versus) ? label(row(versus)) : versus === 'best' ? 'Best' : null;

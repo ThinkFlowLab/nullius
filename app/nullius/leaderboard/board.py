@@ -7,6 +7,7 @@ on shared tasks; None is every row with an evaluated task, and an unknown key is
 leaves Overall. ``unchecked``: ``labels.UNCHECKED``. ``never_run``: ``NEVER_RUN``, whether a catalogue agent with no run
 here is a row; hidden by default, as the charts draw only agents with runs.
 ``about``: each shown axis's definition.
+A row's ``setup``: what tells it from the other rows of its agent and version, as the page and the command name it.
 
 ``suite``: one version of a suite (``runner.suites``). The board is then that suite's: the tasks of its list alone,
 whichever run evaluated them; every other rule is the board's own. There alone, a judge or a simulator on a provider
@@ -118,6 +119,36 @@ def _metrics(trials):
         mean = sum(values) / len(values) if values else None
         out[metric] = {"value": mean if mean is None or isfinite(mean) else None, "count": len(values)}
     return out
+
+
+SETUP = ("model", "effort", "provider", "backend", "options", "limits")
+
+
+def _said(value) -> str:
+    """A setting as the page writes it: true, 2 for 2.0, an object as its JSON."""
+    if isinstance(value, (dict, list)) or value is None:
+        return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if isinstance(value, bool):
+        return str(value).lower()
+    return str(int(value) if isinstance(value, float) and value.is_integer() else value)
+
+
+def _part(value) -> str:
+    """One part of a setup: an object as its ``key value`` pairs."""
+    if value is None:
+        return ""
+    if isinstance(value, (dict, list)):
+        pairs = value.items() if isinstance(value, dict) else enumerate(value)
+        return " ".join(f"{k} {_said(x)}" for k, x in pairs)
+    return _said(value)
+
+
+def _setup(row, rows) -> str:
+    """What tells a row from the others of its agent and version: the parts of its setup (``SETUP``) that differ
+    among them; "" for a row alone."""
+    twins = [r for r in rows if (r["agent"], r["version"]) == (row["agent"], row["version"])]
+    differ = [k for k in SETUP if len({_part(r["identity"].get(k)) for r in twins}) > 1] if len(twins) > 1 else []
+    return " ".join(filter(None, (_part(row["identity"].get(k)) for k in differ)))
 
 
 def _pass3(estimate, name):
@@ -258,6 +289,8 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         ranks = weights.competition([r for r in out if r["suite"]], lambda r: r["suite"]["resolved"])
         for row in out:
             row["rank"] = dict.fromkeys(labelling.FAMILIES, ranks.get(row["key"]))
+    for row in out:
+        row["setup"] = _setup(row, out)
     out.sort(key=lambda r: (r["rank"]["capabilities"] is None, r["rank"]["capabilities"] or 0, not r["evaluated"], r["name"], r["key"]))
     compared = next((r["shared"] for r in out if r["shared"]), None)
     recorded = sorted({(at(j), j.job_id, key, j.dataset) for key, runs in grouped.items() for j in runs if all(at(j))})
