@@ -178,11 +178,13 @@
       b.disabled = !!b.title;
     }
     // a step a Review row or an error names: its control on the frame's first row, or in the dialog, opened; the tasks
-    // or the benchmark
+    // or the benchmark. A row of the Agent step that is not who runs it (recipe.py's row(): Agent, Module, Participant,
+    // Check), Options or a benchmark's setting, is one of their settings, in the dialog.
     const AT = {[S.agent]: 'agent', [S.model]: 'model', [S.where]: 'where', [S.limits]: 'limits', [S.review]: 'review'};
-    function reveal(step, name) {
+    function reveal(step, name, row = '') {
       const named = name && mount.querySelector(`[data-field="${CSS.escape(name)}"]`);
-      const at = named || (AT[step] ? slot(AT[step]) : step === S.dataset ? $('#pg-tabs') : $('#pg-benchmark'));
+      const setting = step === S.agent && row && !/^(Agent|Module|Participant|Check)$/.test(row);
+      const at = named || (setting ? slot('settings') : AT[step] ? slot(AT[step]) : step === S.dataset ? $('#pg-tabs') : $('#pg-benchmark'));
       if (more.contains(at)) { if (!more.open) more.showModal(); at.scrollIntoView({block: named ? 'center' : 'start'}); return; }
       if (more.open) more.close();
       const control = at.matches('select') ? at.nextElementSibling : at.matches('input, textarea, button, a') ? at
@@ -241,7 +243,7 @@
       if (!b || !theirs(event)) return;
       if (b.id === 'pg-more-open') more.showModal();
       else if (b.id === 'pg-more-close') more.close();
-      else if (b.dataset.step !== undefined) reveal(Number(b.dataset.step), b.dataset.errorField);
+      else if (b.dataset.step !== undefined) reveal(Number(b.dataset.step), b.dataset.errorField, b.closest('.nb-reviewrow')?.querySelector('small')?.textContent);
       else if (b.id === 'nb-run') run(event);
       else if (b.id === 'nb-prereq-again') stages.checkPrereq(true).then(hold);
       else stages.on(event);
