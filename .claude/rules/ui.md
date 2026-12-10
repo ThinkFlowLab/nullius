@@ -51,7 +51,8 @@ also supports `--only KEY` for a focused benchmark check.
 - **Generic names for groups** ("Any agent", "Every agent"), never one
   vendor's name standing for all.
 - **Every choice is a card** (`tile()`, the catalogue's shape), one size per
-  group. Plain values are small cards, a select past five. Settings of
+  group. Plain values are small cards, a select past five; the builder keeps
+  cards, the Playground, a compact editor, uses selects. Settings of
   several chosen things are sub-tabs. A notice is a toast.
 - **A set the user fills** (their providers, keys) is a select at any size.
 - **A delete that lists or selects** asks in a dialog. A delete that is one
