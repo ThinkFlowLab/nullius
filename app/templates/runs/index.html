@@ -144,12 +144,20 @@
       {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe, workspace=workspace.name) }}">Recipe</a>{% endif %}
       {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare {{ g.compare|length }}</a>
       {% elif g.agents %}<span class="faint" title="Two finished agents with a verdict are needed">Compare needs two finished agents</span>{% endif %}
+      {#- a suite's launch that ended with members not begun: its command once more, which skips the members with a job #}
+      {% if g.again %}<button type="button" class="btn ghost sm launch-again-btn" aria-haspopup="dialog">Run again</button>
+      <template class="launch-again"><div class="std-how-head"><h2 id="launch-delete-h">Run {{ L.title }} again</h2></div>
+        <form method="post" action="{{ url_for('launch_again', key=L.key) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <ul>{% for n in g.again %}<li class="mono">{{ n }}</li>{% endfor %}</ul>
+          <div class="launch-delete-acts"><button type="submit" formmethod="dialog" class="btn ghost" autofocus>Cancel</button><button type="submit" class="btn">Run again</button></div>
+        </form></template>{% endif %}
       {#- every row is of runs Nullius made: the launch goes as one, its shards with it, asked first in the dialog below #}
       {% if g.gone %}{% call delete_ask(L, g.gone) %}{% for r in g.controls + g.agents %}<li>{{ row_name(r, L) }}{% if r.shards %} ({{ r.shards|length }} shards){% endif %}</li>{% endfor %}{% endcall %}{% endif %}
     </footer>
   </section>
   {% endfor %}
-  {{ dialogs() }}
+  {{ dialogs({'launch-delete-btn': 'launch-ask', 'launch-again-btn': 'launch-again'}) }}
 </div>
 
 {#- All runs' own buttons in its controls row: the density, and Compare, greyed until two runs are ticked. #}

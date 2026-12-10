@@ -365,7 +365,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
     ex = owner((g.job_ids + g.pending)[0])
     known = not set(twice) & set(g.job_ids + g.pending)         # else the links that open a run would open another
-    return {"gone": _deletion(_runs_of(g, owner, twice)),
+    return {"gone": _deletion(_runs_of(g, owner, twice)), "again": [n for _, p in _rest(g, owner, twice) for n in p["jobs"]],
             "launch": g, "checks": checks, "verdict": verdict,
             "controls": controls, "checked": checked, "agents": rows,
             "n_tasks": n_tasks, "suite_title": suite_title, "compare": finished,
@@ -685,6 +685,16 @@ def _runs_of(g, owner=None, twice=()) -> list:
     return runs
 
 
+def _rest(g, owner, twice=()) -> list:
+    """Run again on a suite's launch *g*: (run, part) for each run of it with members not begun (``Execution.rest``);
+    [] while one of its runs goes or copies its job back, when a row is not one of theirs, or nothing is left."""
+    ids = g.job_ids + g.pending
+    runs = list({id(e): e for e in map(owner, ids)}.values())
+    if None in runs or set(twice) & set(ids) or any(e.state in execution.ALIVE or e.copying or e.deleted for e in runs):
+        return []
+    return [(e, p) for e in runs for p in [e.rest(ids)] if p]
+
+
 def _undeletable(runs) -> str:
     """Why Delete cannot take these runs, in a few words; '' when it can."""
     if not runs:
@@ -883,6 +893,43 @@ def launch_delete(key):
     said = Markup('{} launch <span class="mono">{}</span>').format(
         "Could not delete" if len(gone["stays"]) == len(gone["runs"]) else "Deleted part of" if gone["stays"] else "Deleted", g.title)
     flash(said + "".join(f"; {k}" for k in gone["kept"]) + ".", "error" if gone["stays"] else "")
+    return redirect(back)
+
+
+@app.route("/launch/<key>/again", methods=["POST"])
+def launch_again(key):
+    """Run again on a suite's launch that has ended: in each of its runs, where it ran, the suite's command once more
+    (``Execution.rest``), as ``nullius standard run SUITE PARTICIPANT --name LAUNCH`` run again is: a member whose job
+    is there is skipped, the rest start. A job's Run selected again's guards, asked of every run before any starts."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403)
+    if shared.STATE["workspace"] is None:
+        abort(404)
+    grouped, here, twice = _grouped()[3:]
+    g = next((g for g in grouped if g.key == key), None)
+    if g is None:
+        abort(404)
+    from . import execute
+    back = url_for("index", view="launch", _anchor=key.replace(":", "-"))
+    rest, known = _rest(g, here.get, twice), {h.entry for h in execute._hosts()}
+    why = "" if rest else f"{g.title}: no member is left to start, or a run of it still goes."
+    for ex, _ in rest:
+        recipe = ex.plan.recipe or {}
+        if ex.plan.host is not None and ex.plan.host.entry not in known:
+            why = why or f"Its host, {ex.plan.host.label}, is no longer in Settings."
+        elif not ex.plan.keyless:
+            why = why or execute.providers_problem(dict(recipe, provider=recipe.get("provider") or "openai"), execute.standard_recipe.compile(recipe))
+    if why:
+        flash(why, "error")
+        return redirect(back)
+    for ex, part in rest:
+        try:
+            ex.again(part)
+        except (ValueError, OSError) as e:
+            flash(f"{ex.plan.name}: {e}", "error")
+            return redirect(back)
+    flash(Markup('Launch <span class="mono">{}</span>: starting {}.').format(g.title, ", ".join(n for _, p in rest for n in p["jobs"])), "")
     return redirect(back)
 
 

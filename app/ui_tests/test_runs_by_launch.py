@@ -173,9 +173,9 @@ class RunsByLaunch(unittest.TestCase):
     def test_a_later_paused_shard_has_a_resume_link(self):
         from web.runs import _launch_view
         group = SimpleNamespace(job_ids=[], pending=["first", "second"], source="record", dataset="")
-        first = SimpleNamespace(state="done", plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False,
+        first = SimpleNamespace(state="done", copying=False, deleted=False, rest=lambda _: None, plan=SimpleNamespace(recipe={}, jobs=[]), refused=lambda _: None, never_ran=lambda _: False,
                                 job_state=lambda _: ("done", None), jobs=self.temp.name)
-        second = SimpleNamespace(state="paused", unanswered=False, plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
+        second = SimpleNamespace(state="paused", unanswered=False, copying=False, deleted=False, plan=SimpleNamespace(recipe={}, jobs=[]), live_state=lambda _: "paused")
         with patch("nullius.workspace_runs.control_planned", return_value=""):
             self.assertEqual(_launch_view(group, {}, {}, {}, {"first": first, "second": second}.get)["paused"], "second")
 
