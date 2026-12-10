@@ -643,8 +643,8 @@ def _run_suite(a, s) -> int:
     member's, and an option a run refuses is refused by each) plus the member's dataset and tasks, its benchmark's
     options in the suite, its job's name, the one launch id of the suite run (``--launch``, else ``--name``, else
     the day's), and the suite's record in its config: the suite, its version, the member, the participant and its
-    model, and the members unsupported for it, which are said first. A task its benchmark no longer has is said and
-    recorded (``missing``), and the member's other tasks run. A member whose job's config.json is there is skipped
+    model, and the members unsupported for it, which are said first, and those run by their own procedure. A task its
+    benchmark no longer has is said and recorded (``missing``), and the member's other tasks run. A member whose job's config.json is there is skipped
     and said (``rerun --unfinished`` finishes one), one whose folder has none starts again into it; a folder that holds another run fails its member. A member that
     fails never stops the next: exit 2 when refused before any member, 3 when a member failed, else 0."""
     said = suites.fixed({flag: getattr(a, field) for field, flag in _NOT_FOR_SUITE})
@@ -664,8 +664,10 @@ def _run_suite(a, s) -> int:
         print(f"unsupported: {x['member']}: {x['why']}")
     launch = a.launch or a.name or shard.launch_id(ref, p["word"], a.model or "")
     part = _shard(a.shard)
+    # a member run by its own procedure runs, and is recorded unsupported for the participant: its result is not theirs
+    own = [{"member": r["member"], "why": "run by its own procedure"} for r in runs if r["who"] in definitions.SETUPS]
     record = {"key": s["key"], "version": s["version"], "participant": p["participant"], **({"model": a.model} if a.model else {}),
-              "unsupported": p["unsupported"]}
+              "unsupported": p["unsupported"] + own}
     failed = []
     handed = os.environ.pop(secrets.HANDED, None)      # a host's licences, every member's: each run takes its own (``licences``)
     for i, r in enumerate(runs, 1):

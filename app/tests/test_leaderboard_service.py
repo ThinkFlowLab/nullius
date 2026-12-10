@@ -318,7 +318,7 @@ class SuiteBoard(unittest.TestCase):
                              [{"n": 3, "resolved": 1 / 3, "supported": 3, "unsupported": 0, "unmeasured": 1, "adjusted": {"n": 3, "resolved": 1 / 3, "mean_score": 1 / 3}},
                               {"n": 3, "resolved": 1 / 3, "supported": 2, "unsupported": 1, "unmeasured": 0, "adjusted": {"n": 2, "resolved": .5, "mean_score": .5}}])
         printed = self.board("--suite", "demo")
-        self.assertIn("  Suite: 33.3% · mean score 33.3% · 3 tasks · 2 supported · 1 unsupported: ghost g1 · 0 unmeasured\n"
+        self.assertIn("  Suite: 33.3% · mean score 33.3% · 3 tasks · 2 supported · 1 unsupported: ghost g1 (a desktop) · 0 unmeasured\n"
                       "  Suite adjusted: 50% · mean score 50% · 2 supported", printed)
         # outside the suite's scope nothing is unsupported: the second agent's row is its run's tasks alone
         second = next(r for r in whole["rows"] if r["agent"] == "second")

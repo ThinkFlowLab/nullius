@@ -271,7 +271,7 @@ nullius standard run <suite>[@version] <other> [--model M] [--max-usd USD] [--la
 | Rule | Detail |
 | --- | --- |
 | Who runs | The agent or Module named, or `nop` or `oracle`, on each member it fits. A member the suite gives its own procedure (`setup`) runs it with `--model`, whoever the agent or Module, an original's paper model named as the paper or the provider does; a check runs its control there |
-| Unsupported | A member whose pin or dataset its benchmark no longer has, one the participant does not fit, one whose own procedure cannot run with `--model`, and on `--backend boat` one whose tasks each boot a VM. Each is said first with why, and recorded in each job's config (`standard.suite`) |
+| Unsupported | A member whose pin or dataset its benchmark no longer has, one the participant does not fit, one whose own procedure cannot run with `--model`, and on `--backend boat` one whose tasks each boot a VM. Each is said first with why, and recorded in each job's config (`standard.suite`), as is a member run by its own procedure, which still runs |
 | A task its benchmark no longer has | Said, recorded in the job's config (`standard.suite.missing`), and shown on its job page and by `nullius runs show`. The member's other tasks run |
 | Refused before any member | `--dataset`, `--set`, `--units`, `--bench-option`; `original` or `model`; a participant that runs no member |
 | Every other option | Each member's, as typed: `--limit` and `--start-with` count within each member's tasks. A value a run refuses (`--max-usd 0`) is refused by each member's run |
