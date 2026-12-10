@@ -97,14 +97,15 @@
       {% macro proofs(s) -%}
         {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
 
-        {#- a list cut from another (subset_of) is checked over units the whole already holds, so it waits under its whole -#}
+        {#- a list cut from another (subset_of) is checked over units the whole already holds, so it waits under its whole,
+            open where a cut was checked and its whole was not, or failed a check: then the detail is the only evidence -#}
         <table class="std-prooftable">
           <tbody>
           {% for d in s.datasets if not d.subset_of %}
             {{ proofrows(s, d) }}
             {% set cuts = s.datasets|selectattr('subset_of', 'equalto', d.id)|list %}
             {% if cuts %}
-            <tr class="std-proofcuts"><td colspan="2"><details>
+            <tr class="std-proofcuts"><td colspan="2"><details{% if cuts|selectattr('beyond_whole')|list %} open{% endif %}>
               <summary>Detail ({{ cuts|length }} cut{{ '' if cuts|length == 1 else 's' }})</summary>
               <table class="std-prooftable"><tbody>{% for c in cuts %}{{ proofrows(s, c) }}{% endfor %}</tbody></table>
             </details></td></tr>
