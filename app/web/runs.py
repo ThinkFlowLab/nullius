@@ -24,7 +24,7 @@ from nullius.runs import attempts, classify, failure_analysis, feasibility, laun
 from nullius.traces import calls as by_call
 from nullius import workspace
 from nullius.standard.contract import definitions as standard_definitions
-from nullius.standard.runner import sets as task_sets
+from nullius.standard.runner import sets as task_sets, suites
 
 from .core import app
 from . import shared
@@ -343,7 +343,20 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
         verdict, checked = "An empty answer fails every task; no oracle ran to show each can pass.", True
     else:
         verdict, checked = "The reference passes every task; no nop ran to show an empty answer fails.", True
-    n_tasks = max([r.get("total") or r["job"].n_planned or len(r["job"].trials) for r in controls + rows if r["job"] is not None] + [0]) or None
+    size = lambda r: r.get("total") or r["job"].n_planned or len(r["job"].trials)
+    n_tasks = max([size(r) for r in controls + rows if r["job"] is not None] + [0]) or None
+    # a suite's launch is headed by the suite, its tasks each member's, counted once over its participants
+    suite, suite_title = {(j.suite.get("key"), j.suite.get("version")) for j in jobs}, None
+    if len(suite) == 1 and all(min(suite)):
+        [(key, version)] = suite
+        found = suites.find(f"{key}@{version}")
+        suite_title = f"{found['label'] if found else key} {version}"
+        per_member = {}
+        for r in controls + rows:
+            if r["job"] is not None:
+                m = r["job"].suite.get("member")
+                per_member[m] = max(per_member.get(m, 0), size(r))
+        n_tasks = sum(per_member.values()) or None
     # each shard is a run of its own: it is counted, offered to Compare and opened as one
     leaves = lambda rs: [s for r in rs for s in r.get("shards", [r])]
     finished = [r["job_id"] for r in leaves(rows) if r["state"] == "finished" and r["job"] is not None and r["job"].has_verdict]
@@ -355,7 +368,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
     return {"gone": _deletion(_runs_of(g, owner, twice)),
             "launch": g, "checks": checks, "verdict": verdict,
             "controls": controls, "checked": checked, "agents": rows,
-            "n_tasks": n_tasks, "compare": finished,
+            "n_tasks": n_tasks, "suite_title": suite_title, "compare": finished,
             **workspace_runs.tally(g, by_id, owner),
             "paused": next((i for i in g.job_ids + g.pending if known and owner(i) is not None and owner(i).state == "paused"), None),
             "summary": " · ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda kv: _STATE_ORDER.get(kv[0], 9))),
