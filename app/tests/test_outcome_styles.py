@@ -85,26 +85,35 @@ class OutcomeStyles(unittest.TestCase):
     def test_every_tags_text_clears_aa_on_its_tint(self):
         # A tag writes its words in a share of its token in --text, on a tint of the token. At the shared 75% the deep
         # red of --agent_error left "Execution error" and Feasibility's "Task broken" at 3.69:1 in the dark theme.
-        # Read as each file states it: the shared rule, or the tag's own colour rule when it follows.
+        # Measured: of the shared rule and the tag's own `.tag.X` rules, the last colour in the file's order, the one a
+        # browser applies between rules of equal specificity. A colour under another selector holding `.tag.X`, or one
+        # this test cannot read, fails the tag. Not read: other stylesheets, an at-rule's condition, an ancestor's opacity.
         mix = lambda share, a, b: tuple(share * x + (1 - share) * y for x, y in zip(a, b))   # color-mix in srgb
-        declared = r" \{\s*color: (?:var\(--([\w-]+)\)|color-mix\(in srgb, var\(--outcome-color\) (\d+)%, var\(--text\)\));"
+        readable = r"var\(--([\w-]+)\)|color-mix\(in srgb, var\(--outcome-color\) (\d+)%, var\(--text\)\)"
         themes = scopes()
         for path, prefix, order in ((STYLESHEET, "oc", C.ORDER), (FEASIBILITY, "fv", F.ORDER)):
             css = path.read_text(encoding="utf-8")
+            css = re.sub(r"/\*.*?\*/", "", "".join(re.findall(r"<style[^>]*>(.*?)</style>", css, re.S)) or css, flags=re.S)
             token = dict(re.findall(r"\.tag\.%s-(\w+) \{ --outcome-color: var\(--([\w-]+)\); \}" % prefix, css))
             tint = int(re.search(r"background: color-mix\(in srgb, var\(--outcome-color\) (\d+)%, var\(--surface\)\)", css)[1]) / 100
-            shared = re.search(r'\.tag(?::is\([^)]*\)|\[class\*="%s-"\])' % prefix + declared, css)
+            colours = [(" ".join(selector.split()), value.strip()) for selector, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)
+                       for value in re.findall(r"(?<![\w-])color\s*:([^;]*)", body)]
             for name in order:
-                tag = r"\.tag\.%s-%s" % (prefix, name)
-                own = re.search(tag + declared, css)
-                self.assertEqual(bool(own), bool(re.search(tag + r" \{\s*color:", css)), f"{prefix}-{name}: a colour this test cannot read")
-                rule = own if own and own.start() > shared.start() else shared
-                for theme, tokens in themes.items():
-                    colour, text, surface = (palette.to_rgb(tokens[t]) for t in (token[name], "text", "surface"))
-                    ink = palette.to_rgb(tokens[rule[1]]) if rule[1] else mix(int(rule[2]) / 100, colour, text)
-                    ratio = palette.contrast(ink, mix(tint, colour, surface))
-                    with self.subTest(tag=f"{prefix}-{name}", theme=theme):
-                        self.assertGreaterEqual(ratio, 4.5, f"its words are {ratio:.2f}:1 on its tint")
+                tag = f"{prefix}-{name}"
+                own = r"\.tag\.%s(?![\w-])" % tag
+                equal = own + r'|\.tag:is\([^)]*\.%s(?![\w-])[^)]*\)|\.tag\[class\*="%s-"\]' % (tag, prefix)
+                with self.subTest(tag=tag):
+                    named = [(s, v) for s, v in colours if re.search(own, s) or re.fullmatch(equal, s)]
+                    self.assertTrue(named, "no rule colours this tag's words")
+                    self.assertEqual([(s, v) for s, v in named if not (re.fullmatch(equal, s) and re.fullmatch(readable, v))], [],
+                                     "colour rules this test cannot read")
+                    rule = re.fullmatch(readable, named[-1][1])
+                    for theme, tokens in themes.items():
+                        colour, text, surface = (palette.to_rgb(tokens[t]) for t in (token[name], "text", "surface"))
+                        ink = palette.to_rgb(tokens[rule[1]]) if rule[1] else mix(int(rule[2]) / 100, colour, text)
+                        ratio = palette.contrast(ink, mix(tint, colour, surface))
+                        with self.subTest(tag=tag, theme=theme):
+                            self.assertGreaterEqual(ratio, 4.5, f"its words are {ratio:.2f}:1 on its tint")
 
 
 if __name__ == "__main__":
