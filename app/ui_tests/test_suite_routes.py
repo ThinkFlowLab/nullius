@@ -240,36 +240,33 @@ class SuiteRoutes(unittest.TestCase):
         self.assertNotIn("smoke", recipe_.choices(benchmark_keys={"gsm8k"})["fits"])
         self.assertIn("smoke", [b["key"] for b in recipe_.choices(benchmark_keys={"smoke"})["benchmarks"]])
 
-    def test_the_agent_step_greys_an_agent_that_runs_no_member_and_says_the_members_another_does_not_fit(self):
-        card = lambda html, key: html[html.index(f'id="pick-{key}"'):].split("</article>")[0]
-        # one member runs its own procedure: that asks nothing of the agent, and its model is a later step's
-        html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
-        self.assertNotIn(" disabled", card(html, "opencode"))
-        self.assertNotIn("Cannot run", card(html, "opencode"))                        # over ACP, every member
-        self.assertNotIn(" disabled", card(html, "digitalmate-0.1.13"))
-        self.assertRegex(card(html, "digitalmate-0.1.13"), r'title="OSWorld1 · All tasks: needs agent.computer/v1 [^"]*">Cannot run OSWorld1 · All tasks, τ³-bench · Banking knowledge</div>')
-        self.assertNotIn("LongMemEval", card(html, "digitalmate-0.1.13"))
-        self.assertNotIn(" disabled", card(html, "mem0-2.2.1"))                       # the member it fits runs its own procedure, a model or not
-        self.assertIn("GSM8K takes an agent, and Mem0 is a Module", card(html, "mem0-2.2.1"))
-        self.assertNotIn("LongMemEval", card(html, "mem0-2.2.1"))
+    def test_the_agent_step_hides_any_selected_mismatch_but_explicit_partial_runs_still_work(self):
+        for view in ("cards", "table"):
+            html = self.get("/new-run/agents?benchmark=smoke&view=" + view).get_data(as_text=True)
+            self.assertIn('data-pick="opencode"', html)
+            for who in ("digitalmate@0.1.13", "mem0@2.2.1", "swe-agent"):
+                self.assertNotIn(f'data-pick="{who}"', html)
+        # Explicit saved/CLI partial plans retain their unsupported records and independent Original members.
         rows = self.review(dict(AGENT, others=["mem0@2.2.1"]))
         self.assertEqual(rows["LongMemEval · LongMemEval · evidence sessions only"], "1 task · its own procedure")
         for member in ("GSM8K · GSM8K test", "HumanEval", "SimpleQA", "OSWorld1 · All tasks", "τ³-bench · Banking knowledge"):
             self.assertRegex(rows[member], r"^\d tasks? · unsupported: .* takes an agent, and Mem0 is a Module$")
-        self.assertNotIn(" disabled", card(html, "swe-agent"))                        # LongMemEval runs, whoever runs the suite
-        # without a procedure of its own, LongMemEval takes a Module: an agent that fits no other member runs nothing
+        # Only a fixed procedure selected: it demands no unused ports from the launch's participant.
+        url = "/new-run/agents?benchmark=smoke&members=" + json.dumps(["longmemeval.longmemeval_oracle"])
+        html = self.get(url).get_data(as_text=True)
+        self.assertIn('data-pick="mem0@2.2.1"', html)
+        self.assertIn('data-pick="swe-agent"', html)
         own = self.tmp / "catalogue" / "suites" / "smoke" / "suite.json"
         own.write_text(own.read_text().replace('"longmemeval": {"setup": "model"},', ""))
-        html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
-        self.assertIn(" disabled", card(html, "swe-agent"))
-        self.assertIn('data-f-fit="unfit', card(html, "swe-agent"))
+        html = self.get(url).get_data(as_text=True)
+        self.assertIn('data-pick="mem0@2.2.1"', html)
+        self.assertNotIn('data-pick="swe-agent"', html)
 
-    def test_a_member_whose_pin_is_gone_is_named_by_its_benchmark_and_listed_among_those_an_agent_cannot_run(self):
+    def test_a_gone_member_pin_hides_candidates_but_stays_named_in_explicit_partial_review(self):
         tasks = self.tmp / "catalogue" / "suites" / "smoke" / "2026-12.json"
         tasks.write_text(tasks.read_text().replace("3101c7d5072418e28b9008a6636bde82a006892c", "c" * 40))      # GSM8K's
         html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
-        card = html[html.index('id="pick-opencode"'):].split("</article>")[0]
-        self.assertIn('title="GSM8K: its pin is gone">Cannot run GSM8K</div>', card)
+        self.assertNotIn('data-pick="opencode"', html)
         self.assertEqual(self.review(AGENT)["GSM8K"], "2 tasks · unsupported: its pin is gone")       # as Review says it
         self.assertIn("GSM8K", [d["label"] for d in recipe_.suite_page(suites.find("smoke"), definitions.load("benchmark", every=True)[0])["datasets"]])
 

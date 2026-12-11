@@ -564,7 +564,7 @@ An agent or a Module may keep several versions in its one file: an older release
 | `versions` | Each version's `upstream`, `install`, and when it must, `start`, `model` or `env`; `default` names the one offered |
 | Naming | The agent's own release, `codex@0.160.1`, wherever a key is taken; a bare `codex` is its default; `locomo@main`, the name pages show, when one version has it; a name it had, in its `was`, still names it |
 | `cli new version KEY VERSION` | Adds one from the default's block, nothing proven; a file without `versions` is turned into one first, proofs kept |
-| Proof per version | A version runs nothing until `cli conform KEY@VERSION` passes; without `versions`, a proof on another `upstream.version` does not count |
+| Proof per version | Structural offered ports decide what a version can run, even before `cli conform KEY@VERSION`. Kit scores stay separate per version; without `versions`, a proof on another `upstream.version` does not count |
 | In jobs | In the job name (`…__codex-0.160.1`) and the trial's `agent_info` |
 | `upstream.origin` | `official` (default) or `experiment`, another source or someone's fixes; unsaid, a version with `upstream.fixes`, or another `repository` than the shared one, is an experiment, and a benchmark's takes its `benchmark.json` `origin` |
 | `upstream.adapter` | `{package, version, license}` of the ACP adapter an agent without ACP of its own runs through; shown on its ACP side; its ACP proofs record the adapter's version and do not count through another |

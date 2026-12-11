@@ -1,13 +1,18 @@
 """The builder's Setup step grid (/new-run/agents): the card toolkit's pick cards for one benchmark, from the
-entries the Agents page lists, greyed as the builder's payload says."""
+entries the Agents page lists, filtered by structural compatibility rather than kit scores."""
+import argparse
+import io
 import json
 import os
 import re
 import shutil
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from unittest.mock import patch
 
+from nullius.standard import cli
+from nullius.standard.contract import definitions
 from .test_routes import Elements, web
 
 
@@ -31,36 +36,49 @@ class AgentGrid(unittest.TestCase):
         html = self.client.get("/new-run").get_data(as_text=True)
         return json.loads(re.search(r'<script id="nb-schema" type="application/json">(.*?)</script>', html, re.S).group(1))["standard"]
 
-    def test_its_greying_is_the_builders_for_every_benchmark(self):
+    def test_its_choices_are_the_builders_fitting_pairs_for_every_benchmark(self):
         st = self.schema()
         offered = {o["key"] for o in st["agents"] + st["modules"]}
-        for b in (b for b in st["benchmarks"] if not b.get("suite")):     # a suite's grid greys by suites.plan (test_suite_routes)
+        for b in (b for b in st["benchmarks"] if not b.get("suite")):     # suites use their selected members' plan
             with self.subTest(b["key"]):
                 _, cards = self.grid(b["key"])
                 fits = {k: v for k, v in st["fits"][b["key"]].items() if k in offered}
-                self.assertEqual({k for k in cards if k != "original"}, set(fits))
+                self.assertEqual({k for k in cards if k != "original"}, {k for k, why in fits.items() if not why})
                 disabled = {k for k, c in cards.items()
                             if any(tag == "button" and "data-pick" in attrs and "disabled" in attrs
                                    for tag, attrs in Elements(c).elements)}
-                self.assertEqual(disabled, {k for k, v in fits.items() if v})
+                self.assertEqual(disabled, set())
 
-    def test_the_version_procedure_is_the_first_card_and_other_benchmarks_agents_are_disabled(self):
+    def test_the_version_procedure_is_first_and_other_benchmarks_agents_are_absent(self):
         _, cards = self.grid("gsm8k")
         self.assertEqual(list(cards)[0], "original")
         self.assertIn(">Model only</button>", cards["original"])                                    # named as its settings tab
         compatible = [card for ref, card in cards.items() if ref.split("@", 1)[0] == "codex"]
         self.assertTrue(compatible)                         # a Models subject still offers compatible agents
-        self.assertTrue(all('data-f-fit="fit&#10;"' in card and ' disabled' not in card for card in compatible))
+        self.assertTrue(all(' disabled' not in card for card in compatible))
         _, cards = self.grid("locomo@full")
         self.assertIn(">Benchmark pipeline</button>", cards["original"])                            # the version's, no commit
         for c in cards.values():                                                            # origin, protocol, source: filters
             self.assertNotIn("origin-tag", c); self.assertNotIn("std-tag", c.replace('<span class="std-tag">Default</span>', ""))
         html, mem = self.grid("longmemeval")
         self.assertIn("mem0@2.2.1", mem)                                                # each version its card
-        for k, c in cards.items():
-            if k.startswith("osworld"):
-                self.assertIn(" disabled", c)
-                self.assertRegex(c, r">Belongs to OSWorld[12]</div>")
+        self.assertFalse(any(k.startswith("osworld") for k in cards))
+
+    def test_zero_and_unrun_kits_still_offer_structurally_fitting_agents_as_the_cli_does(self):
+        for record, note in ((None, "not run"), ({"ok": False, "passed": "0/2"}, "0/2 failed")):
+            with self.subTest(record=record), patch.object(definitions, "kit_result", return_value=record):
+                _, cards = self.grid("gsm8k")
+                codex = [c for k, c in cards.items() if k.split("@", 1)[0] == "codex"]
+                self.assertTrue(codex)
+                self.assertTrue(all("disabled" not in c and ("0/2" if record else "not run") in c for c in codex))
+                self.assertNotIn("mini-swe-agent", cards)             # no task port, independently of its kit result
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    self.assertEqual(cli.cmd_fit(argparse.Namespace(benchmark="gsm8k")), 0)
+                self.assertIn("✓ codex", out.getvalue())
+                self.assertIn(note, out.getvalue())
+                self.assertIn("✗ mini-swe-agent", out.getvalue())       # explicit fit diagnostics remain complete
+        self.assertIn("mini-swe-agent", self.client.get("/agents").get_data(as_text=True))
 
     def test_setup_choices_match_each_benchmark_version_and_stay_outside_agent_filters(self):
         st = self.schema()
@@ -111,14 +129,14 @@ class AgentGrid(unittest.TestCase):
         self.assertNotIn("data-cards", html)
         self.assertIn('<td data-col="_pick" class="pick-col sticky-col"><input type="checkbox" data-pick="osworld1:openai-cua" aria-label="OpenAI CUA"></td>', html)
         self.assertIn('<input type="checkbox" data-pick="goose@1.53.0" aria-label="Goose 1.53.0">', html)               # over ACP: no kit refuses it
-        self.assertIn('<input type="checkbox" data-pick="osworld2:m3" aria-label="MiniMax M3" disabled>', html)       # another benchmark's own
+        self.assertNotIn('data-pick="osworld2:m3"', html)                  # another benchmark's own
         self.assertNotIn("data-check-all", html)                                                        # one at a time: no box ticks them all
         self.assertIn('<th data-col="_pick" scope="col" class="pick-col sticky-col"><span class="sr">Chosen</span></th>', html)   # as narrow as a check column
         self.assertIn('#nb-agents > * > tr > :nth-child(2) { width: auto;', html)                        # Name takes the spare width, not the box
         self.assertNotIn("pick-check", html)                                                            # the box is the mark
         self.assertNotIn("/static/catalogue/agents/goose.svg</td>", html)                              # its logo beside its name, not a column
         heads = re.findall(r'<th data-col="(\w+)"', html)
-        self.assertEqual(heads[:4], ["_pick", "title", "alert", "protocol"])                            # the box first, why not beside the name
+        self.assertEqual(heads[:3], ["_pick", "title", "protocol"])                                  # no empty Why not column
 
     def test_an_unknown_benchmark_is_not_found_and_the_page_loads_the_toolkit(self):
         self.assertEqual(self.client.get("/new-run/agents?benchmark=nope").status_code, 404)
