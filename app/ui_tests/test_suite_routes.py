@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shlex
 import shutil
 import tempfile
 import unittest
@@ -15,12 +17,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from nullius import execution, prerequisites, workspace
+from nullius.recipes import store
 from nullius.standard import cli
 from nullius.standard.contract import definitions
 from nullius.standard.pages import recipe as recipe_
 from nullius.standard.runner import suites
 from .test_rerun_page import standard_job
 from .test_routes import web
+from .builder_support import CompilerCase
 
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "suites"
@@ -120,10 +124,65 @@ class SuiteRoutes(unittest.TestCase):
         out = self.post("/new-run/runner", {"recipe": dict(AGENT, start_with={"gsm8k.test": {"count": 1}}, task_sets={"gsm8k.test": "first"},
                                                            bench_options={"mode": "x"}, datasets=["gsm8k.test"])}).get_json()
         self.assertEqual([e["message"] for e in out["errors"]], [f"{flag}: a suite fixes each member's tasks and options."
-                                                                  for flag in ("--start-with", "--set", "--bench-option", "--dataset")])
+                                                                  for flag in ("--start-with", "--set", "--bench-option")])
         every = [m["id"] for m in suites.find("smoke")["members"]]                    # as the builder writes them
         out = self.post("/new-run/runner", {"recipe": dict(AGENT, limit="", start_with={}, task_sets={}, bench_options={}, datasets=every)}).get_json()
         self.assertEqual(out["errors"], [])
+
+    def test_selected_members_alone_reach_review_prerequisites_commands_and_saved_runs(self):
+        selected = dict(AGENT, datasets=["gsm8k.test"], where=["local", "me@far"])
+        out = self.post("/new-run/runner", {"recipe": selected}).get_json()
+        self.assertEqual(out["errors"], [])
+        compiled = recipe_.compile(selected)
+        self.assertEqual(out["review"], compiled["review"])
+        rows = {r[1]: r[2] for r in out["review"]}
+        self.assertEqual(rows["Suite"], "Suite smoke test 2026-12 · 1 benchmark · 2 tasks")
+        self.assertEqual(rows["Scope"], "2 tasks · 1 run, one after the other · 1 at a time")
+        self.assertEqual([h["member"] for h in compiled["hosts"]], ["GSM8K · GSM8K test"])
+        self.assertEqual(compiled["roles"], {})
+        self.assertNotIn("OSWorld1 · All tasks", rows)
+        for shard in compiled["shards"]:
+            words = shlex.split(shard["command"])[2:]
+            self.assertIn("--max-usd 0.5", shard["command"])
+            with patch.object(cli, "_run_suite", return_value=0) as dispatched, patch.object(cli, "_exit_on_term"):
+                self.assertEqual(cli.main(words), 0)
+            args, suite = dispatched.call_args.args
+            self.assertEqual(args.member, selected["datasets"])
+            planned = suites.plan(suites.select(suite, args.member), recipe_._all(), args.other)
+            self.assertEqual(planned["unsupported"], [])
+            self.assertEqual([r["member"] for r in planned["runs"]], selected["datasets"])
+            self.assertEqual(len(shard["jobs"]), 1)
+        with patch.object(store, "root", return_value=str(self.tmp / "recipes")):
+            for ids in (["gsm8k.test"], []):
+                store.save(dict(selected, datasets=ids))
+                self.assertEqual(store.listing()[0]["recipe"]["datasets"], ids)
+        with patch.dict(os.environ, {"HOSTS": "me@far"}), patch.object(prerequisites, "check_host", lambda *a, **k: []):
+            started = self.post("/run", {"recipe": selected}).get_json()
+        self.assertTrue(started["ok"], started)
+        self.assertTrue(all(ex.plan.recipe["datasets"] == selected["datasets"] for ex in self.started))
+        self.assertTrue(all("--member gsm8k.test" in ex.plan.parts[0]["script"] for ex in self.started))
+
+    def test_empty_unknown_and_legacy_member_selections(self):
+        legacy = self.post("/new-run/runner", {"recipe": AGENT}).get_json()
+        every = [m["id"] for m in suites.find("smoke")["members"]]
+        explicit = self.post("/new-run/runner", {"recipe": dict(AGENT, datasets=every)}).get_json()
+        self.assertEqual(explicit, legacy)
+        for ids, why in (([], "Choose at least one suite member."), (["gone"], "Unknown suite members: gone.")):
+            out = self.post("/new-run/runner", {"recipe": dict(AGENT, datasets=ids)}).get_json()
+            self.assertEqual(out["errors"], [{"step": 2, "message": why}])
+            self.assertEqual(out["jobs"], [])
+            compiled = recipe_.compile(dict(AGENT, datasets=ids))
+            self.assertEqual((compiled["parts"], compiled["script"]), ([], ""))
+            self.assertFalse(self.post("/run", {"recipe": dict(AGENT, datasets=ids)}).get_json()["ok"])
+        self.assertEqual(self.started, [])
+
+    def test_agent_cards_match_only_selected_members(self):
+        url = "/new-run/agents?benchmark=smoke&members=" + json.dumps(["gsm8k.test"])
+        page = self.get(url).get_data(as_text=True)
+        card = re.search(r'<article[^>]*id="pick-digitalmate.*?</article>', page, re.S).group(0)
+        self.assertNotIn("Cannot run", card)
+        self.assertNotIn("disabled", card)
+        self.assertNotIn("OSWorld1", page)
 
     def test_each_model_is_sent_as_the_provider_serves_it_and_one_it_cannot_list_is_refused_at_review(self):
         recipe = dict(AGENT, provider="openrouter", model="gpt-5-mini")
@@ -258,11 +317,17 @@ class SuiteRoutes(unittest.TestCase):
     def test_the_pages_list_the_suite_apart_and_its_members(self):
         page = self.get("/benchmarks").get_data(as_text=True)
         self.assertLess(page.index("<h3>Suites</h3>"), page.index('href="/suites/smoke"'))
-        self.assertLess(page.index('href="/suites/smoke"'), page.index("<h3>Benchmarks</h3>"))
+        self.assertLess(page.index("<h3>Benchmarks</h3>"), page.index("<h3>Suites</h3>"))
+        for url in ("/benchmarks", "/new-run/benchmarks"):
+            cards = self.get(url).get_data(as_text=True)
+            suite = next(c for c in re.findall(r'<article\b.*?</article>', cards, re.S) if 'href="/suites/smoke"' in c or 'data-pick="smoke"' in c)
+            self.assertIn('data-f-category="Coding&#10;', suite)
+            self.assertNotIn('class="cat-tag"', suite)
         for url in ("/benchmarks?view=table", "/new-run/benchmarks?view=table"):    # a table too, by heading rows
             table = self.get(url).get_data(as_text=True)
             self.assertLess(table.index('data-sort-group="0"><td'), table.index("smoke"))
-            self.assertLess(table.index("smoke"), table.index('data-sort-group="1"><td'))
+            self.assertLess(table.index('data-sort-group="0"><td'), table.index('data-sort-group="1"><td'))
+            self.assertIn("smoke", table[table.index('data-sort-group="1"><td'):])
             # its category is its members', which the Category filter matches; no category "Suite"
             self.assertRegex(table, r'<tr[^>]*smoke[^>]*data-f-category="Coding&#10;Computer use&#10;Customer service&#10;Factuality&#10;Math&#10;Memory&#10;"')
             self.assertNotIn('"Suite"', table)
@@ -311,6 +376,22 @@ class SuiteRoutes(unittest.TestCase):
                                                             "unsupported": [], "missing": ["9999"], "missing_line": line})
         web.shared.open_workspace(workspace.create(str(self.tmp / "workspaces"), [str(self.tmp / "jobs")], label="suite"))
         self.assertIn(f'<div class="alert" id="suite-missing">{line}</div>', unescape(self.get("/job/m1").get_data(as_text=True)))
+
+class SuiteSelections(CompilerCase):
+    def test_member_choices_survive_normalization_json_and_drafts_including_none(self):
+        schema = dict(self.schema, standard=dict(self.schema["standard"]))
+        suite = dict(schema["standard"]["benchmarks"][0], key="selection", ref="selection", suite=True, versions=[],
+                     datasets=[{"id": "first.all"}, {"id": "second.all"}])
+        schema["standard"]["benchmarks"] = schema["standard"]["benchmarks"] + [suite]
+        out = self.js('const r=C.createStandard("selection"), initial=r.datasets;'
+                      'const choices=[initial,["second.all"],[]].map(ids=>{r.datasets=ids;C.setStandardBenchmark(r,"selection");'
+                      'const json=C.fromJSON(JSON.stringify(r));const draft=C.unpackDraft(C.packDraft({recipe:r,step:2,tab:"select"}));'
+                      'return [r.datasets,json.datasets,draft.recipe.datasets];});'
+                      'delete r.datasets;const old=C.fromJSON(r);process.stdout.write(JSON.stringify({initial,choices,old:old.datasets}));', schema=schema)
+        self.assertEqual(out["initial"], ["first.all", "second.all"])
+        self.assertEqual(out["old"], out["initial"])
+        self.assertEqual(out["choices"], [[ids, ids, ids] for ids in (out["initial"], ["second.all"], [])])
+
 
 if __name__ == "__main__":
     unittest.main()

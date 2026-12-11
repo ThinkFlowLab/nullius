@@ -221,7 +221,8 @@
     if (was !== b) { delete r.task_sets; delete r.start_with; }
     r.benchmark = key;
     const kept = same ? datasetsOf(r).filter(id => b.datasets.some(d => d.id === id)) : [];
-    r.datasets = b.suite ? b.datasets.map(d => d.id) : kept.length ? kept : [b.datasets[0].id];     // a suite: every member
+    r.datasets = b.suite ? (same && (Array.isArray(r.datasets) || r.dataset) ? kept : b.datasets.map(d => d.id))
+      : kept.length ? kept : [b.datasets[0].id];
     delete r.dataset;
     keepTaskSets(r);
     keepStartWith(r);
@@ -297,7 +298,7 @@
     const sets = Array.isArray(raw.datasets) ? raw.datasets.filter(k => typeof k === 'string') : typeof raw.dataset === 'string' && raw.dataset ? [raw.dataset] : null;
     // The builder chooses one list per dataset family; report any saved choices it drops.
     const b = standardBench(r), seen = new Set();
-    if (sets && sets.length) r.datasets = [...new Set(sets)].filter(id => { const w = wholeOf(b, id); return !seen.has(w) && seen.add(w); });
+    if (sets && (sets.length || b?.suite)) r.datasets = [...new Set(sets)].filter(id => { const w = wholeOf(b, id); return !seen.has(w) && seen.add(w); });
     if (notes && sets) {
       const dropped = [...new Set(sets)].filter(id => !r.datasets.includes(id));
       if (dropped.length) notes.push('Removed ' + dropped.map(id => (b.datasets.find(d => d.id === id) || {}).label || id).join(', ') + ': choose one list per dataset.');

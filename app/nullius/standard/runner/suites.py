@@ -128,6 +128,21 @@ def tasks(s: dict, members: Optional[List[dict]] = None) -> int:
     return sum(len(m["units"]) for m in (s["members"] if members is None else members))
 
 
+def select(s: dict, ids: Optional[List[str]] = None) -> dict:
+    """The selected members, in suite order, keeping their pins and tasks. Omitted means all; empty is refused."""
+    if ids is None:
+        return s
+    if not isinstance(ids, list) or not all(isinstance(k, str) for k in ids):
+        raise Refused("Choose suite members by their benchmark.dataset IDs")
+    if not ids:
+        raise Refused("Choose at least one suite member")
+    known = {m["id"] for m in s["members"]}
+    unknown = list(dict.fromkeys(k for k in ids if k not in known))
+    if unknown:
+        raise Refused("Unknown suite members: " + ", ".join(unknown))
+    return dict(s, members=[m for m in s["members"] if m["id"] in ids])
+
+
 def bench_of(benches: List[dict], member: dict) -> Optional[dict]:
     """The member's benchmark at its pin among the resolved definitions (every version), or None."""
     return next((b for b in benches if b["key"] == member["benchmark"]

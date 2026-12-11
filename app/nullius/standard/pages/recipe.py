@@ -1506,6 +1506,12 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     def add(step, message, **more):
         if not any(e["step"] == STEP[step] and e["message"] == message for e in errors):
             errors.append({"step": STEP[step], "message": message, **more})
+    try:
+        s = suites.select(s, recipe["datasets"] if "datasets" in recipe else
+                          [recipe["dataset"]] if recipe.get("dataset") else None)
+    except suites.Refused as e:
+        add("dataset", f"{e}.")
+        return out
     name = str(recipe.get("name") or "")
     if not _NAME.match(name):
         add("limits", "The recipe's name may hold letters, digits, dots, dashes and underscores.")
@@ -1517,10 +1523,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     label = {x["id"]: x["label"] for x in suite_page(s, d["benchmark"])["datasets"]}       # as the Dataset step names them
     bench = {m["id"]: g["bench"] for g in rows for m in g["members"]}
     ids = [m["id"] for m in s["members"]]
-    # what one command cannot say of each member (``suites.fixed``); a recipe names every member or none
-    wanted = recipe.get("datasets") if isinstance(recipe.get("datasets"), list) else []
-    for flag, given in (("--start-with", recipe.get("start_with")), ("--set", recipe.get("task_sets")), ("--bench-option", recipe.get("bench_options")),
-                        ("--dataset", wanted if sorted(map(str, wanted)) != sorted(ids) else None)):
+    # Each selected member keeps the suite's tasks and benchmark options.
+    for flag, given in (("--start-with", recipe.get("start_with")), ("--set", recipe.get("task_sets")), ("--bench-option", recipe.get("bench_options"))):
         for said in suites.fixed({flag: given}):
             add("dataset", f"{said}.")
     refs = chosen_of(recipe)
@@ -1568,7 +1572,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
     limit = _int(recipe.get("limit"), 1)
     runs = [r for p in plans for r in p["runs"]]
     tasks = sum(min(limit or len(r["units"]), len(r["units"])) for r in runs)
-    review += [[STEP["benchmark"], "Suite", f"{title} · {len({m['benchmark'] for m in s['members']})} benchmarks · {suites.tasks(s)} tasks"],
+    n_benchmarks = len({m["benchmark"] for m in s["members"]})
+    review += [[STEP["benchmark"], "Suite", f"{title} · {n_benchmarks} benchmark{'' if n_benchmarks == 1 else 's'} · {suites.tasks(s)} tasks"],
                [STEP["runner"], "Runner", "Nullius"]]
     for m in s["members"]:
         said = [f"{len(m['units'])} task{'' if len(m['units']) == 1 else 's'}"]
@@ -1652,7 +1657,8 @@ def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
                      *(["--shard", f"{i}/{of}"] if of > 1 else []),
                      *limits.cli_words(limits.of(where)),
                      *by_model("--served-by", "served_by", fields, ",".join),
-                     *by_model("--reasoning", "reasoning", [k for k in fields if not any(k in sub["own_reasoning"] for _, sub in subs)], str), "--from-run"]
+                     *by_model("--reasoning", "reasoning", [k for k in fields if not any(k in sub["own_reasoning"] for _, sub in subs)], str), "--from-run",
+                     *[w for member in ids for w in ("--member", member)]]
             commands.append(" ".join(shlex.quote(w) for w in words) + ' --jobs "${NULLIUS_JOBS:-jobs_standard}"')
             script = ("#!/usr/bin/env bash\n"
                       f"# {title} with {p['label']}, through the Nullius standard (docs/standard.md): each member it runs, one after the other"

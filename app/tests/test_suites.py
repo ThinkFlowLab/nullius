@@ -124,6 +124,21 @@ MEMBERS = TASKS[:3] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "a
 
 
 class ThePlan(Scratch):
+    def test_selected_members_keep_their_order_pins_and_tasks_and_do_not_make_others_unsupported(self):
+        s = self.suite()
+        self.assertIs(suites.select(s), s)
+        selected = suites.select(s, ["fakebench.more", "fakebench.all", "fakebench.more"])
+        self.assertEqual(selected["members"], s["members"][:2])
+        self.assertEqual(suites.tasks(selected), 3)
+        p = suites.plan(selected, self.defs, "fake")
+        self.assertEqual([r["member"] for r in p["runs"]], ["fakebench.all", "fakebench.more"])
+        self.assertEqual(p["unsupported"], [])
+        self.assertEqual(len(s["members"]), 3)
+        for ids, why in (([], "Choose at least one suite member"), (["gone"], "Unknown suite members: gone"),
+                         ("fakebench.all", "Choose suite members by"), ([{}], "Choose suite members by")):
+            with self.subTest(ids=ids), self.assertRaisesRegex(suites.Refused, why):
+                suites.select(s, ids)
+
     def test_a_participant_runs_the_members_it_fits_and_the_others_are_unsupported_with_why(self):
         p = suites.plan(self.suite(TASKS), self.defs, "fake")                # a member that takes a Module is unsupported for an agent
         self.assertEqual(([(r["member"], r["benchmark"], r["who"]) for r in p["runs"]], p["word"], p["participant"]),
@@ -244,6 +259,31 @@ class TheSuiteRun(Scratch):
     def config(self, name):
         with open(self.jobs / name / "config.json") as fh:
             return json.load(fh)["standard"]
+
+    def test_member_selection_and_resumption_run_only_the_selected_members(self):
+        self.suite()
+        self.assertEqual(self.go("nop", "--member", "fakebench.all")[0], 0)
+        self.assertEqual([p.name for p in self.jobs.iterdir()], ["nightly__fakebench.all"])
+        cfg = self.config("nightly__fakebench.all")
+        self.assertEqual(cfg["units_file"]["units"], ["good", "wrong"])
+        self.assertEqual(cfg["suite"]["unsupported"], [])
+        seen = self.faked(False)
+        code, said = self.go("nop", "--member", "fakebench.all")
+        self.assertEqual((code, seen), (0, []))
+        self.assertIn("its job is there, skipped", said[0])
+        code, said = self.go("nop", "--member", "fakebench.more", "--member", "fakebench.all")
+        self.assertEqual((code, [x["dataset"] for x in seen]), (0, ["more"]), said)
+
+    def test_invalid_member_selection_is_refused_before_any_run(self):
+        self.suite()
+        seen = self.faked(False)
+        for member in ("", "gone"):
+            code, said = self.go("nop", "--member", member)
+            self.assertEqual((code, seen), (2, []))
+            self.assertIn("Unknown suite members", said[0])
+        code, said = self.go("nop", "--member", "fakebench.all", suite="fakebench")
+        self.assertEqual((code, seen), (2, []))
+        self.assertIn("--member selects members of a suite", said[0])
 
     def test_each_member_runs_in_turn_a_failed_one_never_stops_the_next_and_the_exit_says_so(self):
         self.suite(MEMBERS)

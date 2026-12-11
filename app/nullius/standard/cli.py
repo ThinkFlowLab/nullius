@@ -669,6 +669,7 @@ def _run_suite(a, s) -> int:
         return 2
     d = _all()[0]
     try:
+        s = suites.select(s, a.member)
         p = suites.plan(s, d, a.other, model=a.model or "", provider=a.provider, backend=a.backend, judge_model=a.judge_model or "")
         if a.other not in definitions.CONTROLS and not a.model:
             raise run.Refused("--model: the model the agent or the Module is run with")
@@ -709,7 +710,7 @@ def _run_suite(a, s) -> int:
                 listed = {"name": ref, "sha256": hashlib.sha256("\n".join(r["units"]).encode()).hexdigest(), "units": r["units"]}
                 code = cmd_run(argparse.Namespace(**dict(vars(a), benchmark=r["benchmark"], other=r["who"], dataset=r["dataset"], model=r.get("model") or a.model,
                                                          bench_option=[f"{k}={v}" for k, v in r["bench_options"].items()] or None,
-                                                         name=name, launch=launch, suite_record=mine, suite_units=listed,
+                                                         name=name, launch=launch, suite_record=mine, suite_units=listed, member=None,
                                                          # a judge's or simulator's options reach the members that call one alone
                                                          reasoning=_for_member(a.reasoning, a, r["roles"]),
                                                          served_by=_for_member(a.served_by, a, r["roles"]),
@@ -730,6 +731,9 @@ def cmd_run(a):
     s = suites.find(a.benchmark)
     if s:
         return _run_suite(a, s)
+    if getattr(a, "member", None) is not None:
+        print("refused: --member selects members of a suite: name a suite instead of a benchmark")
+        return 2
     b = _bench(a.benchmark)
     task_set, dataset, bench_options = None, a.dataset, options(a.bench_option)
     if a.task_set is not None:
@@ -1767,6 +1771,8 @@ def main(argv=None):
                                                  "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
             if name == "run":
+                p.add_argument("--member", action="append", metavar="BENCHMARK.DATASET",
+                               help="only this suite member, keeping its pin and tasks (repeatable; omitted: all members)")
                 p.add_argument("--judge-provider", type=_role_provider, metavar="PROVIDER",
                                help="the judge's provider, its own key (default: --provider): "
                                     f"{', '.join(sorted(providers.PROVIDERS))}, or custom:ID for a named endpoint")

@@ -83,7 +83,7 @@ def new_run_benchmarks():
     # a benchmark with versions carries each one's Tasks (the default's under ""), for the builder to show the chosen one's
     items = [dict(i, pick={"value": i["key"], "one": True}, id="pick-bench-" + i["key"], title={"text": i["title"], "title": i["domain"]},
                   data={"tasks": json.dumps({"": i["tasks"], **i["versions"]})} if i["versions"] else None)
-             for i in catalogue.suite_cards(cat) + catalogue.benchmark_cards(cat)]
+             for i in catalogue.benchmark_cards(cat) + catalogue.suite_cards(cat)]
     every = catalogue.benchmark_choices(cat)
     choices = {k: [(v, t) for v, t in every[k] if any(v in _values(i[k]) for i in items)] for k in ("category", "evaluates", "runs", "origin")}
     return render_template("builder/benchmarks.html", items=items, choices={k: v for k, v in choices.items() if len(v) > 1},
@@ -104,6 +104,10 @@ def new_run_agents():
     benches = definitions.load("benchmark", every=True)[0]
     suite = suites.find(request.args.get("benchmark", ""))
     if suite:
+        try:
+            suite = suites.select(suite, json.loads(request.args["members"]) if "members" in request.args else None)
+        except (ValueError, suites.Refused) as e:
+            abort(400, description=str(e))
         return _suite_agents(suite, benches)
     b = definitions.find(benches, request.args.get("benchmark", ""))
     if b is None:

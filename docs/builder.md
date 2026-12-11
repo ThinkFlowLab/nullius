@@ -118,10 +118,14 @@ One Run of [`nullius standard run SUITE@VERSION PARTICIPANT`](cli/run.md#a-suite
 
 | Stage | For a suite |
 | --- | --- |
-| Setup | Each agent, Module or check chosen runs every member it fits. Its card says the members it cannot run; Review says each `unsupported` member with why |
+| Dataset | All members start selected. Toggle a member, **Select all**, or **Unselect all**. Choose at least one to run. Drafts and saved recipes keep the selection; old recipes without one take every member. Each selected member keeps the suite's pin and task list |
+| Setup | Each agent, Module or check chosen runs each selected member it fits. Its card says the selected members it cannot run; Review says each `unsupported` member with why |
 | Model | One model for every member, sent as its provider serves it (`openai/gpt-4.1-mini` on OpenRouter). A judge when a member is judged, as a judged benchmark offers it: it reaches only the judged members; empty, each its own official one |
-| Limits | The spending cap is each member's, for each participant: a suite spends up to participants x members x cap. The task limit is each member's. No task set, start or benchmark option: a saved recipe that holds one is refused |
-| Where | Review lists every member's prerequisites. One that only some members need does not hold Run: Review says it on their rows, each fails as it starts, and the others run |
+| Limits | The spending cap is each selected member's, for each participant: a suite spends up to participants x selected members x cap. The task limit is each selected member's. No task set, start or benchmark option: a saved recipe that holds one is refused |
+| Where | Review lists the selected members' prerequisites. One that only some members need does not hold Run: Review says it on their rows, each fails as it starts, and the others run |
+
+**Run again** keeps the selection. Members left out are unmeasured on the suite's
+Leaderboard; its score still uses the whole suite's task count.
 
 ## Harbor
 
