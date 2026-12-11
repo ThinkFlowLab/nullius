@@ -314,6 +314,19 @@ class Routes(unittest.TestCase):
         self.assertIn('title="Asks OpenRouter · vendor/m">experimental</span>', html)    # who will answer, on the badge
         self.assertNotIn("sk-or-route-test", html)
 
+    def test_a_trial_page_outline_skips_no_level(self):
+        html = self.get_ok("/trial/active-run/task-001").get_data(as_text=True)
+        html = re.sub(r"(?s)<dialog.*?</dialog>", "", html)
+        heads = [(int(lv or tag), text) for tag, lv, text in re.findall(r'<h([1-4])(?: aria-level="(\d)")?[^>]*>(.*?)</h\1>', html, re.S)]
+        levels = [lv for lv, _ in heads]
+        self.assertEqual(levels[0], 1)
+        self.assertTrue(all(b - a <= 1 for a, b in zip(levels, levels[1:])), heads)
+        self.assertIn((2, "Model usage"), heads); self.assertIn((3, "Tokens"), heads)
+        for title in ("Filter", "Waterfall"):
+            self.assertIn((2, title), heads)
+        for title in ("Rubric", "The instruction, as the agent received it"):
+            self.assertIn((3, title), heads)
+
     def test_a_judgement_names_its_provider_from_the_registry(self):
         named = web.app.jinja_env.filters["provider"]
         with patch.dict(os.environ, {"MODEL_GW": json.dumps({"name": "Gateway", "base": "https://gw.example/v1"})}):
