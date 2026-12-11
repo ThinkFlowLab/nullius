@@ -117,6 +117,16 @@ class AttemptRoutes(unittest.TestCase):
         # the attempt tabs carry the evidence tab along; the All attempts tab does not
         self.assertEqual(html.count("data-keep-tab"), 3)
 
+    def test_a_sub_page_marks_its_rail_item_and_roots_its_crumb_at_runs(self):
+        for path in ("/job/repeat-run", "/trial/repeat-run/auth-token__a/attempts"):
+            html = self.get(path)
+            self.assertEqual(re.findall(r'class="nav-item on" href="([^"]*)"', html), ["/runs"], path)
+            crumb = re.search(r'<span class="crumb">(.*?)</span>', html, re.S).group(1)
+            self.assertTrue(crumb.lstrip(" /").startswith('<a href="/runs">Runs</a>'), crumb)
+        crumb = re.search(r'<span class="crumb">(.*?)</span>', html, re.S).group(1)
+        self.assertEqual(re.findall(r'<a href="([^"]*)"', crumb),
+                         ["/runs", "/job/repeat-run", "/trial/repeat-run/auth-token__a"])
+
     def test_a_task_attempted_once_has_no_attempt_tabs(self):
         html = self.get("/trial/repeat-run/single__a")
         self.assertEqual(tabs(html), [])

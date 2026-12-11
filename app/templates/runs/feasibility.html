@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from '_page.html' import page_head %}
 {% block title %}Feasibility · {{ job.job_id }} · Nullius{% endblock %}
-{% block crumb %}/ <a href="{{ url_for('job', job_id=job.job_id) }}">{{ job.job_id }}</a> / feasibility{% endblock %}
+{% block crumb %}/ <a href="{{ url_for('index') }}">Runs</a> / <a href="{{ url_for('job', job_id=job.job_id, workspace=request.args.get('workspace')) }}">{{ job.job_id }}</a> / feasibility{% endblock %}
 {% block head %}
 <style>
   .feas-controls { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 18px; font-size: 13px; }
