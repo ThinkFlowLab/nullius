@@ -3,7 +3,7 @@
 {% from "catalogue/use_bundle.html" import use_bundle %}
 {% set plural = 'Agents' if kind == 'agent' else 'Modules' %}
 {% block title %}{{ title }} · Nullius{% endblock %}
-{% block crumb %}/ <a href="{{ url_for('agents_page' if kind == 'agent' else 'features_page') }}">{{ 'agents' if kind == 'agent' else 'Modules' }}</a> / {{ e.d.key }}{% endblock %}
+{% block crumb %}/ <a href="{{ url_for('agents_page' if kind == 'agent' else 'features_page') }}">{{ 'Agents' if kind == 'agent' else 'Modules' }}</a> / {{ e.d.label }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
 {# One of the standard's agents (or Modules): its definition, the ports it proved, what it can run. docs/standard.md #}

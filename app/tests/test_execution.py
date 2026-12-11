@@ -633,7 +633,7 @@ class Parts(Base):
         (job / "events.jsonl").write_text('{"event":"job.start","job":"r-nop"}\n{"event":"trial.end","trial":"t1__abc","task":"tau3-bench__tau3-airline-0","agent":"nop","outcome":"unresolved","reward":0.0,"durations":{"env_setup":7.8,"agent_run":3.3,"verify":80.5}}\n{"event":"trial.end","trial":"t2__def","task":"tau3-bench__tau3-retail-0","agent":"nop","outcome":"resolved","reward":1.0,"durations":{"agent_run":3}}\n')
         ex = self.wait(execution.Execution(execution.Plan(name="r", script="true"), root=str(self.tmp)).start())
         said = [l for l in ex.lines if "tau3-bench__" in l]
-        self.assertEqual(said, ["  ✕ r-nop · tau3-bench__tau3-airline-0 · unresolved · reward 0.0 · 1:31", "  ✓ r-nop · tau3-bench__tau3-retail-0 · resolved · reward 1.0 · 0:03"])
+        self.assertEqual(said, ["  ✕ r-nop · tau3-bench__tau3-airline-0 · unresolved · reward 0.0 · 1m 32s", "  ✓ r-nop · tau3-bench__tau3-retail-0 · resolved · reward 1.0 · 3s"])
         ex._trial_lines(); self.assertEqual(len([l for l in ex.lines if "tau3-bench__" in l]), 2)                 # said once
 
 

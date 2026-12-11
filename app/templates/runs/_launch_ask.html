@@ -50,7 +50,11 @@
     const r = d.getBoundingClientRect();
     if (e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) d.close();
   });
-  d.addEventListener('close', () => btn(key, cls)?.focus());   // the button again, though a refresh replaced its block
+  d.addEventListener('close', () => {
+    btn(key, cls)?.focus();   // the button again, though a refresh replaced its block
+    const u = new URL(location.href);   // ?delete= asks once: a reload does not ask again
+    if (u.searchParams.has('delete')) { u.searchParams.delete('delete'); history.replaceState(history.state, '', u); }
+  });
   const b = btn(new URLSearchParams(location.search).get('delete') || '', 'launch-delete-btn');
   if (b) { b.focus(); open(b); }
 })();

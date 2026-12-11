@@ -480,7 +480,7 @@ class Formats(unittest.TestCase):
         self.assertEqual(weights.headline(1 / 16), "6.3%")                     # a tie up, as toFixed
 
     def test_a_time_is_minutes_and_seconds_rounded_first(self):
-        self.assertEqual([weights.amount("time", v) for v in (311.0788793103448, 119.6, 0)], ["5m 11s", "2m 00s", "0m 00s"])
+        self.assertEqual([weights.amount("time", v) for v in (311.0788793103448, 119.6, 0)], ["5m 11s", "2m 00s", "0s"])
 
     def test_a_cost_keeps_two_figures_below_ten_cents(self):
         self.assertEqual([weights.amount("cost", v) for v in (0.05023074137931034, 0.0995, 0.125, 1.234, 0, 0.0042, 0.00004)],

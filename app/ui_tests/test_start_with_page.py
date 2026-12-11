@@ -399,12 +399,12 @@ process.stdout.write(JSON.stringify(out));
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
         html = self.page("/job/r1?view=results")
-        self.assertEqual(text(html, r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 9m")
-        self.assertIn('<span class="k">Duration</span><span class="v">9m</span>', html)   # the head says the same
+        self.assertEqual(text(html, r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 9m 00s")
+        self.assertIn('<span class="k">Duration</span><span class="v">9m 00s</span>', html)   # the head says the same
         top["reruns"] = []
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
-        self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 1m")
+        self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 1m 00s")
 
     def test_a_job_run_whole_shows_none_of_it(self):
         d = self.run_of()

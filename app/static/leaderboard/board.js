@@ -8,8 +8,8 @@
   const motion=window.LeaderboardMotion;
   /* each number as the command prints it: app/nullius/leaderboard/weights.py states the same rules */
   const percent = v => v == null ? '–' : `${Number((v * 100).toFixed(1))}%`;
-  /* a time is rounded to the second before it is split, so 119.6 s reads 2m 00s */
-  const minutes = s => { const t=Math.round(s); return `${Math.floor(t/60)}m ${String(t%60).padStart(2,'0')}s`; };
+  /* a time is rounded to the second before it is split, so 119.6 s reads 2m 00s: parse.took */
+  const minutes = s => { const t=Math.round(s), m=Math.floor((t+30)/60), two=n=>String(n).padStart(2,'0'); return t<60 ? `${t}s` : t<3600 ? `${Math.floor(t/60)}m ${two(t%60)}s` : `${Math.floor(m/60)}h ${two(m%60)}m`; };
   /* a cost keeps two figures below ten cents, so $0.0042 and $0.0078 read apart */
   const cost = v => v >= .1 || v === 0 ? `$${v.toFixed(2)}` : v < .0001 ? '<$0.0001' : `$${v.toPrecision(2)}`;
   const amount = (field,v) => v == null ? '–' : field==='cost' ? cost(v) : field==='time' ? minutes(v) : String(Math.round(v));
@@ -437,7 +437,7 @@
     const other=shared||!!row(versus);
     data[group].forEach((name,i)=>{
       let line=container.children[i];
-      if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis-name':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval',tabindex:'0','data-axis':name}));container.append(line);}
+      if(!line){line=element('div',null,{class:'lb-srow','data-roving-row':''});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis-name':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval',tabindex:'0','data-axis':name}));container.append(line);}
       const track=line.children[1], keep=new Map([...track.children].map(n=>[n.dataset.node,n])), want=[];
       const put=(id,tag,cls,left,attrs={})=>{let n=keep.get(id);if(!n||n.tagName.toLowerCase()!==tag){n=element(tag,null,{'data-node':id});n.style.left=`${left}%`;}keep.delete(id);n.className=cls;Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));requestAnimationFrame(()=>{n.style.left=`${left}%`;});want.push(n);};
       /* each over its own tasks, the others are no comparison: the chosen agent stands alone */
