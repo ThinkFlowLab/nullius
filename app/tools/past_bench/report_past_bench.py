@@ -18,6 +18,11 @@ ABILITIES = {
     "proactive_information_gathering": 6,
     "update_ability": 7,
 }
+# What the pinned summariser reads off an episode, and what a faithful archive keeps beside it. The upstream
+# grader writes each one, so one that is missing says the row was compacted: upstream would then fail somewhere
+# in its own code, or read the episode as one that retrieved nothing and score its mechanism low.
+EPISODE_FIELDS = ("label", "stage", "bucket", "scores", "task_score", "passed", "artifacts",
+                  "internal_tools", "retrieval_signals", "mechanism_scores")
 
 
 def episode_key(row):
@@ -83,10 +88,17 @@ def validate_score(path: Path, family, arm, expected, task_score):
         if key in seen:
             raise ValueError(f"{path.name}: duplicate episode {key}")
         seen.add(key)
-        result = row["upstream_result"]
-        if result.get("infra_blocked") is not False or episode_key(result) != key:
-            raise ValueError(f"{path.name}: blocked or mismatched episode {key}")
-        recorded = row["score"]
+        result = row.get("upstream_result")
+        if not isinstance(result, dict):
+            raise ValueError(f"{path.name}: episode {key} keeps no upstream_result; "
+                             "a compact verifier summary cannot reconstruct the paired report")
+        missing = [name for name in EPISODE_FIELDS if name not in result]
+        if missing:
+            raise ValueError(f"{path.name}: episode {key} keeps an incomplete upstream_result: no {', '.join(missing)}")
+        named = tuple(result[name] for name in ("label", "stage", "bucket"))
+        if result.get("infra_blocked") is not False or named != key:
+            raise ValueError(f"{path.name}: blocked or mismatched episode {key}; the upstream result names {named}")
+        recorded = row.get("score")
         recalculated = task_score(result["scores"])
         if type(recorded) not in (int, float) or not 0 <= recorded <= 1:
             raise ValueError(f"{path.name}: task score outside [0, 1] in episode {key}")
@@ -166,7 +178,11 @@ def main(argv=None) -> int:
             }
     except (OSError, ValueError, KeyError, TypeError, ImportError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
-    print(json.dumps(report, indent=2, allow_nan=False))
+    try:
+        text = json.dumps(report, indent=2, allow_nan=False)
+    except ValueError as exc:          # a score the upstream code left as nan or inf: JSON cannot carry it
+        parser.error(f"the report holds a value JSON cannot carry: {exc}")
+    print(text)
     return 0
 
 

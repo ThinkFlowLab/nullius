@@ -20,13 +20,18 @@ scores/
 
 Each file identifies `detail.family` and `detail.arm`. Each row of `detail.graded`
 contains `label`, `stage`, `bucket`, `score` and the full `upstream_result` from
-the publisher's episode grader. Keep its scoring dimensions, mechanism and
-retrieval evidence. Keep private score bundles outside the repository.
+the publisher's episode grader. That result names the episode again (`label`,
+`stage`, `bucket`) and keeps the grader's `scores`, `task_score`, `passed`,
+`artifacts`, `internal_tools`, `retrieval_signals` and `mechanism_scores`: the
+pinned summariser reads each of them, so a row that leaves one out is refused
+rather than reported on with a mechanism score that reads low. Keep private
+score bundles outside the repository.
 
 **Nullius input compatibility.** The default `past-bench` driver on this branch
 exports compact graded rows in `verifier/score.json`. Those rows omit
 `upstream_result`. To use this reporter, supply archived graded rows retaining
-that original result. Compact task scores alone cannot reconstruct Mech.
+that original result. Compact task scores alone cannot reconstruct Mech, and
+the tool says so, naming the episode, when it meets such a row.
 The `nop` arm's interpretation depends on the run's state-reset policy. See
 the [PAST-Bench entry](../../../docs/benchmarks/supported/past-bench.md) for the
 workspace-only control used by the standard setup.
@@ -51,6 +56,7 @@ and ability results, input SHA-256 hashes and the aggregate metrics.
 | Metric | Meaning |
 | --- | --- |
 | Overall | Mean evaluation task score for the persistence arm. |
+| Control | Mean evaluation task score for the control arm (`nop`), under `metrics.control`. |
 | Paired Δ | Persistence-arm evaluation task score minus the matched control-arm score. |
 | Mech | The upstream five-factor mechanism score for the persistence arm. |
 
