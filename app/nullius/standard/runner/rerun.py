@@ -376,7 +376,8 @@ def resolve(cfg: dict, results: List[dict], root: Optional[str] = None, say: Opt
         raise run.Refused(f"the job ran {plugged}, {_gone(kind, plugged, root)}")
     recorded = sorted({str((r.get("agent_info") or {}).get("version") or "") for r in results})
     now = str((other.get("upstream") or {}).get("version") or "")
-    if recorded and recorded != [now]:
+    # a name the version had before (its ``was``) is the same version
+    if recorded and not set(recorded) <= {now, *(other.get("was") or [])}:
         raise run.Refused(f"the job ran {plugged} {', '.join(v or 'with no version' for v in recorded)}, and {plugged} "
                           f"resolves to {now or 'no version'} now: start a new run to compare")
     same_wheels(std, [x for x in install.resolved(other).get("wheels") or [] if "path" in x])

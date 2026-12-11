@@ -18,7 +18,7 @@ Each page's command, or why there is none.
 | Settings, API access | `nullius access create`, `list`, `revoke` |
 | `/benchmarks` | `nullius standard list` for standard entries and suites; Harbor entries on the page |
 | `/suites/<key>` | `nullius standard list`; its *Leaderboard*, `nullius leaderboard <root>... --suite KEY@VERSION` |
-| `/agents`, `/modules` | `nullius standard list` includes agents, Modules and their proven ports |
+| `/agents`, `/modules` | `nullius standard list` includes agents, Modules, their ports and kit scores |
 | A benchmark's *Task sets* | `nullius standard set list KEY` ([Task sets](task-sets.md)) |
 | `/benchmarks/<key>/tasks/<dataset>` | `nullius standard units KEY --dataset D`; a set's, `set show KEY NAME` |
 | Its *List tasks* (*List questions*) | `nullius standard units KEY --dataset D`, which makes the listing |

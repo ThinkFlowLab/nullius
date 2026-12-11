@@ -12,7 +12,7 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>643</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2401.13919">WebVoyager: Building an End-to-End Web Agent with Large Multimodal Models</a>, arXiv · 2024</td></tr>
-<tr><th>Needs, ports proven</th><td>nothing</td></tr>
+<tr><th>Needs</th><td>nothing</td></tr>
 </tbody></table>
 
 ## Datasets

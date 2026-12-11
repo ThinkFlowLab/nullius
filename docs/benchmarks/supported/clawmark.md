@@ -12,7 +12,7 @@ Office work over several days, across files, mail, calendar, Notion and Sheets.
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>100</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2604.23781">ClawMark: A Living-World Benchmark for Multi-Turn, Multi-Day, Multimodal Coworker Agents</a>, arXiv · 2026</td></tr>
-<tr><th>Needs, ports proven</th><td>nothing</td></tr>
+<tr><th>Needs</th><td>nothing</td></tr>
 </tbody></table>
 
 ## Datasets

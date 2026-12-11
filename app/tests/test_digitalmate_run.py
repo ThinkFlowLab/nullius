@@ -173,15 +173,16 @@ class VersionTests(unittest.TestCase):
         from nullius.standard.contract import definitions
         release = definitions.get("agent", "digitalmate")
         self.assertEqual(release["upstream"]["tag"], "v0.1.13")
-        self.assertEqual(release["offers"], ["agent.task/v1", "agent.search/v1"])
+        self.assertEqual(release["offers"], ["agent.task/v1", "agent.workspace/v1", "agent.search/v1"])   # its CLI's
+        self.assertEqual(sorted(release["proven"]), ["agent.search/v1", "agent.task/v1"])
         fixed = definitions.get("agent", "digitalmate@0.1.13-fixes")
         self.assertEqual(fixed["upstream"]["repository"], "https://github.com/aitianshi/DigitalMate")
         self.assertEqual(fixed["upstream"]["branch"], "nullius/v0.1.13")
         fixes = " ".join(fixed["upstream"]["fixes"])
         for reference in ("#699", "#2483", "#2484"):
             self.assertIn(reference, fixes)
-        self.assertEqual(fixed["offers"], ["agent.task/v1", "agent.workspace/v1", "agent.tools/v1",
-                                           "agent.conversation/v1", "agent.search/v1"])
+        self.assertEqual(sorted(fixed["proven"]), ["agent.conversation/v1", "agent.search/v1", "agent.task/v1",
+                                                   "agent.tools/v1", "agent.workspace/v1"])
         self.assertIn("acp", fixed["start"])
         self.assertIn("command", release["start"])
 

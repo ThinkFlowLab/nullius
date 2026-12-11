@@ -4,12 +4,6 @@
   "key": "openclaw",
   "versions": {
     "2026.11.12": {
-      "offers": [
-        "agent.task/v1",
-        "agent.workspace/v1",
-        "agent.tools/v1",
-        "agent.conversation/v1"
-      ],
       "proven": {
         "agent.task/v1": {
           "passed": "3/3",
@@ -105,6 +99,84 @@
             "refresh": {
               "passed": "0/1",
               "ok": false
+            }
+          }
+        },
+        "cli": {
+          "agent.task/v1": {
+            "passed": "3/3",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.conversation/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.workspace/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.tools/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "decoys": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "chain": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "retry": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
+          },
+          "agent.computer/v1": {
+            "passed": "4/4",
+            "model": "gpt-5-mini",
+            "provider": "openai",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "drag": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "scroll": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "recover": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "batch": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "late": {
+                "passed": "0/1",
+                "ok": false
+              }
             }
           }
         }

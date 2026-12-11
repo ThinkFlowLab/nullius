@@ -4,12 +4,6 @@
   "key": "hermes",
   "versions": {
     "0.23.5": {
-      "offers": [
-        "agent.task/v1",
-        "agent.workspace/v1",
-        "agent.tools/v1",
-        "agent.conversation/v1"
-      ],
       "proven": {
         "agent.task/v1": {
           "passed": "3/3",
@@ -366,6 +360,62 @@
               ]
             }
           ]
+        },
+        "cli": {
+          "agent.task/v1": {
+            "passed": "3/3",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.23.5",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.workspace/v1": {
+            "passed": "2/2",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.23.5",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.tools/v1": {
+            "passed": "2/2",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.23.5",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "decoys": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "chain": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "retry": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
+          },
+          "agent.conversation/v1": {
+            "passed": "2/2",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.23.5",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.search/v1": {
+            "passed": "3/3",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.23.5",
+            "kit_version": 1,
+            "backend": "container"
+          }
         }
       }
     }

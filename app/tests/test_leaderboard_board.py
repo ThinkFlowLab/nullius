@@ -162,6 +162,12 @@ class Board(unittest.TestCase):
                          ({"capabilities": 0, "domains": 0}, None, None))
         self.assertRaises(ValueError, build, self.jobs, rows=["nobody"])
 
+    def test_a_run_of_a_version_renamed_since_is_that_versions_row(self):
+        agents = [dict(AGENTS[0], was=["0.9"]), *AGENTS[1:]]
+        jobs = [of("codex@0.9", "old", {"a": "resolved"}), of("codex@1", "new", {"a": "resolved"})]
+        got = board.build(jobs, agents, BENCHMARKS, {"shop": GOOD})
+        self.assertEqual([r["version"] for r in got["rows"] if r["agent"] == "codex"], ["1"])
+
     def test_a_hidden_axis_leaves_overall_and_every_axis_is_shown_by_default(self):
         got, rows = build(self.jobs)
         self.assertEqual((got["hidden"], got["domains"][-1], rows["codex"]["shared"]["axes"]["Software engineering"]["n"]), ([], "Software engineering", 2))

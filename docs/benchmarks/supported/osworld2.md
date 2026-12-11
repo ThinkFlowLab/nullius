@@ -12,7 +12,7 @@ Long-horizon, real-world tasks on an Ubuntu desktop, across its apps, each in a 
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>108</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2606.29537">OSWorld 2.0: Benchmarking Computer Use Agents on Long-Horizon Real-World Tasks</a>, arXiv · 2026</td></tr>
-<tr><th>Needs, ports proven</th><td><code>agent.<wbr>computer/<wbr>v1</code></td></tr>
+<tr><th>Needs</th><td><code>agent.<wbr>computer/<wbr>v1</code></td></tr>
 </tbody></table>
 
 ## Datasets

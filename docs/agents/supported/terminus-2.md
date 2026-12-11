@@ -7,7 +7,7 @@ Harbor's terminal agent, used by Terminal-Bench.
 <table>
 <tbody>
 <tr><th>Key</th><td><code>terminus-2</code></td></tr>
-<tr><th>Driven over</th><td>a command</td></tr>
+<tr><th>Driven over</th><td>its CLI</td></tr>
 <tr><th>From</th><td>PyPI</td></tr>
 <tr><th>Installed</th><td><code>harbor==0.24.0</code></td></tr>
 <tr><th>Licence</th><td>Apache-2.0</td></tr>

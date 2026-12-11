@@ -41,7 +41,7 @@
                  dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
                  dict(key='uses', label='Uses', card='badge', class='std-tag', off=true), dict(key='from', label='From'), dict(key='benchmark', label='Benchmark', card='meta', table=false), dict(key='runs_on', label='Runs on', class='cat-tag', off=true), dict(key='models', label='Models', card='note', width='expand', off=true),
                  dict(key='proves', label='Proves', class='std-tag', off=true), dict(key='example', label='Example', card='badge', class='std-tag', off=true),
-                 dict(key='summary', label='Summary', card='text', class='std-clamp', width='expand', off=true), dict(key='ports', label='Ports proven', card='stat', type='num'),
+                 dict(key='summary', label='Summary', card='text', class='std-clamp', width='expand', off=true), dict(key='ports', label='Kits passed', card='stat', type='num'),
                  dict(key='runs', label='Benchmarks', card='stat', type='num'),
                  dict(key='version_control', label='Version', card='stat')] %}
   {% if items %}{{ cards('agents' if kind == 'agent' else 'capabilities', cols, items, search='Name, protocol, summary', choices=choices, only=only, sort=['title', 'ports', 'runs'], empty='No ' ~ one ~ ' matches.', noun=many, layout='table' if request.args.get('view') == 'table' else 'cards', default='cards') }}{% endif %}

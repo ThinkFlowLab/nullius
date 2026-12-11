@@ -76,6 +76,10 @@ class StandardBenchmarkSwitch(CompilerCase):
                       'C.setStandardBenchmark(picked,"gsm8k");'
                       'process.stdout.write(JSON.stringify([picked.others,[agent.key]]));')
         self.assertEqual(out[0], out[1])
+        out = self.js('const a=C.standardOthers(C.createStandard("gsm8k")).find(o=>!o.setup&&!o.control&&!o.why.length&&(o.options||{}).way);'
+                      'const r=C.prefill({standard:"gsm8k",other:a.key,way:"cli"}),acp=C.prefill({standard:"gsm8k",other:a.key});'
+                      'process.stdout.write(JSON.stringify([a.key,r.others,r.options,acp.options]));')
+        self.assertEqual(out[1:], [[out[0]], {out[0]: {"way": "cli"}}, {}])        # an agent page's CLI side: its CLI drives it
 
     def test_model_choice_and_original_participant_survive_draft_reload(self):
         out = self.js('const r=C.createStandard("locomo","original");r.model_choice="paper";r.model="gpt-4-turbo";'

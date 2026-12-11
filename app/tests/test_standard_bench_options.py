@@ -310,12 +310,12 @@ class MachineDocker(unittest.TestCase):
                 self.assertTrue(prerequisites.ready([{"rows": prerequisites.check_here([], setups, which=lambda p: "/usr/bin/" + p)}]))
 
     def test_an_agents_run_is_asked_the_tick_alone_since_no_container_starts_the_vms(self):
-        out = recipe.compile(self.a_recipe(["codex@2.2.2"], model_choice="any", model="vendor/m", unsandboxed=False))
+        out = recipe.compile(self.a_recipe(["codex@0.160.1"], model_choice="any", model="vendor/m", unsandboxed=False))
         said = [e for e in out["errors"] if "not sandboxed" in e["message"]]
         self.assertEqual(len(said), 1, out["errors"])
         self.assertNotIn("choose Docker", said[0]["message"])
         self.assertEqual(said[0].get("field"), "unsandboxed")        # said under the box that resolves it
-        self.assertEqual(recipe.compile(self.a_recipe(["codex@2.2.2"], model_choice="any", model="vendor/m", unsandboxed=True))["errors"], [])
+        self.assertEqual(recipe.compile(self.a_recipe(["codex@0.160.1"], model_choice="any", model="vendor/m", unsandboxed=True))["errors"], [])
 
     def test_the_null_control_is_refused_as_it_starts_on_a_machine_without_docker(self):
         b = definitions.get("benchmark", "osworld1")
@@ -537,7 +537,7 @@ class GPURequirements(unittest.TestCase):
 
 
 GSM8K = {"version": 1, "harness": "standard", "name": "gsm8k-experiment", "title": "GSM8K experiment",
-         "benchmark": "gsm8k", "datasets": ["platinum"], "others": ["original", "codex@2.2.2"],
+         "benchmark": "gsm8k", "datasets": ["platinum"], "others": ["original", "codex@0.160.1"],
          "model_choice": "any", "provider": "openai", "model": "gpt-5-mini", "limit": "", "concurrency": "",
          "unsandboxed": True, "where": "local", "backend": "local", "options": {"original": {}}}
 
@@ -555,8 +555,8 @@ class ReviewRows(unittest.TestCase):
         self.assertEqual(self.rows(datasets=["test", "platinum"])["Temperature"], "default (its default)")
 
     def test_an_agent_option_reads_by_its_label_not_its_key(self):
-        self.assertNotIn("reasoning_effort", self.rows()["Options of Codex 2.2.2"])
-        self.assertEqual(self.rows()["Options of Codex 2.2.2"], "Reasoning effort medium (its default), Web tools default (its default)")   # as the Agent step words it
+        self.assertNotIn("reasoning_effort", self.rows()["Options of Codex 0.160.1"])
+        self.assertEqual(self.rows()["Options of Codex 0.160.1"], "Reasoning effort medium (its default), Web tools default (its default)")   # as the Setup step words it
 
     def test_a_module_option_reads_by_its_label_not_its_key(self):
         out = recipe.compile(dict(GSM8K, benchmark="locomo", datasets=["locomo10"], others=["mem0"], options={}))

@@ -12,7 +12,7 @@ Graduate-level multiple-choice questions in biology, physics and chemistry, writ
 <tr><th>Runs on</th><td>Nullius, Harbor</td></tr>
 <tr><th>Tasks</th><td>546</td></tr>
 <tr><th>Paper</th><td><a href="https://openreview.net/forum?id=Ti67584b98">GPQA: A Graduate-Level Google-Proof Q&A Benchmark</a>, First Conference on Language Modeling · 2024</td></tr>
-<tr><th>Needs, ports proven</th><td><code>agent.<wbr>task/<wbr>v1</code></td></tr>
+<tr><th>Needs</th><td><code>agent.<wbr>task/<wbr>v1</code></td></tr>
 </tbody></table>
 
 ## Datasets
