@@ -18,6 +18,7 @@
   "default": "0.1.13",
   "versions": {
     "0.1.13": {
+      "lacks": {"cli": ["agent.workspace/v1"]},
       "upstream": {
         "repository": "https://github.com/openJiuwen-ai/DigitalMate",
         "tested": "7dbfc6729963ea9173c50f30c38385a8980a4b11",
