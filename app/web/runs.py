@@ -432,6 +432,10 @@ def job(job_id):
     j, views = shared._find_job(jobs, job_id), parse.views_of(jobs, job_id)
     if j is None and views:         # a job folder of several agents: its views, before any run planning that name
         return render_template("runs/folder.html", folder=job_id, views=views)
+    # not written yet here, and no run of this workspace to write it: a link to it in another
+    moved = shared.held_elsewhere(job_id) if j is None and shared.run_on_page(job_id, None, here=True) is None else None
+    if moved is not None:
+        return moved
     ex = shared.run_on_page(job_id, j)
     if j is None and ex is None and request.args.get("workspace"):
         # not to be written under that workspace's roots: a run a written sibling brought there, as its Runs page

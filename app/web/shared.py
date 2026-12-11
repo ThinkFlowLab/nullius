@@ -7,8 +7,8 @@ import hashlib
 import ipaddress
 import secrets
 import os
-from urllib.parse import urlsplit
-from flask import abort, g, has_request_context, request, session
+from urllib.parse import urlencode, urlsplit
+from flask import abort, g, has_request_context, redirect, request, session, url_for
 from werkzeug.exceptions import Forbidden
 from nullius.runs import parse
 from nullius import execution
@@ -336,6 +336,18 @@ def _preserve_record_workspace(endpoint, values):
 
 def _find_job(jobs, job_id):
     return next((j for j in jobs if j.job_id == job_id), None)
+
+
+def held_elsewhere(job_id):
+    """A pasted link to a job's page without its workspace: this page in the workspace that
+    holds the job (``workspace.holding_job``), as a redirect. None when the workspace this
+    request reads holds it, or none does."""
+    held = workspace.holding_job(WS_HOME, job_id)
+    here = _record_workspace()
+    if not held or here is not None and any(ws.name == here.name for ws in held):
+        return None
+    args = [(k, v) for k, v in request.args.items(multi=True) if k != "workspace"] + [("workspace", held[0].name)]
+    return redirect(url_for(request.endpoint, **request.view_args, workspace=None) + "?" + urlencode(args))
 
 
 def _one_folder(job_id):
