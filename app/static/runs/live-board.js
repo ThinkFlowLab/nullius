@@ -29,7 +29,7 @@
   const PHASES = ['env_setup', 'agent_setup', 'agent_run', 'verify'];
   const PHASE_LABEL = {env_setup: 'env setup', agent_setup: 'agent setup', agent_run: 'agent run', verify: 'verify'};
   const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'timeout', 'budget', 'cancelled'];
-  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Unresolved', scored: 'Scored', agent_error: 'Agent error', infra_error: 'Infra error', cancelled: 'Cancelled', timeout: 'Timeout', budget: 'Spending cap'};
+  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Unresolved', scored: 'Scored', agent_error: 'Agent error', infra_error: 'Infra error', cancelled: 'Run stopped', timeout: 'Timeout', budget: 'Spending cap'};
   // A scored trial the snapshot gives a band is drawn by it (scored-full, scored-partial, scored-zero); any other trial by its outcome.
   const BANDS = ['full', 'partial', 'zero'];
   const BAND_LABEL = {full: 'Full score', partial: 'Partial score', zero: 'Zero score'};
@@ -208,12 +208,13 @@
     return trials.map(t => {
       const st = t.state === 'done' ? 'done' : t.state === 'running' ? 'running' : 'queued';
       const k = kindOf(t) || 'cancelled', part = k === 'scored-partial';
-      const cls = st === 'done' ? ` ${esc(kindClass(k))}` : st === 'running' ? ` lbp-${esc(t.phase)}` : '';
+      const notRun = st === 'queued' && (ended || outside(s, t));
+      const cls = st === 'done' ? ` ${esc(kindClass(k))}` : st === 'running' ? ` lbp-${esc(t.phase)}` : notRun ? ' notrun' : '';
       // a partial score's tile is cut at its score
       const w = st === 'running' && t.timeout_sec ? ` style="--p:${Math.min(1, pressure(t)).toFixed(3)}"` : st === 'done' && part ? ` style="--fill:${Math.round(100 * t.score)}%"` : '';
       const dim = opts.filter && kindOf(t) !== opts.filter ? ' dim' : '';
       const said = k.startsWith('scored-') ? kindLabel(k) + (part ? ' ' + scoreText(t.score) : '') : OUTCOME_LABEL[t.outcome] || 'ended';
-      const label = `${shortTask(t)}${agents.length > 1 ? ' · ' + (t.agent || '') : ''}: ${st === 'done' ? said : st === 'running' ? PHASE_LABEL[t.phase] || t.phase : ended || outside(s, t) ? 'not run' : 'queued'}`;
+      const label = `${shortTask(t)}${agents.length > 1 ? ' · ' + (t.agent || '') : ''}: ${st === 'done' ? said : st === 'running' ? PHASE_LABEL[t.phase] || t.phase : notRun ? 'not run' : 'queued'}`;
       return `<button type="button" class="lb-tile ${st}${cls}${dim}" data-trial="${esc(t.trial)}"${w} aria-current="${opts.selected === t.trial}" aria-label="${esc(label)}" title="${esc(label)}"><i></i></button>`;
     }).join('');
   }

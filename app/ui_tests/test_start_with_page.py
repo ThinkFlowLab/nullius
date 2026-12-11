@@ -258,7 +258,7 @@ process.stdout.write(JSON.stringify(out));
             out = json.loads(subprocess.run([node, "-e", program, json.dumps(snap)], capture_output=True, text=True,
                                             check=True, timeout=10).stdout)
             self.assertEqual(text(out["stats"], r".*").split(" Rate")[0], said)
-            self.assertIn('u0005: not run"', out["tiles"])
+            self.assertIn('u0005: not run"', out["tiles"]); self.assertIn('class="lb-tile queued notrun" data-trial="t-5__u0005"', out["tiles"])
             self.assertIn('u0002: queued"' if len(this_run) == 3 else 'u0002: Resolved"', out["tiles"])
             self.assertTrue(text(out["drawer"], r"<h3>.*?</h3>").endswith("Not run"), out["drawer"])
             initial = re.search(r'<script id="live-board-initial" type="application/json">(.*?)</script>', self.page("/job/r1?view=live"), re.S)[1]

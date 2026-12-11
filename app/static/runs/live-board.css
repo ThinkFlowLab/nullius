@@ -26,8 +26,10 @@
   min(var(--score-cut-max), calc(100% - var(--gap) - var(--score-cut-px)))); }
 .lb .lb-legend .sb-partial { --cut: 4px; } .lb .lb-outcome.sb-partial { --cut: 3px; } .lb :is(.lb-mixbar .sb-partial, .lb-cap.sb-partial) { --cut: calc(50% - 1px); }
 .lb :is(.lb-tile.done.sb-partial i, .lb-legend .sb-partial i, .lb-outcome.sb-partial i, .lb-mixbar .sb-partial, .lb-cap.sb-partial) { background: var(--halves); }
-.lb .lbo-agent_error { --c: var(--agent_error); } .lb .lbo-infra_error { --c: var(--rate_limited); }
-.lb .lbo-timeout { --c: var(--patch_failed_tests); } .lb .lbo-budget { --c: var(--spending_cap); } .lb .lbo-cancelled { --c: var(--unknown); }
+.lb .lbo-agent_error { --c: var(--agent_error); --lb-mark: var(--text); } .lb .lbo-infra_error { --c: var(--rate_limited); }
+.lb .lbo-timeout { --c: var(--patch_failed_tests); } .lb .lbo-budget { --c: var(--spending_cap); } .lb .lbo-cancelled { --c: var(--cancelled); }
+/* a mark on the agent's deep red: the text's colour in a dark theme, cut out of the square in the light one */
+:root[data-theme="light"] .lb .lbo-agent_error { --lb-mark: var(--surface); }
 .lb .lbp-env_setup { --c: var(--rate_limited); } .lb .lbp-agent_setup { --c: var(--patch_failed_tests); }
 .lb .lbp-agent_run { --c: var(--accent); } .lb .lbp-verify { --c: var(--ph-verify); }
 
@@ -89,7 +91,7 @@
 .lb-tiles-wrap { display: flex; align-items: center; gap: 14px; padding: 11px 18px; border-bottom: 1px solid var(--lb-hair); }
 .lb-tiles-wrap > span { color: var(--text-dim); font-size: 12px; flex: none; }
 .lb-tiles { display: flex; flex-wrap: wrap; gap: 5px; flex: 1; min-width: 0; }
-.lb-tile { position: relative; width: 24px; height: 24px; padding: 0; border-radius: 4px; border: 1px dashed color-mix(in srgb, var(--text-faint) 60%, transparent);
+.lb-tile { position: relative; width: 24px; height: 24px; padding: 0; border-radius: 4px; border: 1px dashed var(--text-faint);
   background: none; cursor: pointer; overflow: hidden; }
 .lb-tile i { position: absolute; left: 3px; bottom: 3px; height: 3px; width: calc(var(--p, 0) * (100% - 6px)); border-radius: 2px; background: var(--c, var(--accent)); transition: width .35s linear; }
 .lb-tile.running { border: 1.5px solid var(--c); background: color-mix(in srgb, var(--c) 8%, transparent); }
@@ -101,6 +103,18 @@
 .lb-tiles.many .lb-tile { width: 18px; height: 18px; border-radius: 3px; }
 .lb-tiles.many .lb-tile i { left: 3px; bottom: 3px; height: 2px; width: calc(var(--p, 0) * (100% - 6px)); }
 .lb-tiles.many .lb-tile.done i { inset: 0; width: auto; height: auto; border-radius: 0; }
+/* a task that will not run: a dash in its slot */
+.lb-tile.notrun i, .lb-tiles.many .lb-tile.notrun i { left: 50%; top: 50%; bottom: auto; width: 6px; height: 2px; margin: -1px 0 0 -3px; border-radius: 0;
+  background: var(--text-faint); }
+/* a task that broke: an exclamation mark cut out of its square */
+.lb-tile.done:is(.lbo-agent_error, .lbo-infra_error, .lbo-timeout) i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 14px;
+  margin: -7px 0 0 -1.5px; background: linear-gradient(var(--lb-mark, var(--surface)) 0 9px, transparent 9px 11px, var(--lb-mark, var(--surface)) 11px 14px); }
+.lb-tiles.many .lb-tile.done:is(.lbo-agent_error, .lbo-infra_error, .lbo-timeout) i::after { width: 2px; height: 10px; margin: -5px 0 0 -1px;
+  background: linear-gradient(var(--lb-mark, var(--surface)) 0 6px, transparent 6px 8px, var(--lb-mark, var(--surface)) 8px 10px); }
+/* a task the run stopped (its spending cap, a stop): a dash cut out of its square */
+.lb-tile.done:is(.lbo-budget, .lbo-cancelled) i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 3px; margin: -1.5px 0 0 -5px;
+  background: var(--surface); }
+.lb-tiles.many .lb-tile.done:is(.lbo-budget, .lbo-cancelled) i::after { width: 8px; height: 2px; margin: -1px 0 0 -4px; }
 
 .lb-scroll { overflow-x: auto; }
 .lb-table { width: 100%; border-collapse: collapse; font-size: 13px; }

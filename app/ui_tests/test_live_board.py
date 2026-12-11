@@ -424,6 +424,15 @@ class LiveBoard(unittest.TestCase):
             self.assertIn(">0.000<", rows[1]); self.assertNotIn("Divide by nothing", html)
             runs = self.client.get("/runs"); self.addCleanup(runs.close)
             self.assertEqual(runs.status_code, 200)
+            css = (APP_DIR / "static/runs/launches.css").read_text()
+            # Scored segments use the neutral fallback; stopped trials have their own colour.
+            for outcome, expected in (("scored", "var(--c, var(--text-faint))"), ("cancelled", "var(--cancelled)")):
+                background = None
+                for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+                    if {".la-mix span", f".la-mix .oc-{outcome}"}.intersection(s.strip() for s in selectors.split(",")):
+                        if match := re.search(r"\bbackground:\s*([^;]+);", body):
+                            background = match[1]
+                self.assertEqual(background, expected, outcome)
             live = self.client.get("/job/parts-arm/live"); self.addCleanup(live.close)
             board = live.get_json()
             self.assertEqual((board["state"], board["counts"]["scored"], board["counts"]["resolved"]), ("finished", 2, 0))
@@ -624,9 +633,11 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
             ended = live.load(path).snapshot()
         out = self.render(going, selected="u3")
         self.assertIn("Queued 4", visible(out["stats"])); self.assertIn('u3: queued"', out["tiles"]); self.assertIn("Queued, position 4", visible(out["drawer"]))
+        self.assertIn('class="lb-tile queued" data-trial="u3"', out["tiles"])                  # an empty slot while it may still run
         out = self.render(ended, selected="u3")
         self.assertIn("Not run 4", visible(out["stats"])); self.assertNotIn("Queued", visible(out["stats"]))
         self.assertIn('u3: not run"', out["tiles"]); self.assertNotIn(': queued"', out["tiles"])
+        self.assertIn('class="lb-tile queued notrun" data-trial="u3"', out["tiles"])           # its slot marked once it never will
         self.assertIn("Not run", visible(out["drawer"])); self.assertNotIn("Queued", visible(out["drawer"]))
 
     def test_renderer_shows_the_last_log_line_when_no_activity_and_it_is_redacted(self):
@@ -821,8 +832,10 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         out = self.render(dict(s, state="finished", running=False, finished_at="2026-09-12T18:40:00Z"))
         self.assertTrue(out["finished"]); self.assertEqual(out["status"], "")
         self.assertNotIn('ETA', out["stats"])
-        stopped = self.render(dict(s, state="finished", running=False, ended_by="stopped", finished_at="2026-09-12T18:40:00Z"))
+        cut = [dict(t, state="done", outcome="cancelled") if t["state"] == "running" else t for t in s["trials"]]
+        stopped = self.render(dict(s, state="finished", running=False, ended_by="stopped", finished_at="2026-09-12T18:40:00Z", trials=cut))
         self.assertEqual(stopped["stateLabel"], "Stopped"); self.assertIn("Stopped at 18:40:00", visible(stopped["flight"]))
+        self.assertIn("Run stopped 2", visible(stopped["legend"])); self.assertNotIn("Cancelled", self.board(stopped))   # the classifier's word
         # a feed written before the snapshot carried a state: derived from running and the counts
         legacy = {k: v for k, v in s.items() if k not in ("state", "launched_at", "preparing")}
         self.assertTrue(self.render(dict(legacy, running=False))["finished"])
