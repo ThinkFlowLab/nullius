@@ -1933,7 +1933,6 @@ class LaunchesPage(unittest.TestCase):
         folders in a workspace each or both in one, a row each, whose Ask names its own size and workspace and
         whose Delete removes its own run alone."""
         from itertools import product
-        from jinja2.filters import do_filesizeformat
         for n, (first, newer, split) in enumerate(product("ab", "ab", (True, False))):
             with self.subTest(first=first, newer=newer, split=split):
                 made = {}
@@ -1948,7 +1947,7 @@ class LaunchesPage(unittest.TestCase):
                         dict.fromkeys(made, workspace.create(self.home, [e.jobs for e in made.values()], label=f"both{n}")))
                 rows = self.rows()
                 for x, e in made.items():
-                    size = do_filesizeformat(execution.size_of(e.dir))
+                    size = parse.size(execution.size_of(e.dir))
                     self.assertEqual([self.cells(rows[f"run:{e.id}"])[c] for c in ("size", "ws")], [size, held[x].label])
                     self.assertIn(f"1 folder · {size} · workspace {held[x].label}</p>", self.get(f"/launch/run:{e.id}/ask").get_data(as_text=True))
                 if not split:                    # both folders open in one workspace: each row's Open its own place on Runs

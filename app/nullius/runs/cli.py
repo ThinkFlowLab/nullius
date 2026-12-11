@@ -238,8 +238,8 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
         print("  checks: " + " · ".join(checks))
     cost = "—" if t.cost_usd is None else f"${t.cost_usd:.4f}"
     thought = (doc["trajectory"] or {}).get("total_reasoning_tokens")
-    print(f"  usage: input {t.n_input_tokens} · cached {t.n_cache_tokens} · "
-          f"output {t.n_output_tokens}{'' if thought is None else f' (reasoning {thought})'} · cost {cost} (estimated)")
+    print(f"  usage: input {parse.count(t.n_input_tokens)} · cached {parse.count(t.n_cache_tokens)} · "
+          f"output {parse.count(t.n_output_tokens)}{'' if thought is None else f' (reasoning {parse.count(thought)})'} · cost {cost} (estimated)")
     print(f"  time: total {parse.secs(t.dur_total)} · env {parse.secs(t.dur_env)} · "
           f"setup {parse.secs(t.dur_agent_setup)} · execution {parse.secs(t.dur_agent)} · "
           f"verifier {parse.secs(t.dur_verifier)}")
@@ -390,21 +390,21 @@ def _show(args) -> int:
     names = run_names.Names()
     print(f"  dataset {names.dataset(row['dataset'], job.identity.get('benchmark', '')) or '—'} · model {row['model_label'] or '—'} · "
           f"setup {names.agent(row['setup']) or '—'} · {row['state']}")
-    print(f"  {row['n_trials']} trial(s) of {row['n_planned']} planned: "
-          f"resolved {row['n_resolved']} · infra {row['n_infra']} · "
+    print(f"  {parse.count(row['n_trials'])} trial(s) of {parse.count(row['n_planned'])} planned: "
+          f"resolved {parse.count(row['n_resolved'])} · infra {parse.count(row['n_infra'])} · "
           f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")
     if job.start_with:
         words = (job.runner_items or ["task", "tasks"])[1]
-        print(f"  started on some of its plan: {row['n_tasks_run']} of {row['n_tasks']} planned {words} run; "
+        print(f"  started on some of its plan: {parse.count(row['n_tasks_run'])} of {parse.count(row['n_tasks'])} planned {words} run; "
               f"the rates are over those run")
     if job.suite_missing:
         print(f"  {job.suite_missing}")
-    mix = " · ".join(f"{k} {v}" for k, v in row["counts"].items() if v)
+    mix = " · ".join(f"{k} {parse.count(v)}" for k, v in row["counts"].items() if v)
     if mix:
         print(f"  outcomes: {mix}")
     bands = row["score_bands"]
     if bands:
-        print(f"  scored: {bands['full']} full score · {bands['partial']} partial · {bands['zero']} zero")
+        print(f"  scored: {parse.count(bands['full'])} full score · {parse.count(bands['partial'])} partial · {parse.count(bands['zero'])} zero")
     for line in (_latency_lines(by_call.latency(t.dir for t in job.trials)) + _role_lines(job.by_role)
                  + _wheel_lines(job.identity.get("wheels") or []) + _network_lines(job.network_tier, job.narrowed)):
         print(line)

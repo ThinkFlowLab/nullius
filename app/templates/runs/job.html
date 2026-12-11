@@ -59,9 +59,9 @@
     <span class="control-verdict {{ control.state }}" id="control-verdict" data-state="{{ control.state }}"
       title="{{ control.control }} must be {{ control.expected }} on every task; this is a check on the tasks, not a score">{{ control.label|replace(' ✓', '')|replace(' ⚠', '') }}{% if control.label.endswith('✓') %} <svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg>{% elif control.label.endswith('⚠') %} <svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>{% endif %}</span>{% endif %}
     {% call identity_card(limit_rows) %}
-      <div><span class="k">Trials</span><span class="v">{% if job.start_with %}<span id="plan-run" title="Planned on the whole and begun on {% if job.start_with.by == 'count' %}its first {{ job.start_with.units }}{% else %}{{ job.start_with.name }}{% endif %}: the rates are over the tasks run">{{ job.n_tasks_run }} of {{ job.n_tasks }} tasks run</span>{% else %}{{ job.trials|length }}{% if job.n_planned and job.n_planned != job.trials|length %} of {{ job.n_planned }} planned{% endif %}{% endif %}</span></div>
+      <div><span class="k">Trials</span><span class="v">{% if job.start_with %}<span id="plan-run" title="Planned on the whole and begun on {% if job.start_with.by == 'count' %}its first {{ job.start_with.units }}{% else %}{{ job.start_with.name }}{% endif %}: the rates are over the tasks run">{{ job.n_tasks_run|count }} of {{ job.n_tasks|count }} tasks run</span>{% else %}{{ job.trials|length|count }}{% if job.n_planned and job.n_planned != job.trials|length %} of {{ job.n_planned|count }} planned{% endif %}{% endif %}</span></div>
       {% if job.duration_min is not none %}<span class="run-identity-sep" aria-hidden="true"></span><div><span class="k">Duration</span><span class="v">{{ job|run_min|runtime }}</span></div>{% endif %}
-      {% if job.n_retries %}<span class="run-identity-sep" aria-hidden="true"></span><div><span class="k">Retried</span><span class="v warn" title="Trials Harbor restarted after an error">{{ job.n_retries }}</span></div>{% endif %}
+      {% if job.n_retries %}<span class="run-identity-sep" aria-hidden="true"></span><div><span class="k">Retried</span><span class="v warn" title="Trials Harbor restarted after an error">{{ job.n_retries|count }}</span></div>{% endif %}
     {% endcall %}
   </div>{% endset %}
 {% set actions %}
@@ -102,13 +102,13 @@
    the run ended. The runner is right: nothing will finish those trials. #}
 <div class="alert" id="ended-by-runner">
   <strong>This run was {{ ended[0] }}</strong> at {{ ended[1].strftime('%H:%M:%S') }}Z, before Harbor closed the job:
-  {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} cut short, {{ job.n_pending_trials }} never started.
+  {{ job.n_running_trials|count }} trial{{ '' if job.n_running_trials == 1 else 's' }} cut short, {{ job.n_pending_trials|count }} never started.
   The numbers on this page are what was recorded up to then.
 </div>
 {% elif job.is_running and not view %}
 <div class="alert warn">
-  <strong>This run is still going</strong>: {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
-  {{ job.n_pending_trials }} pending. Every number on this page is partial.
+  <strong>This run is still going</strong>: {{ job.n_running_trials|count }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
+  {{ job.n_pending_trials|count }} pending. Every number on this page is partial.
 </div>
 {% endif %}
 
@@ -122,7 +122,7 @@
 {%- set spent = job_cap.spent_usd if job_cap else job.budget.spent_usd %}
 <div class="alert" id="cap-stopped">
   <strong>{% if shard_stop %}{{ job.budget.shards_stopped }} of {{ job.budget.shards }} shards stopped at their share of the spending cap{% else %}Stopped at its spending cap{% endif %}</strong> of {{ (job_cap or job.budget).max_usd|cap }}{% if spent is not none %}, with {{ spent|cap }} spent{% endif %}{% if job.reruns %}.{% else %}:
-  {{ job.budget.cut_off|length }} cut off, {{ job.budget.not_run|length }} not run.{% endif %}
+  {{ job.budget.cut_off|length|count }} cut off, {{ job.budget.not_run|length|count }} not run.{% endif %}
 </div>
 {% endif %}
 
@@ -148,8 +148,8 @@
 <div role="tabpanel" id="view-results" aria-labelledby="tab-results"{% if view != 'results' %} hidden{% endif %}>
 {% if job.is_running and not ended %}
 <div class="alert warn">
-  <strong>Results as of this page's load</strong>: the run is still going: {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
-  {{ job.n_pending_trials }} pending. Every number here is partial; Live follows it as it goes.
+  <strong>Results as of this page's load</strong>: the run is still going: {{ job.n_running_trials|count }} trial{{ '' if job.n_running_trials == 1 else 's' }} running,
+  {{ job.n_pending_trials|count }} pending. Every number here is partial; Live follows it as it goes.
 </div>
 {% endif %}
 {% endif %}
@@ -197,7 +197,7 @@
 <div class="rp" id="run-page">
 {% if job.n_regressions %}
 <div class="alert error">
-  <strong>{{ job.n_regressions }} trial{{ '' if job.n_regressions == 1 else 's' }} broke previously-passing tests.</strong>
+  <strong>{{ job.n_regressions|count }} trial{{ '' if job.n_regressions == 1 else 's' }} broke previously-passing tests.</strong>
   A patch that fails {{ vocab.held_term or vocab.held or 'the regression guard' }} is worse than one that changes nothing; it introduced a regression.
 </div>
 {% endif %}
@@ -209,13 +209,13 @@
   {% if control %}
   <div class="blk b-rate control-verdict {{ control.state }}" id="run-hero" title="{{ control.control }} must be {{ control.expected }} on every task; this is a check on the tasks, not a score">
     <div class="lab">{{ control.control }} · {{ control.expected }}</div>
-    <div class="hero{{ ' long' if (control.n_behaved ~ '/' ~ control.n)|length > 4 }}">{{ control.n_behaved }}<small>/{{ control.n }}</small></div>
+    <div class="hero{{ ' long' if (control.n_behaved ~ '/' ~ control.n)|length > 4 }}">{{ control.n_behaved|count }}<small>/{{ control.n|count }}</small></div>
     <div class="hk"><dl><dt>raw rate</dt><dd>—</dd><dt>adjusted rate</dt><dd>—</dd></dl></div>
   </div>
   {% elif scored_only %}
   {#- a benchmark that gives a score and no pass or fail: the mean score is the headline, and the rates are shown as absence #}
   <div class="blk b-rate" id="run-hero">
-    <div class="lab"><span class="def" data-tip="This benchmark gives each trial a score and no pass or fail, so there is no solve rate: the mean score{% if job.n_scored_parts %}, over every one of the {{ job.n_scored_parts }} scored{% endif %}, stands here.">Mean score</span></div>
+    <div class="lab"><span class="def" data-tip="This benchmark gives each trial a score and no pass or fail, so there is no solve rate: the mean score{% if job.n_scored_parts %}, over every one of the {{ job.n_scored_parts|count }} scored{% endif %}, stands here.">Mean score</span></div>
     <div class="hero{{ ' long' if ('%.2f'|format(job.mean_score))|length > 3 }}" id="adjusted-rate">{{ '%.2f'|format(job.mean_score) }}</div>
     <div class="hk" aria-label="Health">
       <dl>
@@ -223,8 +223,8 @@
         {% set bands = job.score_bands %}{% if bands %}<dt>full score</dt><dd id="full-score" data-tip="Trials scored 1, of the {{ oc.scored }} scored">{{ bands.full }}/{{ oc.scored }}</dd>{% endif %}
         {% if job.mean_score_planned is not none %}<dt>planned</dt><dd id="planned-mean" data-tip="The mean over all {{ [job.n_planned, job.trials|length]|max }} planned, a trial with no score counting 0">{{ '%.2f'|format(job.mean_score_planned) }}</dd>{% endif %}
         {% set also = job.complement %}{% if also %}<dt><span id="complement-help" class="def" tabindex="0" data-tip="{{ also.why or 'A judge model read each answer against its reference' }}: {{ (also.score * 100)|round|int }}% of the {{ also.n }} answers right. Experiment, not the benchmark's official score.">{{ also.label }}</span></dt><dd id="complement-score">{{ '%.2f'|format(also.score) }}</dd>{% endif %}
-        {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the mean is over the tasks run so far">{{ job.n_tasks_run }} of {{ job.n_tasks }}</dd>{% endif %}
-        <dt>infra</dt><dd{% if job.n_infra %} class="warn"{% endif %} data-tip="Trials that never got a fair attempt: rate limits, API errors, setup failures and spending caps">{{ job.n_infra }}</dd>
+        {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the mean is over the tasks run so far">{{ job.n_tasks_run|count }} of {{ job.n_tasks|count }}</dd>{% endif %}
+        <dt>infra</dt><dd{% if job.n_infra %} class="warn"{% endif %} data-tip="Trials that never got a fair attempt: rate limits, API errors, setup failures and spending caps">{{ job.n_infra|count }}</dd>
       </dl>
     </div>
   </div>
@@ -236,8 +236,8 @@
     {#- the column holds three characters at full size; "100%" is set smaller rather than cross into Outcomes #}
     <div class="hero{{ ' long' if rate|length > 3 }}" id="adjusted-rate">{{ rate }}</div>
     {% set ran = job.trials|length - job.n_infra %}
-    <div class="meter" role="img" aria-label="{{ ran }} trials ran, {{ job.n_resolved }} solved, {{ job.n_infra }} infra"
-         data-tip="Solved {{ job.n_resolved }} of the {{ ran }} trial{{ '' if ran == 1 else 's' }} that ran{% if job.n_infra %}; {{ job.n_infra }} infra, hollow and apart, left out of the adjusted rate{% endif %}.">
+    <div class="meter" role="img" aria-label="{{ ran|count }} trials ran, {{ job.n_resolved|count }} solved, {{ job.n_infra|count }} infra"
+         data-tip="Solved {{ job.n_resolved|count }} of the {{ ran|count }} trial{{ '' if ran == 1 else 's' }} that ran{% if job.n_infra %}; {{ job.n_infra|count }} infra, hollow and apart, left out of the adjusted rate{% endif %}.">
       {% if job.trials|length <= 12 %}
       <span class="mu" style="--n:{{ job.trials|length }}">
         {%- for t in job.trials if t.outcome == 'resolved' %}<i class="s hl" data-t="{{ t.trial_name }}"></i>{% endfor -%}
@@ -247,7 +247,7 @@
       {% else %}
       <span class="bar1"><span style="flex:{{ ran }}"><i style="width:{{ (100 * job.n_resolved / ran) if ran else 0 }}%"></i></span>{% if job.n_infra %}<span class="x" style="flex:{{ job.n_infra }}"></span>{% endif %}</span>
       {% endif %}
-      <b>{{ job.n_resolved }}/{{ ran }}</b>
+      <b>{{ job.n_resolved|count }}/{{ ran|count }}</b>
     </div>
     {% else %}
     <div class="hero none" id="adjusted-rate" data-tip="No trial in this run carries a verdict; nothing was scored">—</div>
@@ -271,9 +271,9 @@
     <div class="hk" aria-label="Health">
       <dl>
         {% if not job.has_verdict or job.raw_solve_rate != job.adjusted_solve_rate %}<dt>raw rate</dt><dd id="raw-rate" class="em" data-tip="Harbor's mean: resolved over every trial, infra included">{{ job.raw_solve_rate|pct }}</dd>{% endif %}
-        {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the rates are over the tasks run so far">{{ job.n_tasks_run }} of {{ job.n_tasks }}</dd>{% endif %}
-        {% if job.n_infra %}<dt>infra</dt><dd class="warn" data-tip="Trials that never got a fair attempt: rate limits, API errors, setup failures and spending caps">{{ job.n_infra }}</dd>{% endif %}
-        {% if job.n_regressions %}<dt>broke tests</dt><dd class="bad" data-tip="Trials whose patch broke tests that passed before it">{{ job.n_regressions }}</dd>{% endif %}
+        {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the rates are over the tasks run so far">{{ job.n_tasks_run|count }} of {{ job.n_tasks|count }}</dd>{% endif %}
+        {% if job.n_infra %}<dt>infra</dt><dd class="warn" data-tip="Trials that never got a fair attempt: rate limits, API errors, setup failures and spending caps">{{ job.n_infra|count }}</dd>{% endif %}
+        {% if job.n_regressions %}<dt>broke tests</dt><dd class="bad" data-tip="Trials whose patch broke tests that passed before it">{{ job.n_regressions|count }}</dd>{% endif %}
       </dl>
       {% if pass_k %}
       {%- set ks = range(1, pass_k.attempts + 1)|select('le', 3)|list + ([pass_k.attempts] if pass_k.attempts > 3 else []) %}
@@ -306,7 +306,7 @@
          data-tip="{{ DESCRIPTIONS[k] }}"><i class="sw{{ ' sb-banded' if k == 'scored' and job.score_bands }}"></i><b>{{ oc[k] }}</b><span>{{ LABELS[k] }}{% if k in INFRA %}<span class="infra">infra</span>{% endif %}</span></a>
     {% endif %}{% endfor %}
     </div>
-    <div class="row tot"><b>{{ job.trials|length }}</b><span>Trials{% if job.n_planned and job.n_planned != job.trials|length %} of {{ job.n_planned }} planned{% endif %}</span></div>
+    <div class="row tot"><b>{{ job.trials|length|count }}</b><span>Trials{% if job.n_planned and job.n_planned != job.trials|length %} of {{ job.n_planned|count }} planned{% endif %}</span></div>
   </div>
 
   {% if show_judge %}
@@ -388,7 +388,7 @@
     <div class="lab">Run totals</div>
     <div class="kv" data-tip="Recorded input + output tokens of each trial's last try; cached input is already part of input"><span class="k">Tokens</span><span class="v">{{ (job.total_input_tokens + job.total_output_tokens)|tokens(job.kind) }}</span></div>
     <div class="sp token-split"><details class="pop"><summary aria-label="Token split: input, cached, output"><span class="tw"></span>input {{ job.total_input_tokens|tokens(job.kind) }} · cached {{ job.total_cache_tokens|tokens(job.kind) }} · output {{ job.total_output_tokens|tokens(job.kind) }}</summary>
-      <div class="popm" role="group" aria-label="Token split"><span>input</span><b>{{ '{:,}'.format(job.total_input_tokens) }}</b><span>cached (part of input)</span><b>{{ '{:,}'.format(job.total_cache_tokens) }}</b><span>output</span><b>{{ '{:,}'.format(job.total_output_tokens) }}</b></div></details></div>
+      <div class="popm" role="group" aria-label="Token split"><span>input</span><b>{{ job.total_input_tokens|count }}</b><span>cached (part of input)</span><b>{{ job.total_cache_tokens|count }}</b><span>output</span><b>{{ job.total_output_tokens|count }}</b></div></details></div>
     <div class="kv" data-tip="{{ 'A control never calls a model, so this is a real zero' if job.is_control else 'Only recorded by agents that report it' }}"><span class="k">Cost</span><span class="v">{{ job.total_cost_usd|usd(job.kind) }}</span></div>
     {% set every = job.total_cost_all_tries_usd|usd(job.kind) %}{% if every != job.total_cost_usd|usd(job.kind) %}<div class="kv" id="cost-all-tries" data-tip="With the cost of the tries later ones replaced"><span class="k">Cost of all tries</span><span class="v">{{ every }}</span></div>{% endif %}
     {% if job_cap or (job.budget and job.budget.max_usd) %}<div class="kv" id="run-cap" data-tip="One cap for the whole run, every try counted: each later run of the job has what the runs before it left{% if job.budget.unsettled_usd %}. {{ job.budget.unsettled_usd|usd }} stays booked for calls whose cost was never reported{% endif %}"><span class="k">Spending cap</span><span class="v">{{ (job_cap or job.budget).max_usd|cap }}</span></div>
@@ -410,7 +410,7 @@
     <div class="kv" data-tip="Best score per unit, averaged within each group, then over {{ scores.groups }} groups"><span class="k">Grouped best of {{ scores.attempts }}</span><span class="v">{{ '%.4f'|format(scores.grouped_best) }}</span></div>
     {% endif %}
     {% endif %}
-    {% if job.mean_score is not none %}<div class="kv" data-tip="{% if job.n_scored_parts %}The mean score over every one of the {{ job.n_scored_parts }} scored, whichever trial it is under{% else %}The mean of each item's graded score (an F1, partial credit){% endif %}{% if not scored_only %}; the rates count an item resolved at its benchmark's pass mark{% endif %}"><span class="k">Mean score</span><span class="v">{{ '%.2f'|format(job.mean_score) }}</span></div>{% endif %}
+    {% if job.mean_score is not none %}<div class="kv" data-tip="{% if job.n_scored_parts %}The mean score over every one of the {{ job.n_scored_parts|count }} scored, whichever trial it is under{% else %}The mean of each item's graded score (an F1, partial credit){% endif %}{% if not scored_only %}; the rates count an item resolved at its benchmark's pass mark{% endif %}"><span class="k">Mean score</span><span class="v">{{ '%.2f'|format(job.mean_score) }}</span></div>{% endif %}
     {% if job.mean_score_planned is not none %}<div class="kv" id="planned-mean-total" data-tip="The mean over all {{ [job.n_planned, job.trials|length]|max }} planned, a trial with no score counting 0"><span class="k">Mean over planned</span><span class="v">{{ '%.2f'|format(job.mean_score_planned) }}</span></div>{% endif %}
     {% for g in job.score_by_group %}<div class="kv by-group" data-tip="The mean score of the {{ g.n }} scored with {{ job.parts_by }} {{ g.group }}"><span class="k">{{ job.parts_by|capitalize }} {{ g.group }}</span><span class="v">{{ '%.2f'|format(g.mean) }} <small class="faint">{{ g.n }}</small></span></div>{% endfor %}
     {% if job.duration_min %}<div class="kv" data-tip="{{ 'Start to finish of each of its runs, added' if job.reruns else 'Start to finish, the whole run' }}"><span class="k">Duration</span><span class="v">{{ job|run_min|runtime }}</span></div>{% endif %}
@@ -573,7 +573,7 @@
             {%- if t.is_regression %} <span class="badge danger" title="Broke {{ t.p2p_fail }} previously-passing test(s)"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg></span>{% endif -%}
           {%- else %}<span class="faint">—</span>{% endif -%}
         </td>{% endif %}
-        <td class="num run-token-count"><span class="mg" style="--v:{{ '%.3f'|format(used / big.tok if big.tok else 0) }}" data-tip="{% if used or job.is_control %}Input: {{ '{:,}'.format(t.n_input_tokens or 0) }} · Output: {{ '{:,}'.format(t.n_output_tokens or 0) }} · Cached input: {{ '{:,}'.format(t.n_cache_tokens or 0) }} (included in input){% else %}Token usage not recorded{% endif %}">{{ used|tokens(job.kind) }}</span></td>
+        <td class="num run-token-count"><span class="mg" style="--v:{{ '%.3f'|format(used / big.tok if big.tok else 0) }}" data-tip="{% if used or job.is_control %}Input: {{ (t.n_input_tokens or 0)|count }} · Output: {{ (t.n_output_tokens or 0)|count }} · Cached input: {{ (t.n_cache_tokens or 0)|count }} (included in input){% else %}Token usage not recorded{% endif %}">{{ used|tokens(job.kind) }}</span></td>
         <td class="num nowrap tot run-total-time"><span class="mg" style="--v:{{ '%.3f'|format((t.dur_total or 0) / big.tot if big.tot else 0) }}">{{ t.dur_total|secs }}</span></td>
         <td class="num nowrap phase">{{ t.dur_env|secs }}</td>
         <td class="num nowrap phase">{{ t.dur_agent|secs }}</td>

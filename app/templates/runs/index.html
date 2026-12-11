@@ -50,15 +50,15 @@
           {%- elif j and j.adjusted_solve_rate is not none %}
           <div class="la-rate"><b>{{ j.adjusted_solve_rate|pct }}</b><span class="la-scale" title="Adjusted {{ j.adjusted_solve_rate|pct }} (the bar), raw {{ j.raw_solve_rate|pct }} (the tick)"><i style="width:{{ '%.1f'|format(100 * j.adjusted_solve_rate) }}%"></i><s style="left:{{ '%.1f'|format(100 * j.raw_solve_rate) }}%"></s></span></div>
           {%- else %}<div class="la-rate na"><b>—</b><span class="la-scale"></span></div>{% endif %}
-          {%- if j and j.trials and not j.scored_only and oc.unknown and oc.unknown * 4 >= j.trials|length %}<span class="la-flag" title="Trials the classifier could not give an outcome: no verifier record, no exception"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ oc.unknown }} of {{ j.trials|length }} have no verdict</span>{% endif %}</td>
+          {%- if j and j.trials and not j.scored_only and oc.unknown and oc.unknown * 4 >= j.trials|length %}<span class="la-flag" title="Trials the classifier could not give an outcome: no verifier record, no exception"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ oc.unknown|count }} of {{ j.trials|length|count }} have no verdict</span>{% endif %}</td>
         {%- endif %}
-        <td class="lh-mix">{% if j and j.trials %}{% set bands = j.score_bands %}<span class="la-mix" role="img" aria-label="{% for k in ORDER %}{% if oc[k] %}{% if k == 'scored' and bands %}{% for b in BANDS %}{{ BAND_LABELS[b] }} {{ bands[b] }}{{ ', ' if not loop.last }}{% endfor %}{% else %}{{ LABELS[k] }} {{ oc[k] }}{% endif %}{{ ', ' if not loop.last }}{% endif %}{% endfor %}">
+        <td class="lh-mix">{% if j and j.trials %}{% set bands = j.score_bands %}<span class="la-mix" role="img" aria-label="{% for k in ORDER %}{% if oc[k] %}{% if k == 'scored' and bands %}{% for b in BANDS %}{{ BAND_LABELS[b] }} {{ bands[b]|count }}{{ ', ' if not loop.last }}{% endfor %}{% else %}{{ LABELS[k] }} {{ oc[k]|count }}{% endif %}{{ ', ' if not loop.last }}{% endif %}{% endfor %}">
           {%- for k in ORDER %}{% if oc[k] and k == 'scored' and bands %}{% for b in BANDS %}{% if bands[b] %}<span class="oc-scored sb-{{ b }}" style="flex:{{ bands[b] }}"></span>{% endif %}{% endfor %}{% elif oc[k] %}<span class="oc-{{ k }}" style="flex:{{ oc[k] }}"></span>{% endif %}{% endfor %}</span>{% else %}<span class="la-mix"></span>{% endif %}</td>
         {%- if kind == 'control' %}
         <td class="num lh-solved"><span class="faint" title="A check on the tasks, not a score">—</span></td>
         {%- else %}
-        <td class="num lh-solved">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run }} of {{ r.total }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved }}<span class="faint">/{{ j.trials|length }}</span>{% elif j %}{{ j.n_resolved }}<span class="faint">/{{ j.n_planned or j.trials|length }}</span>{% else %}<span class="faint">—</span>{% endif %}
-          {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run }} of {{ j.n_tasks }} tasks run</span>{% endif %}</td>
+        <td class="num lh-solved">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">—</span>{% elif j and part == 'fold' %}{{ j.n_resolved|count }}<span class="faint">/{{ j.trials|length|count }}</span>{% if r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run|count }} of {{ r.total|count }} not run</span>{% endif %}{% elif j and j.start_with %}{{ j.n_resolved|count }}<span class="faint">/{{ j.trials|length|count }}</span>{% elif j %}{{ j.n_resolved|count }}<span class="faint">/{{ (j.n_planned or j.trials|length)|count }}</span>{% else %}<span class="faint">—</span>{% endif %}
+          {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run|count }} of {{ j.n_tasks|count }} tasks run</span>{% endif %}</td>
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more"{{ all_tries(j) if j }}>{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
@@ -82,8 +82,8 @@
 {#- Runs and trials are agents only: a control's trials are a check on the tasks, not results.
     The checks are counted apart, as each launch counts them. #}
 {% set counts %}<span id="counts" data-runs="{{ n_agent_runs }}" data-trials="{{ n_trials }}">
-  {{- launches|length }} launch{{ '' if launches|length == 1 else 'es' }}<span class="dot">·</span>{{ n_agent_runs }} run{{ '' if n_agent_runs == 1 else 's' }}<span class="dot">·</span>{{ n_trials }} trial{{ '' if n_trials == 1 else 's' }}
-  {%- if n_checks %}<span class="dot">·</span>{{ n_checks }} check{{ '' if n_checks == 1 else 's' }}{% endif %}</span>{% endset %}
+  {{- launches|length|count }} launch{{ '' if launches|length == 1 else 'es' }}<span class="dot">·</span>{{ n_agent_runs|count }} run{{ '' if n_agent_runs == 1 else 's' }}<span class="dot">·</span>{{ n_trials|count }} trial{{ '' if n_trials == 1 else 's' }}
+  {%- if n_checks %}<span class="dot">·</span>{{ n_checks|count }} check{{ '' if n_checks == 1 else 's' }}{% endif %}</span>{% endset %}
 {% set actions %}<a class="btn sm" href="{{ url_for('new_run') }}">New run</a>{% endset %}
 {{ page_head('Runs', sub=counts, actions=actions) }}
 {% for root in unsearched %}<p class="alert warn">Cannot search <span class="mono">{{ root }}</span>: its runs are not listed.</p>{% endfor %}
@@ -95,12 +95,12 @@
 <div class="legend">
   {% for k in ORDER %}{% if totals[k] %}
     <button class="chip oc-{{ k }}{{ ' sb-banded' if k == 'scored' and jobs|selectattr('score_bands')|first }}" data-outcome="{{ k }}" aria-pressed="false"
-            title="Show runs containing a {{ LABELS[k]|lower }} trial">{{ LABELS[k] }} <b>{{ totals[k] }}</b></button>
+            title="Show runs containing a {{ LABELS[k]|lower }} trial">{{ LABELS[k] }} <b>{{ totals[k]|count }}</b></button>
   {% endif %}{% endfor %}
   {% set n_regr = jobs|map(attribute='n_regressions')|sum %}
   {% if n_regr %}
     <button class="chip regression-chip" data-outcome="regression" aria-pressed="false"
-            title="Runs containing a patch that broke previously-passing tests"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Broke tests <b>{{ n_regr }}</b></button>
+            title="Runs containing a patch that broke previously-passing tests"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Broke tests <b>{{ n_regr|count }}</b></button>
   {% endif %}
   <button class="chip clear" id="clear-filter" hidden>Clear filter <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
 </div>
@@ -114,7 +114,7 @@
     {% set by_runner = g.agents|map(attribute='job')|select|map(attribute='runner')|select|first %}
     {% set words = None if g.suite_title else (g.agents + g.controls)|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
     <header class="launch-head">
-      <h2>{{ g.suite_title or (g.dataset_title if L.dataset else (L.name or g.dataset_title)) }}{% if g.n_tasks %} · {{ g.n_tasks }} {% if words %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
+      <h2>{{ g.suite_title or (g.dataset_title if L.dataset else (L.name or g.dataset_title)) }}{% if g.n_tasks %} · {{ g.n_tasks|count }} {% if words %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
       <span class="launch-id mono" title="{{ 'Launched together by one Run from the builder' if L.source == 'record' and not L.launch_ids else 'Shards of one launch, run on several machines' if L.launch_ids else 'Grouped: the same dataset, started within half an hour of the first' }}">{{ L.title }}</span>
       <span class="launch-when">{% if L.started %}{{ L.started|dt }} · {% endif %}{{ g.n_runs }} run{{ '' if g.n_runs == 1 else 's' }}{% if g.n_checks %} · {{ g.n_checks }} check{{ '' if g.n_checks == 1 else 's' }}{% endif %}</span>
     </header>
@@ -225,8 +225,8 @@
       {# present/planned exposes a partial run; the tooltip carries Harbor's
          retry and error counters, which have nowhere else to live. #}
       <td data-col="trials" data-sort="{{ j.trials|length }}" class="align-right"
-          title="{{ j.trials|length }} on disk{% if j.n_planned %} of {{ j.n_planned }} planned{% endif %}{% if j.start_with %} · started on some of its plan, {{ j.n_tasks_run }} of {{ j.n_tasks }} tasks run{% endif %}{% if j.n_retries %} · {{ j.n_retries }} retried{% endif %}{% if j.n_errored_trials %} · {{ j.n_errored_trials }} errored{% endif %}">
-        {{- j.trials|length }}{% if j.n_planned and j.n_planned != j.trials|length %}<small class="faint">/{{ j.n_planned }}</small>{% endif -%}
+          title="{{ j.trials|length|count }} on disk{% if j.n_planned %} of {{ j.n_planned|count }} planned{% endif %}{% if j.start_with %} · started on some of its plan, {{ j.n_tasks_run|count }} of {{ j.n_tasks|count }} tasks run{% endif %}{% if j.n_retries %} · {{ j.n_retries|count }} retried{% endif %}{% if j.n_errored_trials %} · {{ j.n_errored_trials|count }} errored{% endif %}">
+        {{- j.trials|length|count }}{% if j.n_planned and j.n_planned != j.trials|length %}<small class="faint">/{{ j.n_planned|count }}</small>{% endif -%}
       </td>
       {% if v %}
       {# A control has a verdict, not a score: Solved says whether it behaved
@@ -244,7 +244,7 @@
       <td data-col="raw" data-sort="-1" class="align-right faint" title="{{ score_title }}">—</td>
       <td data-col="adjusted" data-sort="{{ j.mean_score }}" class="align-right strong" title="{{ score_title }}">{{ '%.2f'|format(j.mean_score) }}{% if j.mean_score_planned is not none %} <small class="mean-planned faint">{{ '%.2f'|format(j.mean_score_planned) }} planned</small>{% endif %}</td>
       {% else %}
-      <td data-col="solved" data-sort="{{ j.n_resolved }}" class="align-right">{{ j.n_resolved }}</td>
+      <td data-col="solved" data-sort="{{ j.n_resolved }}" class="align-right">{{ j.n_resolved|count }}</td>
       {# A run nothing scored (a standalone trajectory, a span export) has no
          rate, not a rate of zero: it shows absence and sorts below a measured 0%. #}
       <td data-col="raw" data-sort="{{ -1 if j.raw_solve_rate is none else j.raw_solve_rate }}" class="align-right faint"
@@ -254,7 +254,7 @@
       {% endif %}
       {# Zero infra errors is a measured fact, and a good one — every trial has
          an outcome, so the count is always knowable. #}
-      <td data-col="infra" data-sort="{{ j.n_infra }}" class="align-right {% if j.n_infra %}warn{% else %}faint{% endif %}">{{ j.n_infra }}</td>
+      <td data-col="infra" data-sort="{{ j.n_infra }}" class="align-right {% if j.n_infra %}warn{% else %}faint{% endif %}">{{ j.n_infra|count }}</td>
       {# Zero regressions is only a fact for a benchmark that checks for them.
          Where none were reported the column shows absence, not a reassuring 0. #}
       <td data-col="broke" data-sort="{{ j.n_regressions }}" class="align-right">
@@ -264,7 +264,7 @@
       </td>
       <td data-col="tokens" data-sort="{{ j.total_input_tokens + j.total_output_tokens }}"
           class="align-right faint"
-          title="in {{ j.total_input_tokens }} · cached {{ j.total_cache_tokens }} · out {{ j.total_output_tokens }}">
+          title="in {{ j.total_input_tokens|count }} · cached {{ j.total_cache_tokens|count }} · out {{ j.total_output_tokens|count }}">
         {{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}</td>
       {# A control's real $0.00 sorts as zero; an unmeasured agent sorts last. #}
       <td data-col="cost" data-sort="{{ j.total_cost_usd if j.total_cost_usd is not none else (0 if j.is_control else -1) }}"
@@ -331,7 +331,7 @@
     // agents only, as the header counts them
     const runRows = rows.filter(r => !r.classList.contains('control-row'));
     const agents = runRows.filter(r => !r.hidden).length;
-    if (filtered) counts.textContent = `${agents} of ${counts.dataset.runs} run${counts.dataset.runs === '1' ? '' : 's'} shown`;
+    if (filtered) counts.textContent = `${agents.toLocaleString('en-US')} of ${Number(counts.dataset.runs).toLocaleString('en-US')} run${counts.dataset.runs === '1' ? '' : 's'} shown`;
     else counts.innerHTML = head;
     syncPicks();   // the header checkbox tracks visible rows only
     const u = new URL(location.href);

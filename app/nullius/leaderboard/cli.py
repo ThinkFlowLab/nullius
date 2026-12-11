@@ -50,7 +50,7 @@ def _rates(cell):
 
 
 def _pass3(parts):
-    return " · ".join(f"{p['name'] + ' ' if p['name'] else ''}{weights.percent(p['value'])} of {p['n']} tasks" for p in parts) or "too few attempts"
+    return " · ".join(f"{p['name'] + ' ' if p['name'] else ''}{weights.percent(p['value'])} of {parse.count(p['n'])} tasks" for p in parts) or "too few attempts"
 
 
 def _signed(value):
@@ -66,7 +66,7 @@ def _against(ends):
 def _benchmarks(result, cell):
     for part in cell["benchmarks"]:
         name = next(v["name"] for v in result["versions"] if v["id"] == f"{part['benchmark']}@{part['version']}")
-        yield f"    {name}: {_rates(part)} · {part['n']} tasks · runs {', '.join(part['runs'])}"
+        yield f"    {name}: {_rates(part)} · {parse.count(part['n'])} tasks · runs {', '.join(part['runs'])}"
 
 
 def _lines(result, row):
@@ -80,14 +80,14 @@ def _lines(result, row):
         yield f"  Warning: {warning}"
     own = row["suite"]
     if own:                                      # a suite's board: every task of the suite, whatever the view or the axes
-        yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{own['n']} tasks · {own['supported']} supported"
-               f" · {own['unsupported']} unsupported" + (f": {', '.join(b['name'] + (f" ({b['why']})" if b.get('why') else '') for b in own['benchmarks'])}" if own["benchmarks"] else "")
-               + f" · {own['unmeasured']} unmeasured" + (f" · rank {row['rank']['capabilities']} of {result['ranked']['capabilities']}" if row["rank"]["capabilities"] else ""))
+        yield (f"  Suite: {_rates(own) + ' · ' if own['n'] else ''}{parse.count(own['n'])} tasks · {parse.count(own['supported'])} supported"
+               f" · {parse.count(own['unsupported'])} unsupported" + (f": {', '.join(b['name'] + (f" ({b['why']})" if b.get('why') else '') for b in own['benchmarks'])}" if own["benchmarks"] else "")
+               + f" · {parse.count(own['unmeasured'])} unmeasured" + (f" · rank {row['rank']['capabilities']} of {result['ranked']['capabilities']}" if row["rank"]["capabilities"] else ""))
         if own["supported"] < own["n"]:
-            yield f"  Suite adjusted: {_rates(own['adjusted']) + ' · ' if own['supported'] else ''}{own['supported']} supported"
+            yield f"  Suite adjusted: {_rates(own['adjusted']) + ' · ' if own['supported'] else ''}{parse.count(own['supported'])} supported"
     if not view:
         return
-    counted = lambda cell: f"{cell['n']} shared" if shared else f"{cell['n']} tasks, not comparable"
+    counted = lambda cell: f"{parse.count(cell['n'])} shared" if shared else f"{parse.count(cell['n'])} tasks, not comparable"
     for family in labelling.FAMILIES:
         cell, rank = view["overall"][family], None if result["suite"] else row["rank"][family]       # a suite's board ranks by its Suite line
         yield f"  {family.capitalize()} overall: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)}" + (f" · rank {rank} of {result['ranked'][family]}" if rank else "")
@@ -100,14 +100,14 @@ def _lines(result, row):
                    f" · mean score {_against(ends['mean_score'][end])}")
     for axis in result["axes"]:
         cell, coverage = view["axes"][axis], row["coverage"][axis]
-        labelled = "?" if coverage["labelled"] is None else coverage["labelled"]
-        yield (f"  {axis}: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)} · coverage {coverage['evaluated']} of {labelled}"
+        labelled = "?" if coverage["labelled"] is None else parse.count(coverage["labelled"])
+        yield (f"  {axis}: {_rates(cell) + ' · ' if cell['n'] else ''}{counted(cell)} · coverage {parse.count(coverage['evaluated'])} of {labelled}"
                f" · pass^3 {_pass3(view['evidence']['pass3'][axis])}")
         yield from _benchmarks(result, cell)
     for family in labelling.FAMILIES:
         measures = view["metrics"][family]
         yield f"  {family.capitalize()} per attempt: " + " · ".join(
-            f"{label} {weights.amount(field, measures[field]['value'])} ({measures[field]['count']} observed)" for field, label in weights.MEASURES)
+            f"{label} {weights.amount(field, measures[field]['value'])} ({parse.count(measures[field]['count'])} observed)" for field, label in weights.MEASURES)
 
 
 def main(argv=None):

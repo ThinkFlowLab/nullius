@@ -42,7 +42,7 @@
   <h3 aria-level="2" style="margin-top:0">Model usage</h3>
   {% if counted %}
   <h4 aria-level="3" class="usage-section-title">Tokens</h4>
-  {% if sent or output %}<div class="mix-bar" id="usage-mix" role="img" aria-label="Input {{ sent }} tokens, {{ cached }} from cache; output {{ output }} tokens">
+  {% if sent or output %}<div class="mix-bar" id="usage-mix" role="img" aria-label="Input {{ sent|count }} tokens, {{ cached|count }} from cache; output {{ output|count }} tokens">
     {% if fresh %}<span class="mix-new" style="flex:{{ fresh }}" title="input (not cached): {{ fresh|tokens('control') }}"></span>{% endif %}
     {% if cached %}<span class="mix-cached" style="flex:{{ cached }}" title="cache: {{ cached|tokens('control') }}"></span>{% endif %}
     {% if output %}<span class="mix-out" style="flex:{{ output }}" title="output: {{ output|tokens('control') }}"></span>{% endif %}

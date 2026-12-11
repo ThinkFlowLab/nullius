@@ -659,7 +659,7 @@ def _logo(values: dict):
             return None, "logo: a PNG, JPEG or SVG file"
         raw = up.read()
         if len(raw) > LOGO_MAX:
-            return None, f"logo: {len(raw) // 1000} KB; keep it under {LOGO_MAX // 1000} KB (a 64 px image is plenty)"
+            return None, f"logo: {len(raw) // 1000} kB; keep it under {LOGO_MAX // 1000} kB (a 64 px image is plenty)"
         return {"kind": kind, "data": base64.b64encode(raw).decode(), "name": os.path.basename(up.filename)}, None
     kept = re.match(r"^data:(image/png|image/jpeg|image/svg\+xml);base64,([A-Za-z0-9+/=]+)$", values.get("logo_kept") or "")
     if kept and len(kept.group(2)) * 3 // 4 <= LOGO_MAX:
