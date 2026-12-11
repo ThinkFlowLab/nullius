@@ -94,7 +94,7 @@ class Agreement(unittest.TestCase):
         page = self.page("/trial/errored-job/task-a__x1")
         self.assertNotIn(SECRET, page)
         self.assertNotIn(SECRET, out)
-        self.assertIn(f'<h3 style="margin-top:0">{doc["trial"]["exception_type"]}</h3>', page)
+        self.assertIn(f'<h3 aria-level="2" style="margin-top:0">{doc["trial"]["exception_type"]}</h3>', page)
         self.assertIn(f"<pre>{html.escape(doc['trial']['exception_message'])}</pre>", page)
         self.assertEqual(doc["trial"]["exception_message"], "401 for api_key=[REDACTED]")
         self.assertIn("No trajectory recorded for this trial.", page)
