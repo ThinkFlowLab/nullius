@@ -404,12 +404,12 @@ button.seg:hover { filter: brightness(1.25); }
 .table-controls :is(.btn, .seg-toggle, .filter-pill), .fig-head .btn { height: var(--tool-h); }
 .table-controls .filter-pill { min-height: 0; padding-block: 0; }
 /* a segmented toggle: a bordered group of links or buttons, the current one marked */
-.seg-toggle { display: inline-flex; padding: 3px; gap: 3px; border: 1px solid var(--border-soft); border-radius: 8px; background: var(--surface); }
+.seg-toggle { display: inline-flex; padding: 3px; gap: 3px; border: 1px solid var(--text-faint); border-radius: 8px; background: var(--surface); }
 .seg-toggle > * { display: inline-flex; align-items: center; padding: .3rem .75rem; border: 0; border-radius: 5px; background: transparent; font: inherit; font-size: .8rem; line-height: 1.2; color: var(--text-dim); cursor: pointer; }
 .seg-toggle > :hover { background: var(--surface-2); text-decoration: none; }
 .seg-toggle > [aria-current="true"], .seg-toggle > [aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 /* a search box, its icon first (the Settings page's too) */
-.st-search { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: var(--surface-2); color: var(--text-dim); }
+.st-search { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--text-faint); border-radius: 8px; background: var(--surface-2); color: var(--text-dim); }
 .st-search input { min-width: 0; width: 100%; padding: 0; border: 0; background: transparent; color: var(--text); font: 13px var(--sans); }
 .st-search input:focus-visible { outline: none; }
 .st-search:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1308,7 +1308,7 @@ pre.msg { color: var(--text); max-height: 220px; }
 .cat-other .cat-dot, .chip.cat-other::before { background: var(--text-faint); }
 
 input[type=text] {
-  flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+  flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--text-faint); border-radius: 8px;
   color: var(--text); font: .95rem var(--mono); padding: .8rem .95rem; outline: none;
 }
 input[type=text]:focus { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -1912,9 +1912,9 @@ pre.instruction { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32
 
 /* Shared compact menus: original selects still own values and form submission. */
 select.ui-select-native { display: none !important; }
-.ui-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; width: 100%; min-height: 34px; padding: 6px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 13px/1.5 var(--sans); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ui-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; width: 100%; min-height: 34px; padding: 6px 11px; border: 1px solid var(--text-faint); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 13px/1.5 var(--sans); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .ui-select-trigger::after { content: ''; flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--text-dim); border-bottom: 1.5px solid var(--text-dim); transform: translateY(-2px) rotate(45deg); }
-.ui-select-trigger:hover { border-color: var(--text-faint); }
+.ui-select-trigger:hover { border-color: var(--text-dim); }
 .ui-select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ui-select-trigger:disabled { opacity: .5; cursor: default; }
 .ui-select-trigger[data-placeholder] { color: var(--text-faint); }
