@@ -9,6 +9,7 @@ import unittest
 
 from nullius.standard.contract import definitions
 from nullius.standard.pages import recipe
+from nullius.standard.proofs import prove
 
 
 def clean(d: dict) -> dict:
@@ -64,6 +65,30 @@ class Declared(unittest.TestCase):
         self.assertEqual(sum(x["units"] for x in b["datasets"] if x.get("subset_of")),
                          next(x["units"] for x in b["datasets"] if x["id"] == "gaia-validation"))
         self.assertEqual([p for p in definitions.problems(clean(b), "benchmark") if "subset_of" in p], [])
+
+    def test_a_cuts_failed_check_carries_up_to_the_list_it_is_cut_from(self):
+        b = definitions.get("benchmark", "osworld1")
+        every = prove.status(b)
+        self.assertIsNone(every["test_all"]["nop"]["proven"])            # All tasks never ran the nop
+        self.assertIsNone(every["test_all"]["nop"]["failed"])
+        got = prove.carried(b, every)
+        self.assertEqual(got["test_all"]["nop"]["cut"], "Small")         # Small's 39 tasks are its own
+        self.assertIn("5 unit(s) ended in an error", got["test_all"]["nop"]["says"])
+        self.assertEqual(list(got["test_all"]), ["nop"])                 # the cuts that passed carry nothing
+        self.assertEqual(got["test_small"], {})                          # and a cut carries nothing at all
+        older = definitions.get("benchmark", "osworld1@044bc33")         # there every cut passed its nop
+        self.assertEqual(prove.carried(older, prove.status(older))["test_all"], {})
+
+    def test_a_carried_check_says_how_much_of_the_cut_ran_and_leaves_a_whole_its_own_record(self):
+        # no shipped record covers part of a cut, or fails on a whole and a cut at once: both lists are made here
+        made = {"datasets": [{"id": "all", "label": "All", "units": 10},
+                             {"id": "small", "label": "Small", "subset_of": "all", "units": 4}],
+                "proven": {"small": {"failed": {"leak": {"passed": "2/4", "limit": 4, "problems": ["the reference showed"]}}}}}
+        self.assertEqual(prove.carried(made, prove.status(made))["all"]["leak"],
+                         {"cut": "Small", "says": "2/4 · the reference showed · over the first 4"})
+        own = copy.deepcopy(made)                                        # the whole failed it too, over its own units
+        own["proven"]["all"] = {"failed": {"leak": {"passed": "9/10"}}}
+        self.assertEqual(prove.carried(own, prove.status(own))["all"], {})
 
     def test_a_run_still_names_the_list_it_runs(self):
         b = definitions.get("benchmark", "osworld1@044bc33")

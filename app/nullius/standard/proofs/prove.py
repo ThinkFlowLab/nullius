@@ -622,3 +622,27 @@ def beyond_whole(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, bo
             r.get("failed") or (r.get("proven") and not (whole.get(k) or {}).get("proven"))
             for k, r in every[ds["id"]].items())
     return out
+
+
+def carried(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, Dict[str, dict]]:
+    """Per list, the checks a list cut from it failed while it has no record of
+    its own: ``{dataset: {check: {"cut": its label, "says": what went wrong}}}``.
+    A cut holds units of its whole, so a check that failed over them cannot come
+    back clean over the whole either. A pass does not carry, since it says
+    nothing about the units the cut leaves out, and neither does ``units``,
+    which checks one listing rather than the units in it. The first cut that
+    failed a check is the one named. ``every``: ``status(bench)``."""
+    labels = {d["id"]: d.get("label") or d["id"] for d in bench["datasets"]}
+    out: Dict[str, Dict[str, dict]] = {d["id"]: {} for d in bench["datasets"]}
+    for ds in bench["datasets"]:
+        whole = ds.get("subset_of") or ""
+        if whole not in out:
+            continue
+        for check, row in every[ds["id"]].items():
+            own = (every.get(whole) or {}).get(check) or {}
+            if check == "units" or not row.get("failed") or own.get("proven") or own.get("failed") or check in out[whole]:
+                continue
+            bad = row["failed"]
+            says = [bad.get("passed"), *(bad.get("problems") or []), f"over the first {bad['limit']}" if bad.get("limit") else ""]
+            out[whole][check] = {"cut": labels[ds["id"]], "says": " · ".join(filter(None, says))}
+    return out
