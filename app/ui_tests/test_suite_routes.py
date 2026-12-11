@@ -9,6 +9,7 @@ import os
 import re
 import shlex
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -183,6 +184,55 @@ class SuiteRoutes(unittest.TestCase):
         self.assertNotIn("Cannot run", card)
         self.assertNotIn("disabled", card)
         self.assertNotIn("OSWorld1", page)
+
+    def test_member_edits_reconcile_choices_only_from_a_successful_current_grid(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node is required for the member interaction")
+        page = self.get("/new-run").get_data(as_text=True)
+        schema = json.loads(re.search(r'<script id="nb-schema" type="application/json">(.*?)</script>', page, re.S)[1])
+        grid = lambda ids: self.get("/new-run/agents?benchmark=smoke&members=" + json.dumps(ids)).get_data(as_text=True)
+        every = [m["id"] for m in suites.find("smoke")["members"]]
+        folder = Path(__file__).resolve().parents[1] / "static" / "builder"
+        source = (folder / "command-builder.js").read_text()
+        cut = lambda start, end: source[source.index(start):source.index(end, source.index(start))]
+        handlers = [next(line.strip()[5:] for line in source.splitlines() if f"else if(d.{name})" in line)
+                    for name in ("stdMembers", "stdDataset")]
+        program = (f"const C=require({json.dumps(str(folder / 'command-builder-core.js'))})({json.dumps(schema)});"
+                   f"const {{memberChoices}}=require({json.dumps(str(folder / 'command-builder.js'))});"
+                   f"const full={json.dumps(grid(every))}, narrow={json.dumps(grid(['gsm8k.test']))};" + r'''
+let current; const r=()=>current, memberEdits=memberChoices({C,r}), grids=[{}, {slot:'nb-agent-grid',view:'cards',url:rec=>JSON.stringify(rec.datasets)}];
+const requests=[], nulliusFetch=()=>new Promise(resolve=>requests.push(resolve)), slot={removeAttribute(){}};
+const $=()=>slot, placeGrid=()=>{}, renderForm=()=>{}, refreshPlan=()=>{}, status=()=>{};
+const document={createElement:()=>({querySelectorAll(){return [...this.innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m=>({dataset:{pick:m[1]}}));}})};
+''' + cut("  function membersChanged(", "  grids.forEach(") + cut("  async function loadGrid(", "  function modelChoiceCards(")
+                   + "const handlers=" + json.dumps(handlers) + ";"
+                   + r'''
+const click=d=>new Function('C','r','d','membersChanged',handlers[d.stdMembers?0:1])(C,r,d,membersChanged);
+const fresh=()=>{current=C.createStandard('smoke');current.datasets=['gsm8k.test'];current.others=['digitalmate@0.1.13','opencode','nop'];current.options={'digitalmate@0.1.13':{keep:'no'},opencode:{keep:'yes'}};};
+const answer=async(index,html,ok=true)=>{requests[index]({ok,text:async()=>html});await new Promise(setImmediate);};
+const picks=()=>[...current.others], out={};
+(async()=>{
+  fresh();click({stdMembers:'all'});click({stdMembers:'none'});click({stdDataset:'gsm8k.test'});
+  await answer(0,full);out.stale=picks();await answer(1,narrow);out.current=picks();
+  fresh();click({stdMembers:'all'});await answer(2,full,false);out.failed=picks();
+  const g=grids[1];g.ref=g.url(current);loadGrid(g,g.ref);await answer(3,full);
+  out.repaired=picks();out.options=current.options;
+  click({stdMembers:'none'});out.none=[current.datasets,picks(),requests.length];
+  click({stdMembers:'all'});await answer(4,full);out.all=picks();
+  fresh();click({stdMembers:'all'});current=C.fromJSON(JSON.stringify(current));await answer(5,full);out.loaded=picks();
+  g.ref=g.url(current);loadGrid(g,g.ref);await answer(6,full);out.rendered=picks();
+  process.stdout.write(JSON.stringify(out));
+})();
+''')
+        got = json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True, timeout=15).stdout)
+        original = ["digitalmate@0.1.13", "opencode", "nop"]
+        for state in ("stale", "current", "failed", "loaded", "rendered"):
+            self.assertEqual(got[state], original, state)
+        self.assertEqual(got["repaired"], ["opencode", "nop"])
+        self.assertEqual(got["options"], {"opencode": {"keep": "yes"}})
+        self.assertEqual(got["none"], [[], ["opencode", "nop"], 4])
+        self.assertEqual(got["all"], ["opencode", "nop"])
 
     def test_each_model_is_sent_as_the_provider_serves_it_and_one_it_cannot_list_is_refused_at_review(self):
         recipe = dict(AGENT, provider="openrouter", model="gpt-5-mini")

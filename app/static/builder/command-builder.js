@@ -182,7 +182,33 @@
     now.focus({preventScroll: true});
     if (typeof on.selectionStart === 'number') now.setSelectionRange(on.selectionStart, on.selectionEnd, on.selectionDirection);
   }
-  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus}; return; }
+  // Only an explicit member edit reconciles participants. A loaded partial recipe keeps its choices; a stale
+  // response, a failed request, or an empty member selection never supplies a replacement eligibility list.
+  function memberChoices({C, r}) {
+    let edited = null;
+    const key = (rec, members = C.datasetsOf(rec)) => JSON.stringify([rec.benchmark, [...members].sort()]);
+    const pending = () => edited && edited.rec === r() && edited.key === key(r()) ? edited : null;
+    const mark = before => {
+      const rec = r();
+      if (!(C.standardBench(rec) || {}).suite || key(rec, before) === key(rec)) return false;
+      edited = {rec, key: key(rec)};
+      return true;
+    };
+    const accept = (ticket, choices) => {
+      if (!ticket || ticket !== pending() || !C.datasetsOf(r()).length) return null;
+      edited = null;
+      const rec = r(), allowed = new Set(choices.concat((C.standardBench(rec).controls || []).map(c => c.key)));
+      const removed = C.chosenOf(rec).filter(k => !allowed.has(k));
+      if (removed.length) {
+        rec.others = C.chosenOf(rec).filter(k => allowed.has(k));
+        delete rec.other;
+        for (const k of removed) if (rec.options) delete rec.options[k];
+      }
+      return removed;
+    };
+    return {mark, pending, accept};
+  }
+  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus, memberChoices}; return; }
   const root = document.getElementById('nullius-builder');
   if (!root) return;
   const schema = JSON.parse(document.getElementById('nb-schema').textContent);
@@ -798,6 +824,14 @@
     {slot: 'nb-agent-grid', store: 'nb-agent-view', url: rec => '/new-run/agents?' + new URLSearchParams({benchmark: rec.benchmark,
       ...((C.standardBench(rec) || {}).suite ? {members: JSON.stringify(C.datasetsOf(rec))} : {})}) + '&', chosen: rec => C.chosenOf(rec)},
   ];
+  const memberEdits = memberChoices({C, r});
+  function membersChanged(before) {
+    if (!memberEdits.mark(before)) return;
+    const g = grids[1];
+    g.ref = g.url(r()) + (g.view === 'table' ? 'view=table' : '');
+    g.node = null;
+    if (C.datasetsOf(r()).length) loadGrid(g, g.ref);
+  }
   grids.forEach(g => { g.view = 'cards'; g.ref = ''; g.node = null; try { g.view = localStorage.getItem(g.store) === 'table' ? 'table' : 'cards'; } catch {} });
   const placeGrids = () => grids.forEach(placeGrid);
   function placeGrid(g) {
@@ -845,9 +879,10 @@
     });
   }
   async function loadGrid(g, ref) {
+    const request = g.request = {}, edit = g === grids[1] ? memberEdits.pending() : null;
     const res = await nulliusFetch(ref).catch(() => null);
     const html = res && res.ok ? await res.text().catch(() => null) : null;
-    if (g.ref !== ref) return;   // another benchmark or view was chosen while it loaded
+    if (g.request !== request || g.ref !== ref) return;   // another request, benchmark or view superseded this one
     if (html === null) {         // said once; the next render asks again
       g.ref = '';
       const slot = $('#' + g.slot);
@@ -855,6 +890,11 @@
       return;
     }
     g.node = Object.assign(document.createElement('div'), {id: g.slot, innerHTML: html});
+    const removed = memberEdits.accept(edit, [...g.node.querySelectorAll('[data-pick]:not([disabled])')].map(e => e.dataset.pick));
+    if (removed) {
+      if (removed.length) status('Removed setups that cannot run every selected member: ' + removed.map(k => C.standardOthers(r()).find(o => o.key === k)?.label || k).join(', ') + '.');
+      renderForm(); refreshPlan();
+    }
     placeGrid(g);
   }
   function modelChoiceCards(rec) {
@@ -1396,7 +1436,7 @@
     }
     // a recipe with errors asks no machine (builder.py): nothing to list, so no heading either
     el.hidden=!prereq.busy&&!(out&&(out.machines.length||(out.errors||[]).length||(out.notes||[]).length));
-    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy);
+    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy)||!!memberEdits.pending();
   }
   const say=(t,cls='')=>{const el=$('#nb-runstate');if(el){el.textContent=t;if(cls==='nb-error')el.insertAdjacentHTML('afterbegin','<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ');el.className='nb-note '+cls;}};
   async function testHost(entry){
@@ -1413,6 +1453,7 @@
     }catch(e){out.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> '+esc(e);}
   }
   async function startRun(){
+    if(memberEdits.pending()){step=S.agent;render();return;}   // re-read a failed/pending eligibility list before Run
     // Each Run is a new job: the recipe's name plus the second, so a second press does not resume the first (Harbor refuses a job directory whose config differs and resumes one whose config matches).
     const now=new Date(), pad=n=>String(n).padStart(2,'0'), stamp=pad(now.getMonth()+1)+pad(now.getDate())+'-'+pad(now.getHours())+pad(now.getMinutes())+pad(now.getSeconds());
     const rec={...r(),name:r().name+'-'+stamp};
@@ -1466,8 +1507,8 @@
     else if(d.runner){toRunner(d.runner,C.benchKey(r()));}
     else if(d.stdBench){C.setStandardBenchmark(r(),d.stdBench);}
     else if(d.stdOther){C.toggleParticipant(r(),d.stdOther);}   // a check
-    else if(d.stdMembers){r().datasets=d.stdMembers==='all'?C.standardBench(r()).datasets.map(x=>x.id):[];delete r().dataset;}
-    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(b.suite||c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);C.keepStartWith(rec);}
+    else if(d.stdMembers){const before=C.datasetsOf(r());r().datasets=d.stdMembers==='all'?C.standardBench(r()).datasets.map(x=>x.id):[];delete r().dataset;membersChanged(before);}
+    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(b.suite||c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);C.keepStartWith(rec);if(b.suite)membersChanged(c);}
     // the choice's group is drawn again as the chosen list's: so named (data-was), the redraw finds the choice in that group
     else if(d.stdFamily!==undefined){C.swapDataset(r(),d.was,d.stdFamily);d.was=d.stdFamily;}
     else if(d.stdFamilySet!==undefined){C.swapDataset(r(),d.was,d.in);C.setTaskSet(r(),d.in,d.stdFamilySet);d.was=d.in;}
