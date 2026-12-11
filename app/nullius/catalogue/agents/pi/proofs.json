@@ -130,6 +130,41 @@
             "options": {
               "reasoning_effort": "off"
             }
+          },
+          "failed": {
+            "agent.computer/v1": {
+              "passed": "2/4",
+              "model": "gpt-5-mini",
+              "provider": "openai",
+              "version": "1.7.0",
+              "kit_version": 1,
+              "backend": "container",
+              "skills": {
+                "drag": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "scroll": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "recover": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "batch": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "late": {
+                  "passed": "0/1",
+                  "ok": false
+                }
+              },
+              "options": {
+                "reasoning_effort": "off"
+              }
+            }
           }
         }
       }

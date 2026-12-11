@@ -434,6 +434,15 @@
               }
             }
           }
+        },
+        "agent.search/v1": {
+          "passed": "3/3",
+          "model": "claude-haiku-5-5",
+          "provider": "anthropic",
+          "version": "2.1.333",
+          "adapter": "0.113.0",
+          "kit_version": 1,
+          "backend": "container"
         }
       }
     },

@@ -106,6 +106,16 @@
             "kit_version": 1,
             "backend": "container"
           }
+        },
+        "failed": {
+          "agent.search/v1": {
+            "passed": "0/3",
+            "model": "gpt-5-mini",
+            "provider": "openai",
+            "version": "0.2.7",
+            "kit_version": 1,
+            "backend": "container"
+          }
         }
       }
     },
@@ -385,6 +395,78 @@
           },
           "agent.search/v1": {
             "passed": "3/3",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.2.9",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "failed": {
+            "agent.tools/v1": {
+              "passed": "1/2",
+              "model": "gpt-4.1-mini",
+              "provider": "openai",
+              "version": "0.2.9",
+              "kit_version": 1,
+              "backend": "container",
+              "skills": {
+                "decoys": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "chain": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "retry": {
+                  "passed": "1/1",
+                  "ok": true
+                }
+              }
+            }
+          }
+        },
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "gpt-4.1-mini",
+          "provider": "openai",
+          "version": "0.2.9",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "failed": {
+          "agent.workspace/v1": {
+            "passed": "0/2",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.2.9",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.tools/v1": {
+            "passed": "1/2",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.2.9",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "decoys": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "chain": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "retry": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
+          },
+          "agent.search/v1": {
+            "passed": "0/3",
             "model": "gpt-4.1-mini",
             "provider": "openai",
             "version": "0.2.9",

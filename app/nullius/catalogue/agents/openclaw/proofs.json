@@ -178,6 +178,56 @@
                 "ok": false
               }
             }
+          },
+          "failed": {
+            "agent.search/v1": {
+              "passed": "2/3",
+              "model": "gpt-5.4-nano",
+              "provider": "openai",
+              "version": "2026.11.12",
+              "kit_version": 1,
+              "backend": "container"
+            }
+          }
+        },
+        "failed": {
+          "agent.search/v1": {
+            "passed": "2/3",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.computer/v1": {
+            "passed": "3/4",
+            "model": "gpt-5-mini",
+            "provider": "openai",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "drag": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "scroll": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "recover": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "batch": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "late": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
           }
         }
       }
