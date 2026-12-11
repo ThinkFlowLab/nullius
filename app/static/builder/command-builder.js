@@ -880,7 +880,6 @@
         + x.labels.notes.map(n => `<span class="muted small">${esc(n)}</span>`).join('');
       return `<div class="nb-sectionhead"><h2>${b.suite ? 'Members' : 'Which datasets?'}</h2>`
         + (b.suite ? '<div class="bench-card-actions"><button type="button" class="btn ghost sm" data-std-members="all">Select all</button><button type="button" class="btn ghost sm" data-std-members="none">Unselect all</button></div>' : '') + '</div>'
-        + (b.suite && !chosen.length ? '<p role="alert">Choose at least one suite member.</p>' : '')
         + `<div class="nb-pick-grid std-optgrid"${b.suite ? ' data-suite-members' : ''}>${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label,
           tip: x.summary || '', badges: b.suite ? labels(x) : '', meta: x.units ? x.units + ' ' + (x.units === 1 ? du.noun : du.nouns) : '', foot: b.suite ? '' : datasetChecks(b, x)})).join('')}</div>`
         + (b.suite ? ''
