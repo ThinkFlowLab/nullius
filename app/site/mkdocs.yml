@@ -96,6 +96,7 @@ nav:
           - Supported agents: agents/supported/README.md
           - Add manually: agents/add-manually.md
           - Add with an assistant: agents/add-with-assistant.md
+          - DigitalMate evaluation: agents/digitalmate-evaluation.md
           - SWE-agent: agents/swe-agent.md
       - Modules:
           - Supported Modules: modules/supported/README.md

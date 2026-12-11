@@ -1284,6 +1284,20 @@ class RunTest(unittest.TestCase):
             run.run(b, src, model="m-1", provider="custom", jobs_root=jobs, env=self.env, say=lambda s: None,
                     unsandboxed=True, max_calls=5)
 
+    def test_regression_records_missing_proofs_without_claiming_capabilities(self):
+        bench = definitions.get("benchmark", "fakebench", ROOT)
+        agent = dict(definitions.get("agent", "fake", ROOT), proven={})
+        kwargs = dict(model="m-1", provider="custom", jobs_root=self.tmp, env=self.env, unsandboxed=True, limit=1)
+        with self.assertRaisesRegex(run.Refused, "has not passed"):
+            run.Run(bench, agent, **kwargs)
+        directory = run.run(bench, agent, regression=True, **kwargs)
+        with open(os.path.join(directory, "config.json")) as f:
+            self.assertTrue(json.load(f)["standard"]["regression"]["unmet_requirements"])
+        results, _ = self.outcomes(directory)
+        self.assertEqual([t.outcome for t in results.values()], [classify.RESOLVED])
+        with self.assertRaisesRegex(run.Refused, "reference agent"):
+            run.Run(bench, dict(agent, only_for=["elsewhere"]), regression=True, **kwargs)
+
     def test_a_pair_that_does_not_fit_is_refused_before_anything_starts(self):
         with self.assertRaisesRegex(run.Refused, "takes a Module"):
             self.go("fakememo", "fake")

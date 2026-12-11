@@ -81,6 +81,7 @@ import hashlib
 import http.client
 import json
 import os
+import uuid
 import re
 import select
 import socket
@@ -1467,6 +1468,19 @@ class Relay:
                 self._refuse(h, tag, rest, req, asked, why, by, number=number)
                 return
         t0 = time.time()
+        call_id = uuid.uuid4().hex if agent_route(tag) and h.command == "POST" and not retrieval else None
+
+        def progress(event, **fields):
+            if call_id is None:
+                return
+            row = dict(call_id=call_id, t0=t0, at=time.time(), event=event, **fields)
+            try:
+                with self.lock:
+                    with open(os.path.join(self.dir, tag + ".progress"), "a", encoding="ascii") as f:
+                        f.write(json.dumps(row) + "\n")
+            except OSError:
+                pass  # diagnostic evidence is best effort; a write failure cannot change an upstream reply
+
         conn, r, back, body = None, None, [], b""
         marks: List[tuple] = []                  # a streamed reply's reads: (the bytes read by its end, when), for its latency
         headers_at = None                        # when the reply's headers came
@@ -1477,22 +1491,33 @@ class Relay:
             # a Responses reply names its provider in the routing facts alone; a Messages reply names it of itself
             facts = bool(pinned) and up.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
             sent_headers = self._headers(h.headers, tag, facts, bool(gemini))
+            progress("start")
             conn, r = pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
             headers_at = time.time()
+            progress("headers", status=r.status)
             status, kind, back = r.status, r.getheader("Content-Type") or "application/json", returned(r.headers)
         except Exception as e:
             status, kind = 502, "application/json"
             # the connection was never made (refused, unknown or unreachable address, a timeout or TLS failing as
             # it opened): never sent. Anything else came after the request may have gone out: it may have been
             # billed, so its booking is kept
+            progress("relay_stopped" if self.stopping.is_set() else "upstream_error", error=type(e).__name__)
             cut = not getattr(e, "unsent", False)
             body = json.dumps({"error": {"message": "the relay could not reach the endpoint: " + self._said(e)}}).encode()
         streamed = r is not None and "text/event-stream" in kind
         whole = False                            # the reply read to its end: its connection can be kept
         if r is not None and not (streamed and status == 200):      # an error is read whole, even streamed, to cut the key out
             try:
-                body, whole = r.read(), True
+                first = r.read(1) if call_id is not None else b""
+                if first:
+                    progress("first_body_byte")
+                body = first + r.read()
+                if r.length:
+                    raise http.client.IncompleteRead(body, r.length)
+                whole = True
+                progress("upstream_end")
             except Exception as e:               # cut off mid-reply
+                progress("relay_stopped" if self.stopping.is_set() else "upstream_error", error=type(e).__name__)
                 status, kind, back, cut = 502, "application/json", [], True
                 body = json.dumps({"error": {"message": "the endpoint's reply was cut off: " + self._said(e)}}).encode()
         empty = _hollow(rest, body) if status == 200 and not streamed and h.command == "POST" \
@@ -1658,7 +1683,10 @@ class Relay:
                         if r.length:
                             raise http.client.IncompleteRead(b"", r.length)
                         whole = True
+                        progress("upstream_end")
                         break
+                    if not parts:
+                        progress("first_body_byte")
                     parts.append(chunk)
                     marks.append(((marks[-1][0] if marks else 0) + len(chunk), time.time()))
                     try:
@@ -1667,6 +1695,7 @@ class Relay:
                     except OSError:
                         pass                     # the caller went away; the record still completes
             except Exception as e:
+                progress("relay_stopped" if self.stopping.is_set() else "upstream_error", error=type(e).__name__)
                 status, cut, cut_off = 502, True, "the endpoint's reply was cut off: " + self._said(e)
             record(b"".join(parts))              # before the connection closes: the caller's end of stream
         else:
@@ -1807,6 +1836,16 @@ class Relay:
                 self.landed.wait_for(lambda: not self.flying, 5)
         for p in pools:
             p.close()
+
+
+def call_progress(directory: str, tag: str) -> str:
+    """Snapshot complete event lines only. A process can stop during its last write."""
+    try:
+        with open(os.path.join(directory, tag + ".progress"), "rb") as f:
+            raw = f.read()
+    except OSError:
+        return ""
+    return raw[:raw.rfind(b"\n") + 1].decode("ascii")
 
 
 def agent_route(tag: str) -> bool:
