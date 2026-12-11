@@ -387,7 +387,7 @@
   })();
   </script>
   {% block scripts %}{% endblock %}
-{#- The tour's stops: each page's own address and the rail item that names it; the last is the checklist. #}
+{#- The tour's stops: each page's own address and the rail item that names it; the last two stay on the page the tour is on (Settings is a dialog there, not a page). #}
 {% set onb_tour = [
   {'url': url_for('index'), 'sel': '.nav-item[href="' ~ url_for('index') ~ '"]', 'k': 'Runs', 'h': 'Every run you made or brought in',
    'p': "Each job, its solve rate and what failed. Open one to watch its trials live, then any trial's trace."},
@@ -397,9 +397,9 @@
    'p': 'Benchmark, agents, model, where it runs. Review shows the exact script, and Run starts it.'},
   {'url': url_for('compare'), 'sel': '.nav-item[href="' ~ url_for('compare') ~ '"]', 'k': 'Compare', 'h': 'Runs side by side, on the same tasks',
    'p': "Matched task by task, so a difference is the agent's and not a different set of tasks."},
-  {'url': url_for('settings_page'), 'sel': '.nav-item[href="' ~ url_for('settings_page') ~ '"]', 'k': 'Settings', 'h': 'Keys, hosts and judges',
+  {'url': '', 'sel': '.nav-item[href="' ~ url_for('settings_page') ~ '"]', 'k': 'Settings', 'h': 'Keys, hosts and judges',
    'p': 'Model providers, the machines that run benchmarks, and the two judges. Keys stay in a file on this machine.'},
-  {'url': url_for('settings_page'), 'sel': '#onb-panel', 'k': 'First steps', 'h': 'What is left to do',
+  {'url': '', 'sel': '#onb-panel', 'k': 'First steps', 'h': 'What is left to do',
    'p': ''},
 ] %}
 {% if not embedded %}
