@@ -87,6 +87,16 @@ class LiveBoardLayout(unittest.TestCase):
             self.assertRegex(css, rf"@media \(max-width: {width}px\)\s*\{{\s*\.lb-stats\s*\{{\s*"
                                   rf"grid-template-columns: repeat\({columns}, minmax\(0, 1fr\)\)")
 
+    def test_a_tile_draws_no_mark_of_its_own(self):
+        """A tile's mark is a symbol of the sprite: the stylesheet places and colours it, and no rule on a tile draws
+        one with a gradient or a pseudo-element."""
+        css = re.sub(r"/\*.*?\*/", "", (APP_DIR / "static/runs/live-board.css").read_text(), flags=re.S)
+        tiles = [(" ".join(selector.split()), body) for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if ".lb-tile" in selector]
+        for selector, body in tiles:
+            self.assertNotRegex(selector, r"::(after|before)|\.notrun i\b")
+            self.assertNotRegex(body, r"gradient\(|\bcontent:", selector)
+        self.assertIn("color: var(--lb-mark, var(--surface));", dict(tiles).get(".lb-tile .ic", ""))
+
 
 class LiveBoard(unittest.TestCase):
     @classmethod
@@ -639,6 +649,43 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertIn('u3: not run"', out["tiles"]); self.assertNotIn(': queued"', out["tiles"])
         self.assertIn('class="lb-tile queued notrun" data-trial="u3"', out["tiles"])           # its slot marked once it never will
         self.assertIn("Not run", visible(out["drawer"])); self.assertNotIn("Queued", visible(out["drawer"]))
+
+    def test_renderer_marks_a_broken_a_stopped_and_an_unrun_task_with_a_symbol(self):
+        """A trial of each kind, one under way and one never begun, folded from a feed, then drawn: an exclamation mark
+        on what broke, a dash on what the run stopped and in the slot of what it will not run, each a symbol of the
+        sprite drawn for its tile's size. A passed, a failed, a scored, a running and a queued trial carry none."""
+        at = lambda n: f"2026-09-12T18:00:{n:02d}Z"
+        line = lambda n, event, trial=None, **d: json.dumps({"ts": at(n), "seq": n, "job": "j", "trial": trial, "event": event, **d})
+        ends = {"ok": dict(outcome="resolved", reward=1.0), "failed": dict(outcome="unresolved", reward=0.0), "part": dict(outcome="scored", score=0.5),
+                "agent": dict(outcome="agent_error"), "infra": dict(outcome="infra_error"), "late": dict(outcome="timeout"),
+                "cap": dict(outcome="budget"), "stop": dict(outcome="cancelled")}
+        begun = [*ends, "busy"]
+        feed = [line(1, "job.start", n_total=len(begun) + 1, n_concurrent=len(begun))]
+        feed += [line(2 + i, "trial.queued", u, position=i) for i, u in enumerate([*begun, "never"])]
+        feed += [line(20 + i, "trial.phase", u, phase="agent_run") for i, u in enumerate(begun)]
+        feed += [line(40 + i, "trial.end", u, **d) for i, (u, d) in enumerate(ends.items())]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "events.jsonl")
+            path.write_text("\n".join(feed) + "\n")
+            going = live.load(path).snapshot()
+            path.write_text("\n".join(feed + [line(50, "trial.end", "busy", outcome="resolved", reward=1.0), line(51, "job.end", n_completed=9, n_cancelled=1)]) + "\n")
+            ended = live.load(path).snapshot()
+        tile = lambda out, trial: re.search(r'<button type="button" class="lb-tile [^>]*data-trial="%s".*?</button>' % trial, out["tiles"])[0]
+        mark = lambda symbol, size=" ic-lg": f'<i></i><svg class="ic{size}" aria-hidden="true"><use href="#i-{symbol}"/></svg></button>'
+        out = self.render(ended)
+        for trial, symbol in (("agent", "broke"), ("infra", "broke"), ("late", "broke"), ("cap", "stopped"), ("stop", "stopped"), ("never", "stopped")):
+            self.assertTrue(tile(out, trial).endswith(mark(symbol)), tile(out, trial))
+        self.assertIn('class="lb-tile queued notrun"', tile(out, "never"))
+        for trial in ("ok", "failed", "part", "busy"):
+            self.assertTrue(tile(out, trial).endswith("<i></i></button>"), tile(out, trial))
+        self.assertIn("sb-partial", tile(out, "part"))                                           # a tile cut at its score carries no mark
+        out = self.render(going)
+        for trial, state in (("busy", "running"), ("never", "queued")):                        # under way, and queued while it may still run
+            self.assertIn(f'class="lb-tile {state}', tile(out, trial)); self.assertTrue(tile(out, trial).endswith("<i></i></button>"), tile(out, trial))
+        many = self.render(dict(ended, trials=[dict(t, trial=f"{t['trial']}-{i}") for i in range(7) for t in ended["trials"]]))
+        self.assertTrue(many["manyTiles"])                                                       # a small tile holds the sprite's 16 px drawing
+        self.assertTrue(tile(many, "agent-0").endswith(mark("broke", ""))); self.assertTrue(tile(many, "never-6").endswith(mark("stopped", "")))
+        self.assertNotIn("ic-lg", many["tiles"])
 
     def test_renderer_shows_the_last_log_line_when_no_activity_and_it_is_redacted(self):
         s = json.loads((FIXTURE / "expected.json").read_text())

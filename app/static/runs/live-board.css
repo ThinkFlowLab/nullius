@@ -103,18 +103,9 @@
 .lb-tiles.many .lb-tile { width: 18px; height: 18px; border-radius: 3px; }
 .lb-tiles.many .lb-tile i { left: 3px; bottom: 3px; height: 2px; width: calc(var(--p, 0) * (100% - 6px)); }
 .lb-tiles.many .lb-tile.done i { inset: 0; width: auto; height: auto; border-radius: 0; }
-/* a task that will not run: a dash in its slot */
-.lb-tile.notrun i, .lb-tiles.many .lb-tile.notrun i { left: 50%; top: 50%; bottom: auto; width: 6px; height: 2px; margin: -1px 0 0 -3px; border-radius: 0;
-  background: var(--text-faint); }
-/* a task that broke: an exclamation mark cut out of its square */
-.lb-tile.done:is(.lbo-agent_error, .lbo-infra_error, .lbo-timeout) i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 14px;
-  margin: -7px 0 0 -1.5px; background: linear-gradient(var(--lb-mark, var(--surface)) 0 9px, transparent 9px 11px, var(--lb-mark, var(--surface)) 11px 14px); }
-.lb-tiles.many .lb-tile.done:is(.lbo-agent_error, .lbo-infra_error, .lbo-timeout) i::after { width: 2px; height: 10px; margin: -5px 0 0 -1px;
-  background: linear-gradient(var(--lb-mark, var(--surface)) 0 6px, transparent 6px 8px, var(--lb-mark, var(--surface)) 8px 10px); }
-/* a task the run stopped (its spending cap, a stop): a dash cut out of its square */
-.lb-tile.done:is(.lbo-budget, .lbo-cancelled) i::after { content: ""; position: absolute; left: 50%; top: 50%; width: 10px; height: 3px; margin: -1.5px 0 0 -5px;
-  background: var(--surface); }
-.lb-tiles.many .lb-tile.done:is(.lbo-budget, .lbo-cancelled) i::after { width: 8px; height: 2px; margin: -1px 0 0 -4px; }
+/* a tile's mark, a symbol of the sprite: cut out of the square of a task that broke or that the run stopped, and in the slot of one that will not run */
+.lb-tile .ic { position: absolute; left: 50%; top: 50%; translate: -50% -50%; color: var(--lb-mark, var(--surface)); }
+.lb-tile.notrun .ic { color: var(--text-faint); }
 
 .lb-scroll { overflow-x: auto; }
 .lb-table { width: 100%; border-collapse: collapse; font-size: 13px; }

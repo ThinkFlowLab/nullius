@@ -37,6 +37,8 @@
   const kindOf = t => t.outcome === 'scored' && BANDS.includes(t.band) ? 'scored-' + t.band : t.outcome;
   const kindClass = k => k.startsWith('scored-') ? 'lbo-scored sb-' + k.slice(7) : 'lbo-' + k;
   const kindLabel = k => k && k.startsWith('scored-') ? BAND_LABEL[k.slice(7)] : OUTCOME_LABEL[k];
+  // A tile's mark, a symbol of the sprite: an exclamation mark on a task that broke, a dash on one the run stopped.
+  const MARK = {agent_error: '#i-broke', infra_error: '#i-broke', timeout: '#i-broke', budget: '#i-stopped', cancelled: '#i-stopped'};
   // two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)
   const scoreText = v => {
     const x = Number(v);
@@ -205,6 +207,7 @@
       <p class="lb-note">Each agent's best reward on the task so far; a winner is named once every trial of the task ended and one best is strictly higher. A tie names nobody.</p></div>`;
   }
   function renderTiles(trials, opts, agents, ended, s) {
+    const size = trials.length > MANY_TILES ? '' : ' ic-lg';   // a mark is drawn for its tile's size
     return trials.map(t => {
       const st = t.state === 'done' ? 'done' : t.state === 'running' ? 'running' : 'queued';
       const k = kindOf(t) || 'cancelled', part = k === 'scored-partial';
@@ -215,7 +218,8 @@
       const dim = opts.filter && kindOf(t) !== opts.filter ? ' dim' : '';
       const said = k.startsWith('scored-') ? kindLabel(k) + (part ? ' ' + scoreText(t.score) : '') : OUTCOME_LABEL[t.outcome] || 'ended';
       const label = `${shortTask(t)}${agents.length > 1 ? ' · ' + (t.agent || '') : ''}: ${st === 'done' ? said : st === 'running' ? PHASE_LABEL[t.phase] || t.phase : notRun ? 'not run' : 'queued'}`;
-      return `<button type="button" class="lb-tile ${st}${cls}${dim}" data-trial="${esc(t.trial)}"${w} aria-current="${opts.selected === t.trial}" aria-label="${esc(label)}" title="${esc(label)}"><i></i></button>`;
+      const mark = st === 'done' ? MARK[k] : notRun ? '#i-stopped' : '';   // the slot of a task that will not run holds the dash too
+      return `<button type="button" class="lb-tile ${st}${cls}${dim}" data-trial="${esc(t.trial)}"${w} aria-current="${opts.selected === t.trial}" aria-label="${esc(label)}" title="${esc(label)}"><i></i>${mark ? `<svg class="ic${size}" aria-hidden="true"><use href="${mark}"/></svg>` : ''}</button>`;
     }).join('');
   }
   function renderFlight(s, state, opts, oc, agents) {
