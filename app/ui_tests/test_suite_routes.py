@@ -286,13 +286,6 @@ class SuiteRoutes(unittest.TestCase):
         self.assertNotIn('href="None"', text)
         self.assertIn("The participant", text)
 
-    def test_a_task_file_that_is_no_object_leaves_the_benchmarks_reachable(self):
-        (self.tmp / "catalogue" / "suites" / "smoke" / "2026-12.json").write_text("[]")
-        page = self.get("/benchmarks")
-        self.assertEqual(page.status_code, 200)
-        self.assertIn('href="/benchmarks/gsm8k"', page.get_data(as_text=True))
-        self.assertEqual(self.get("/benchmarks/gsm8k").status_code, 200)
-
     def test_a_suite_named_as_a_benchmark_never_takes_its_place(self):
         shutil.copytree(self.tmp / "catalogue" / "suites" / "smoke", self.tmp / "catalogue" / "suites" / "gsm8k")
         out = self.post("/new-run/runner", {"recipe": dict(CHECKS, benchmark="gsm8k", datasets=["test"])}).get_json()

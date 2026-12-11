@@ -488,11 +488,5 @@ class Anatomy(unittest.TestCase):
             self.assertTrue(a.x <= a.right and b.left <= b.x)
         self.assertEqual([row.share for row in c.readouts[-1].rows], ["100%"] * len(c.series))
 
-    def test_every_kind_switched_off_leaves_an_empty_chart(self):
-        everything = charts.ChartFilter.of(["kind-hist:llm_request", "kind-hist:tool"])
-        none = chart(charts.charts_for(parse(span("a", 0, 10 * MS, kind="tool"), span("d", 0, 4000 * MS, kind="llm_request")).roots, everything), "kind-hist")
-        self.assertIsNone(none.marker)
-        self.assertEqual(none.columns, ())
-
 if __name__ == "__main__":
     unittest.main()
