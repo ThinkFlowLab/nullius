@@ -1181,7 +1181,7 @@
         else if(tau3)html+=field('Main model','model',rec.model,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'})+`<div class="nb-two">${field('Model · customer','userModel',rec.userModel,{list:'nb-models',placeholder:'same as main model'})}${field('Model · evaluator','evalModel',rec.evalModel,{list:'nb-models',placeholder:'same as the customer'})}</div>`;
         else html+=field('Model','model',rec.model,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'});
         html+=keyLine(rec);
-      }else html+=note('No model connection needed','The selected control agents and benchmark do not require one.');
+      }else html+=rec.agents.length?note('No model needed','A control calls no model, and its run is handed no key at all.'):note('Choose an agent','The model step follows the agent.');
     }
     if(category==='Extra parameters')html='<div class="nb-categoryhead"><h3>Extra parameters</h3><p>Pass additional typed options to the agent, to Harbor, to the environment or to the verifier.</p></div>';
     return html;
