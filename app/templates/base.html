@@ -345,6 +345,13 @@
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
       }
     });
+    // A dialog opened from the drawer closes it; focus its opener cannot take goes back to the menu button.
+    document.addEventListener('focusin', e => {
+      const dialog = e.target.closest?.('dialog[open]');
+      if (!dialog || !side?.classList.contains('drawer-open')) return;
+      openDrawer(false, false);
+      dialog.addEventListener('close', () => setTimeout(() => { const at = document.activeElement; if (!at || at === document.body || at.closest('dialog:not([open]), [inert]')) railOpen?.focus(); }), {once: true});
+    });
 
     // One handler for every [data-copy] button: put the text on the clipboard and say so, or say
     // that it failed. The execCommand fallback covers non-secure origins, where navigator.clipboard
@@ -394,7 +401,7 @@
   {'url': url_for('benchmarks_page'), 'sel': '.nav-item[href="' ~ url_for('benchmarks_page') ~ '"]', 'k': 'Benchmarks', 'h': 'The catalogue',
    'p': 'What can be run, each benchmark with what runs it and how it is scored. One of your own is added here too.'},
   {'url': url_for('new_run'), 'sel': '.nav-item[href="' ~ url_for('new_run') ~ '"]', 'k': 'Run builder', 'h': 'Build a run, step by step',
-   'p': 'Benchmark, agents, model, where it runs. Review shows the exact script, and Run starts it.'},
+   'p': 'Benchmark, setup, model, where it runs. Review shows the exact script, and Run starts it.'},
   {'url': url_for('compare'), 'sel': '.nav-item[href="' ~ url_for('compare') ~ '"]', 'k': 'Compare', 'h': 'Runs side by side, on the same tasks',
    'p': "Matched task by task, so a difference is the agent's and not a different set of tasks."},
   {'url': '', 'sel': '.nav-item[href="' ~ url_for('settings_page') ~ '"]', 'k': 'Settings', 'h': 'Keys, hosts and judges',
@@ -421,6 +428,7 @@ document.querySelectorAll('.toast').forEach(t => {
 </script>
 {% endif %}
 <script src="{{ url_for('static', filename='controls.js') }}"></script>
+<script src="{{ url_for('static', filename='roving.js') }}"></script>
 {% set judgements_prompt = judgements_unmoved() %}{% if judgements_prompt or old_judgements %}<script src="{{ url_for('static', filename='judgements-move.js') }}" data-url="{{ url_for('judgements_move') }}" data-csrf="{{ csrf_token() }}"{% if judgements_prompt %} data-prompt{% endif %}></script>{% endif %}
 {% if not embedded %}
 {% include "workspaces/_create.html" %}

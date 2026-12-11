@@ -13,7 +13,7 @@
 {% macro all_tries(j) %}{% set every = j.total_cost_all_tries_usd|usd(j.kind) %}{% if every != j.total_cost_usd|usd(j.kind) %} title="Cost of all tries {{ every }}"{% endif %}{% endmacro %}
 
 {#- A row's name as the launch's table shows it: the control, the agent, else its job id past the launch's prefix. #}
-{% macro row_name(r, L) %}{% set j = r.job %}{{ r.control or (j.agent_label if j and j.agent_label else r.job_id[L.prefix|length - 1:] if L.prefix.endswith('*') and r.job_id.startswith(L.prefix[:-1]) else r.job_id) }}{% endmacro %}
+{% macro row_name(r, L) %}{% set j = r.job %}{{ r.control or (j.agent_label|agentname if j and j.agent_label else r.job_id[L.prefix|length - 1:] if L.prefix.endswith('*') and r.job_id.startswith(L.prefix[:-1]) else r.job_id) }}{% endmacro %}
 
 {#- One row of a launch's table: a task check (`kind` 'control') or an agent; `part` 'fold' for a participant's
     shards as one row, 'shard' for one of them, '' for a run of one job. #}
@@ -24,7 +24,7 @@
         {%- if part == 'shard' %}
         <td><div class="la-who"><span class="la-name">{% if r.twice %}shard {{ r.shard }}{% else %}{{ shard_link(r, link=r.state != 'not in this workspace', workspace=workspace.name) }}{% endif %}</span></div></td>
         {%- else %}
-        <td>{% if part == 'fold' %}<div class="la-fold-who"><button class="la-fold-btn" type="button" aria-expanded="false" aria-controls="fold-{{ L.key }}-{{ r.control or '' }}-{{ r.job_id }}" aria-label="Shards of {{ r.control or (j.agent_label if j and j.agent_label else r.job_id) }}"></button>{% endif %}<div class="la-who"><span class="la-name">
+        <td>{% if part == 'fold' %}<div class="la-fold-who"><button class="la-fold-btn" type="button" aria-expanded="false" aria-controls="fold-{{ L.key }}-{{ r.control or '' }}-{{ r.job_id }}" aria-label="Shards of {{ r.control or (j.agent_label|agentname if j and j.agent_label else r.job_id) }}"></button>{% endif %}<div class="la-who"><span class="la-name">
           {%- if kind == 'control' %}
           {%- if part == 'fold' or r.twice or r.state == 'not in this workspace' %}{{ r.control }}{% else %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ r.control }}</a>{% endif %} <span class="la-kind">task check</span>
           {%- else %}
@@ -61,7 +61,7 @@
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more"{{ all_tries(j) if j }}>{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
-        <td class="num lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num nowrap lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open' }}{% if r.state != 'paused' %} <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>{% endif %}</a>{% endif %}</td>
       </tr>
 {%- endmacro %}
@@ -88,17 +88,17 @@
 {% for root in unsearched %}<p class="alert warn">Cannot search <span class="mono">{{ root }}</span>: its runs are not listed.</p>{% endfor %}
 <div class="runs-filters">
 <div class="runs-views" role="group" aria-label="View">
-  <a class="rv{{ ' on' if view == 'launch' }}" href="?view=launch" data-view="launch" aria-pressed="{{ 'true' if view == 'launch' else 'false' }}">By launch</a>
-  <a class="rv{{ ' on' if view == 'all' }}" href="?view=all" data-view="all" aria-pressed="{{ 'true' if view == 'all' else 'false' }}">All runs</a>
+  <a class="rv{{ ' on' if view == 'launch' }}" href="?view=launch" data-view="launch" aria-current="{{ 'true' if view == 'launch' else 'false' }}">By launch</a>
+  <a class="rv{{ ' on' if view == 'all' }}" href="?view=all" data-view="all" aria-current="{{ 'true' if view == 'all' else 'false' }}">All runs</a>
 </div>
 <div class="legend">
   {% for k in ORDER %}{% if totals[k] %}
-    <button class="chip oc-{{ k }}{{ ' sb-banded' if k == 'scored' and jobs|selectattr('score_bands')|first }}" data-outcome="{{ k }}"
+    <button class="chip oc-{{ k }}{{ ' sb-banded' if k == 'scored' and jobs|selectattr('score_bands')|first }}" data-outcome="{{ k }}" aria-pressed="false"
             title="Show runs containing a {{ LABELS[k]|lower }} trial">{{ LABELS[k] }} <b>{{ totals[k] }}</b></button>
   {% endif %}{% endfor %}
   {% set n_regr = jobs|map(attribute='n_regressions')|sum %}
   {% if n_regr %}
-    <button class="chip regression-chip" data-outcome="regression"
+    <button class="chip regression-chip" data-outcome="regression" aria-pressed="false"
             title="Runs containing a patch that broke previously-passing tests"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Broke tests <b>{{ n_regr }}</b></button>
   {% endif %}
   <button class="chip clear" id="clear-filter" hidden>Clear filter <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
@@ -128,7 +128,7 @@
     {% if g.agents or g.controls %}
     <div class="launch-table">
     <table class="launch-agents">
-      <thead><tr><th>Agent</th><th class="lh-state">State</th><th title="Solved ÷ trials that actually ran; the tick is the raw rate, solved ÷ all trials">Adjusted solve rate</th><th class="lh-mix">Outcomes</th><th class="num lh-solved">Solved</th><th class="num lh-more">Tokens</th><th class="num lh-more">Cost</th><th class="num lh-more">Time</th><th></th></tr></thead>
+      <thead><tr><th>Setup</th><th class="lh-state">State</th><th title="Solved ÷ trials that actually ran; the tick is the raw rate, solved ÷ all trials">Adjusted solve rate</th><th class="lh-mix">Outcomes</th><th class="num lh-solved">Solved</th><th class="num lh-more">Tokens</th><th class="num lh-more">Cost</th><th class="num lh-more">Time</th><th></th></tr></thead>
       <tbody>
       {#- the task checks first: their verdict where an agent has its rate, never ranked, kept once they end #}
       {% for r in g.controls %}{{ launch_rows(r, g, 'control') }}{% endfor %}
@@ -181,7 +181,7 @@
     {# A control row carries no outcomes to filter by: the chips count the
        agents' trials, and a nop's rejections are not failed verifications. #}
     {% set v = verdicts[(j.job_id, j.dir)] %}{% set e = ended[(j.job_id, j.dir)] %}{% set oc = j.counts %}
-    <tr data-search="{{ [j.job_id, j.agent_label, j.model_label, j.runner, j.dataset, j.dataset|dsname]|select|unique|join(' ') }}" data-outcomes="{% if not v %}{% for k in ORDER %}{% if oc[k] %}{{ k }} {% endif %}{% endfor %}{% if j.n_regressions %}regression{% endif %}{% endif %}"
+    <tr data-search="{{ [j.job_id, j.agent_label, j.agent_label|agentname, j.model_label, j.runner, j.dataset, j.dataset|dsname]|select|unique|join(' ') }}" data-outcomes="{% if not v %}{% for k in ORDER %}{% if oc[k] %}{{ k }} {% endif %}{% endfor %}{% if j.n_regressions %}regression{% endif %}{% endif %}"
         data-f-dataset="{{ j.dataset }}" data-f-model="{{ j.model_name }}"
         data-f-agent="{{ j.agent_label }}"{% if v %} class="control-row" data-control="{{ v.control }}" data-state="{{ v.state }}"{% endif %}>
       {{ check_cell('Compare ' ~ j.job_id, j.job_id) }}
@@ -192,13 +192,13 @@
           title="This run was {{ e[0] }} at {{ e[1].strftime('%H:%M:%S') }}Z; Harbor never closed it, so its record still names {{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending. Those trials will not run.">{{ e[0] }}</span>
         {%- elif j.is_running %} <span class="badge warn"
           title="{{ j.n_running_trials }} running · {{ j.n_pending_trials }} pending; this run is not finished; its numbers are partial">running</span>{% endif %}</td>
-      <td data-col="agent"><span>{{ j.agent_label or '—' }}</span>
+      <td data-col="agent"><span>{{ j.agent_label|agentname or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
           title="Harbor control: applies the gold patch or does nothing. Never calls a model.">control</span>{% endif %}</td>
-      <td data-col="version">{% if j.runner %}{{ what_ran(j) }}{% elif j.agent_version %}<span class="mono small">{{ j.agent_version }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+      <td data-col="version">{% if j.agent_version %}<span class="mono small">{{ j.agent_version }}</span>{% elif j.runner %}{{ what_ran(j) }}{% else %}<span class="faint">—</span>{% endif %}</td>
       <td data-col="start" data-sort="{{ j.started_at|ts }}" class="faint nowrap">{{ j.started_at|dt }}</td>
       <td data-col="end" data-sort="{{ j.finished_at|ts }}" class="faint nowrap">{{ j.finished_at|dt }}</td>
-      <td data-col="time" data-sort="{{ j.duration_min or -1 }}" class="align-right faint">
+      <td data-col="time" data-sort="{{ j.duration_min or -1 }}" class="align-right faint nowrap">
         {%- if j.duration_min %}{{ j.duration_min|runtime }}{% else %}—{% endif -%}
       </td>
       <td data-col="model" class="mono faint">{{ j.model_label }}</td>
@@ -320,7 +320,7 @@
       if (hit) shown++;
     });
     document.querySelectorAll('[data-outcome]').forEach(el =>
-      el.classList.toggle('active', el.dataset.outcome === active));
+      { const on = el.dataset.outcome === active; el.classList.toggle('active', on); el.setAttribute('aria-pressed', String(on)); });
     // the launch view's rows: dimmed rather than hidden, so a launch keeps its shape
     document.querySelectorAll('.launch-agents tbody tr').forEach(r =>
       r.classList.toggle('dim', !!active && !(r.dataset.outcomes || '').split(' ').includes(active)));
@@ -349,7 +349,7 @@
   document.querySelectorAll('.runs-views [data-view]').forEach(a => a.addEventListener('click', e => {
     e.preventDefault();
     const v = a.dataset.view;
-    document.querySelectorAll('.runs-views [data-view]').forEach(x => { const on = x === a; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
+    document.querySelectorAll('.runs-views [data-view]').forEach(x => { const on = x === a; x.classList.toggle('on', on); x.setAttribute('aria-current', String(on)); });
     document.getElementById('view-launch').hidden = v !== 'launch';
     document.getElementById('view-all').hidden = v !== 'all';
     const u = new URL(location.href); u.searchParams.set('view', v); history.replaceState(null, '', u);

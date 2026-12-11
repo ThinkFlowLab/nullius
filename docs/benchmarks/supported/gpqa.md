@@ -34,7 +34,7 @@ Graduate-level multiple-choice questions in biology, physics and chemistry, writ
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `gpqa` | Original · No agent · Like the paper or Any of your choice | `prompt_type`, `seed` |
+| `gpqa` | Model only · Like the paper or Any of your choice | `prompt_type`, `seed` |
 
 ## Options
 

@@ -324,7 +324,7 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.locator('[data-tools-btn="sort"]').click()
         listed = [t.strip() for t in self.page.locator('[data-tools="sort"] fieldset').first.locator('label:visible').all_inner_texts()]
         # the columns the table shows, and columns only: a domain with no shared task keeps its column
-        self.assertEqual(listed, ['Default', '#', 'Agent', 'Overall', 'Mean score', 'pass^3', 'Travel', 'Dining', 'Shopping', 'Finance', 'Health', 'Home', 'Work', 'Mathematics', 'Natural sciences', 'Telecommunications', 'Software engineering',
+        self.assertEqual(listed, ['Default', '#', 'Setup', 'Overall', 'Mean score', 'pass^3', 'Travel', 'Dining', 'Shopping', 'Finance', 'Health', 'Home', 'Work', 'Mathematics', 'Natural sciences', 'Telecommunications', 'Software engineering',
                                   'Steps', 'Time', 'Tool calls', 'Cost'])
         # Columns lists the shown family's axes and never the other's
         columns = lambda: {t.strip() for t in self.page.locator('[data-tools="columns"] label:visible').all_inner_texts()}
@@ -649,6 +649,15 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.keyboard.press('Enter')                               # a strip's dot answers the keyboard
         expect(self.page.locator('[data-chart="strips-capabilities"] i.lb-me').first).to_have_attribute('aria-label', chosen)
         expect(self.page.locator('[data-chart="strips-capabilities"] i.lb-me').first).to_be_focused()   # and keeps the focus
+        inside = "() => !!document.activeElement.closest('[data-chart=\"strips-capabilities\"]')"
+        self.page.keyboard.press('Tab')                                 # a chart is one Tab stop, redrawn or not
+        self.assertFalse(self.page.evaluate(inside))
+        self.page.keyboard.press('Shift+Tab')                           # back to the mark it left from
+        expect(self.page.locator('[data-chart="strips-capabilities"] i.lb-me').first).to_be_focused()
+        self.page.keyboard.press('Home')                                # its marks are the arrow keys'
+        expect(self.page.locator('[data-chart="strips-capabilities"] .lb-axis-name').first).to_be_focused()
+        self.page.keyboard.press('ArrowDown')
+        expect(self.page.locator('[data-chart="strips-capabilities"] .lb-axis-name').nth(1)).to_be_focused()
         # choosing a row that has no score shows that row in the pickers too
         self.page.locator('#leaderboard-table tbody tr', has_text='DigitalMate').locator('.lb-agent').click()
         expect(self.page.locator('#lb-card h2')).to_have_text('DigitalMate')

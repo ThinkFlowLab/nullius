@@ -1249,7 +1249,7 @@ class TheJobPage(Case):
 
     def test_the_page_names_the_set_with_a_link_and_a_job_of_no_set_nothing_more(self):
         html = self.page("of-a-set")
-        self.assertIn("Dataset all Task set dev", self.meta(html))              # a cell of the dataset's card
+        self.assertIn("Dataset All tasks Task set dev", self.meta(html))              # a cell of the dataset's card
         self.assertNotIn("revision", self.meta(html))
         self.assertIn('href="/benchmarks/fakebench/tasks/all?set=dev"', html)
         self.assertNotIn("Task set", self.meta(self.page("whole")))

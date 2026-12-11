@@ -25,7 +25,7 @@
 {%- if facts.served_by %}{% set requested %}{% for m, slugs in facts.served_by.items() %}{% if not loop.first %} · {% endif %}{% if facts.served_by|length > 1 %}{{ m }}: {% endif %}{{ slugs|join(', ') }}{% endfor %}{% endset %}{% set _ = agent_rows.append(('Requested', requested)) %}{% endif %}
 {%- if facts.served and (facts.served.calls or facts.served.unnamed) %}{% set answered %}<span title="The calls of replaced tries left out">{% for name, n in facts.served.calls.items() %}{% if not loop.first %}, {% endif %}{{ name }} · {{ calls(n) }}{% endfor %}{% if facts.served.unnamed %}{% if facts.served.calls %}, {% endif %}unnamed · {{ calls(facts.served.unnamed) }}{% endif %}</span>{% endset %}{% set _ = agent_rows.append(('Answered by', answered)) %}{% endif %}
 {%- for key, name in [('concurrency', 'Concurrent'), ('repeat', 'Attempts'), ('retries', 'Retries'), ('max_turns', 'Turns'), ('max_calls', 'Model calls')] if key in lim %}{% set _ = limit_rows.append((name, lim[key])) %}{% endfor %}
-{%- for key, name in [('setup', 'Setup limit'), ('image', 'Image limit'), ('agent', 'Agent limit'), ('verify', 'Verifier limit'), ('score', 'Score limit')] if key in (lim.timeouts or {}) %}{% set _ = limit_rows.append((name, '%g min'|format(lim.timeouts[key] / 60))) %}{% endfor %}
+{%- for key, name in [('setup', 'Setup limit'), ('image', 'Image limit'), ('agent', 'Execution limit'), ('verify', 'Verifier limit'), ('score', 'Score limit')] if key in (lim.timeouts or {}) %}{% set _ = limit_rows.append((name, '%g min'|format(lim.timeouts[key] / 60))) %}{% endfor %}
 {%- if job.network_tier %}{% set _ = limit_rows.append(('Network', job.network_tier)) %}{% endif %}
 {%- if job.narrowed %}{% set _ = limit_rows.append(('Narrowed', job.narrowed|join(', '))) %}{% endif %}
 {#- A card with rows has a chevron and opens them beneath it, by click or keyboard; `name` keeps one open at a time,
@@ -37,22 +37,21 @@
 
 {% set meta %}
   <div class="run-meta run-identity" aria-label="Run details">
-    {% set dataset = nav_catalog.dataset(job.dataset) if nav_catalog else none %}
     {% set sources = job.trials|map(attribute='source')|select|unique|list %}
-    {% set benchmark = names.benchmark or (dataset.benchmark if dataset else (sources[0] if sources|length == 1 else none)) %}
+    {% set benchmark = names.benchmark or names.dataset[0] or (sources[0] if sources|length == 1 else none) %}
     <div class="run-identity-card">
       {% if not job.runner %}<svg class="run-runner-logo" aria-hidden="true"><use href="{{ url_for('static', filename='brand/marks.svg') }}#harbor"/></svg>{% endif %}
       <div><span class="k">Runner</span><span class="v mono" title="{{ job.runner_commit if job.runner else job.harbor_label }}">{% if job.runner %}{{ job.runner }}{% if job.runner_commit %} <span class="mono">{{ job.runner_commit }}</span>{% endif %}{% else %}harbor{% if job.harbor_label %} {{ job.harbor_label }}{% endif %}{% endif %}</span></div>
     </div>
     {% if job.dataset %}{% call identity_card(benchmark_rows) %}
       {% if benchmark %}<div><span class="k">Benchmark</span><span class="v">{{ benchmark }}</span></div><span class="run-identity-sep" aria-hidden="true"></span>{% endif %}
-      <div><span class="k">Dataset</span><span class="v" title="{{ job.dataset }}">{{ job.dataset|dsname }}</span></div>
+      <div><span class="k">Dataset</span><span class="v" title="{{ job.dataset }}">{{ names.dataset[1] }}</span></div>
       {% if job.task_set %}<span class="run-identity-sep" aria-hidden="true"></span><div><span class="k">Task set</span><span class="v" title="The task set this run ran: {{ job.task_set.units }} {{ 'task' if job.task_set.units == 1 else 'tasks' }}">{% if set_link.link %}<a href="{{ set_link.link }}">{{ set_link.name }}</a>{% else %}{{ set_link.name }}{% endif %}</span></div>{% endif %}
     {% endcall %}{% endif %}
     {% if job.agent_label or job.model_name %}
     {% call identity_card(agent_rows) %}
-      {% if job.agent_label %}<span class="run-identity-mark" aria-hidden="true">{{ agent_mark('agent', job.agent_name, job.agent_label) }}</span>{% endif %}
-      <div>{% if job.agent_label %}<span class="v">{{ job.agent_label }}{% if job.agent_version %} <span class="mono faint" title="Recorded agent version">v{{ job.agent_version }}</span>{% endif %}</span>{% endif %}
+      {% if job.agent_label %}<span class="run-identity-mark" aria-hidden="true">{{ agent_mark('agent', job.agent_name, job.agent_label|agentname) }}</span>{% endif %}
+      <div>{% if job.agent_label %}<span class="v">{{ job.agent_label|agentname }}{% if job.agent_version %} <span class="mono faint" title="Recorded setup version">v{{ job.agent_version }}</span>{% endif %}</span>{% endif %}
       {% if job.model_name %}<span class="run-identity-model mono">{{ job.model_label }}</span>{% endif %}</div>
     {% endcall %}
     {% endif %}
@@ -69,7 +68,7 @@
     {#- a running run's Stop, whichever tab is open; the Logs strip's script drives it -#}
     {% if execution and execution.state in ('preparing', 'running', 'paused') %}<button type="button" class="btn sm ghost" id="execution-stop">Stop</button>{% endif %}
     {#- of a job folder of several agents, the runs of its agents (parse.views_of) beside its unassigned trials -#}
-    {% for v, opens in views or [] if opens %}<a class="btn sm ghost" href="{{ url_for('job', job_id=v.job_id) }}" title="{{ v.job_id }}">{{ v.agent_label or v.job_id }}</a>{% endfor %}
+    {% for v, opens in views or [] if opens %}<a class="btn sm ghost" href="{{ url_for('job', job_id=v.job_id) }}" title="{{ v.job_id }}">{{ v.agent_label|agentname or v.job_id }}</a>{% endfor %}
     {% if execution and execution.plan.recipe %}<a class="btn sm ghost" href="{{ url_for('new_run', run=job.job_id, workspace=request.args.get('workspace') or none) }}"
       title="Open the run builder with the recipe this run was started from, every setting as it was; Run gives it a new name">New run like this</a>
     {% else %}<a class="btn sm ghost" href="{{ url_for('new_run', like=job.job_id, workspace=request.args.get('workspace') or none) }}"
@@ -498,8 +497,8 @@
         {% if vocab.held %}<th scope="col" class="num" title="{% if vocab.held_term %}{{ vocab.held_term }} {% endif %}passed of total">{{ vocab.held_abbr or vocab.held }}</th>{% endif %}
         <th scope="col" class="num"><a class="sort" href="{{ url_for('job', job_id=job.job_id, sort='tokens') }}" data-sort="tokens" data-tip="Recorded input + output tokens; cached input is already included. Sorts.">Tokens</a></th>
         <th scope="col" class="num"><a class="sort" href="{{ url_for('job', job_id=job.job_id, sort='total') }}" data-sort="total" data-tip="Recorded start-to-finish trial duration, including setup and overhead. Sorts.">Total</a></th>
-        <th scope="col" class="num"><span data-tip="The environment's setup, before the agent starts">Env</span></th>
-        <th scope="col" class="num"><span data-tip="The agent's own run">Agent</span></th>
+        <th scope="col" class="num"><span data-tip="The environment's setup, before execution starts">Env</span></th>
+        <th scope="col" class="num"><span data-tip="The selected setup answering the task">Execution</span></th>
         <th scope="col" class="num"><span data-tip="The verifier; — when it did not run">Verify</span></th>
         <th scope="col"><span class="sr">Open</span></th>
       </tr>
@@ -528,7 +527,7 @@
         <td class="num run-token-count">{% if tok %}<span class="mg mean" style="--v:{{ '%.3f'|format(tok.mean / big.tok if big.tok else 0) }}" data-tip="Mean of {{ tok.n }} attempts · {{ tok.lo|tokens(job.kind) }} to {{ tok.hi|tokens(job.kind) }}">{{ tok.mean|round|int|tokens(job.kind) }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
         {%- for f in ['dur_total', 'dur_env', 'dur_agent', 'dur_verifier'] %}
         {%- set m = means[f] %}
-        <td class="num {{ 'tot run-total-time' if loop.first else 'phase' }}">{% if m %}<span class="{{ 'mg ' if loop.first }}mean" {% if loop.first %}style="--v:{{ '%.3f'|format(m.mean / big.tot if big.tot else 0) }}" {% endif %}data-tip="Mean of {{ m.n }} attempts · {{ m.lo|secs }} to {{ m.hi|secs }}">{{ m.mean|secs }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num nowrap {{ 'tot run-total-time' if loop.first else 'phase' }}">{% if m %}<span class="{{ 'mg ' if loop.first }}mean" {% if loop.first %}style="--v:{{ '%.3f'|format(m.mean / big.tot if big.tot else 0) }}" {% endif %}data-tip="Mean of {{ m.n }} attempts · {{ m.lo|secs }} to {{ m.hi|secs }}">{{ m.mean|secs }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
         {%- endfor %}
         <td class="go"><a href="{{ url_for('trial_attempts', job_id=job.job_id, trial_name=t.trial_name) }}" aria-label="All attempts at {{ t.task_base }}" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a></td>
       </tr>
@@ -575,10 +574,10 @@
           {%- else %}<span class="faint">—</span>{% endif -%}
         </td>{% endif %}
         <td class="num run-token-count"><span class="mg" style="--v:{{ '%.3f'|format(used / big.tok if big.tok else 0) }}" data-tip="{% if used or job.is_control %}Input: {{ '{:,}'.format(t.n_input_tokens or 0) }} · Output: {{ '{:,}'.format(t.n_output_tokens or 0) }} · Cached input: {{ '{:,}'.format(t.n_cache_tokens or 0) }} (included in input){% else %}Token usage not recorded{% endif %}">{{ used|tokens(job.kind) }}</span></td>
-        <td class="num tot run-total-time"><span class="mg" style="--v:{{ '%.3f'|format((t.dur_total or 0) / big.tot if big.tot else 0) }}">{{ t.dur_total|secs }}</span></td>
-        <td class="num phase">{{ t.dur_env|secs }}</td>
-        <td class="num phase">{{ t.dur_agent|secs }}</td>
-        <td class="num phase">{{ t.dur_verifier|secs }}</td>
+        <td class="num nowrap tot run-total-time"><span class="mg" style="--v:{{ '%.3f'|format((t.dur_total or 0) / big.tot if big.tot else 0) }}">{{ t.dur_total|secs }}</span></td>
+        <td class="num nowrap phase">{{ t.dur_env|secs }}</td>
+        <td class="num nowrap phase">{{ t.dur_agent|secs }}</td>
+        <td class="num nowrap phase">{{ t.dur_verifier|secs }}</td>
         <td class="go">{% if url %}<a href="{{ url }}" aria-label="Open {{ t.task_base }}" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}</td>
       </tr>
       {% endfor %}

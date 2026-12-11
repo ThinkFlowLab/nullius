@@ -28,6 +28,7 @@
 
   {#- A card's fields (web/catalogue.py `_card`); category, origin, what runs it and what it needs use dropdowns and columns, never on the card. #}
   {% set cols = [dict(key='icon', label='Mark', card='icon', table=false, class='bench-mark'), dict(key='title', label='Name', card='title'),
+                 dict(key='evaluates', label='Evaluates', class='std-tag', filter='dropdown', filter_icon='target'),
                  dict(key='category', label='Category', card='badge', class='cat-tag', filter='dropdown', width='expand'), dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
                  dict(key='domain', label='Domain', card='text', class='std-clamp', off=true), dict(key='runs', label='Runs with', class='run-tag', filter='dropdown', filter_icon='runner'),
                  dict(key='tasks', label='Tasks', card='stat', type='num'), dict(key='datasets', label='Datasets', card='stat', type='num'),

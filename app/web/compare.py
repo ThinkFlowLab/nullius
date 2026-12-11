@@ -108,7 +108,7 @@ def _ratio(part, whole):
 
 
 # A difference's unit, as each row reads it.
-COUNT, SCORE, MINUTES = str, "{:.2f}".format, "{:.0f}m".format
+COUNT, SCORE, MINUTES = str, "{:.2f}".format, filters._runtime
 POINTS = lambda d: f"{d * 100:.0f} pp"
 
 
@@ -228,7 +228,7 @@ def summary_rows(jobs, baseline=True):
             row("cost", COST_LABEL, [filters._usd(j.total_cost_usd, k) for j, k in zip(jobs, kinds)],
                 [j.total_cost_usd for j in jobs], "lower", COST_HINT, allow_single=True, unit=filters._usd),
             row("wall_time", "Wall time",
-                [f"{j.duration_min:.0f}m" if j.duration_min else "—" for j in jobs],
+                [filters._runtime(j.duration_min) if j.duration_min else "—" for j in jobs],
                 [j.duration_min for j in jobs], "lower", unit=MINUTES),
         ]),
         *group("Latency", latency),
@@ -387,7 +387,7 @@ def chart(rows, columns, jobs, style, keys):
     its colour its column's place; None while a key names no row of this comparison."""
     if not all(k in rows for k in keys):
         return None
-    names = [" · ".join(filter(None, (j.agent_label or j.job_id, j.model_label))) for j in jobs]
+    names = [" · ".join(filter(None, (shared.names().agent(j.agent_label) or j.job_id, j.model_label))) for j in jobs]
 
     def value(row, n, i):
         v, check = row["values"][i], jobs[i].is_control
@@ -502,7 +502,7 @@ def compare():
         n_differing=view.n_differing, n_shared=view.shared_tasks,
         picks=values, cohort=view.cohort, view=tasks_view, add=to(values + [columns[-1]["ref"].workspace + ":"]),
         lists={n: _options(n, baseline) for n in dict.fromkeys(c["ref"].workspace for c in columns)},
-        baseline=baseline, benchmarks=[b.title if b else "—" for b in (_benchmark(j.dataset)[0] for j in chosen)],
+        baseline=baseline, datasets=[shared.names().parts(j.dataset, j.identity.get("benchmark", "")) for j in chosen],
         order_grouped=grouped, order_alternating=alternating,
         n_agents=len(by_agent), keep=keep,
         judgement=tasks_view == "tasks" and _judgement(view), csrf=shared._csrf_token(),
@@ -548,25 +548,12 @@ def _runs(name):
     return memo[name]
 
 
-def _benchmark(dataset):
-    """A recorded dataset's catalogue benchmark and dataset entry, None for either the catalogue lacks."""
-    cat = shared._catalog_cached()
-    d = cat and next((d for d in cat.datasets if dataset and dataset in (d.key, d.registry, d.hub)), None)
-    return d and cat.benchmark(d.benchmark), d
-
-
-def _where(dataset):
-    """A recorded dataset as the catalogue names it, "Benchmark / Dataset", else its own name."""
-    b, d = _benchmark(dataset)
-    return (b.title if b.title == d.title else f"{b.title} / {d.title}") if b else shared.dataset_title(dataset) or "—"
-
-
 def _options(name, dataset=""):
     """A column's run list from the workspace ``name``: newest launch first, ``dataset``'s runs before the rest
     (``same`` of them), a run sharded over several machines once."""
     from nullius.compare import comparison
     runs = [{"value": comparison.RunRef(name, job.job_id).value, "id": job.job_id, "launch": launch.key,
-             "agent": job.agent_label or "—", "model": job.model_label or "", "where": _where(job.dataset),
+             "agent": shared.names().agent(job.agent_label) or "—", "model": job.model_label or "", "where": shared.dataset_title(job.dataset, job.identity.get("benchmark", "")) or "—",
              "dataset": job.dataset, "date": filters._dt(job.started_at), "check": job.is_control,
              "shards": len(job.merged_from) or len(ids)}
             for launch, job, ids, _ in _runs(name)]

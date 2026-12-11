@@ -141,7 +141,7 @@
     };
     const step = entry => {
       const node = button('', () => { searchInput.value = ''; change({kind: 'all', q: '', step: String(entry.step_id), position: null, page: 1, section: null, chunk: 0}); }, false, 'call-item');
-      node.append(el('span', 'call-item-kind mono', `#${entry.step_id} ${entry.source || ''}`), el('span', 'call-item-preview', entry.preview));
+      node.append(el('span', 'call-item-kind mono', `#${entry.step_id} ${entry.source_label || entry.source || ''}`), el('span', 'call-item-preview', entry.preview));
       return node;
     };
     const textWindow = content => {
@@ -264,7 +264,7 @@
         history.replaceState(null, '', current);
         reader.querySelectorAll('[data-kind]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.kind === data.kind)));
         if (data.view === 'calls') { renderCalls(data); return; }
-        status.textContent = `${number(data.matches)} of ${number(data.total)} source steps${data.query ? ` match “${data.query}”` : ''}. ${data.notice || 'Select a row to keep its message and tools together.'}`;
+        status.textContent = `${number(data.matches)} of ${number(data.total)} steps${data.query ? ` match “${data.query}”` : ''}. ${data.notice || 'Select a row to keep its message and tools together.'}`;
         reader.querySelectorAll('[data-kind]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.kind === data.kind)));
         indexHost.replaceChildren();
         data.rows.forEach(row => {
@@ -272,7 +272,7 @@
           item.dataset.position = row.position;
           item.setAttribute('aria-current', String(row.position === data.selected?.position));
           const meta = el('span', 'reader-row-meta');
-          meta.append(el('span', 'mono', `#${row.step_id}`), el('span', '', row.source || 'Unspecified'));
+          meta.append(el('span', 'mono', `#${row.step_id}`), el('span', '', row.source_label || row.source || 'Unspecified'));
           if (row.tools) meta.append(el('span', '', `${row.tools} tool${row.tools === 1 ? '' : 's'}`));
           if (row.errors) meta.append(el('span', 'reader-error', `${row.errors} !`));
           item.append(meta, el('span', 'reader-row-preview', row.preview)); indexHost.append(item);
@@ -284,7 +284,7 @@
         const chosen = data.selected;
         if (!chosen) { selectedHost.append(el('p', 'muted', data.notice || 'No steps match.')); return; }
         const header = el('div', 'reader-step-nav');
-        const info = el('div'); info.append(el('h3', '', `Step ${chosen.step_id} · ${chosen.source || 'Unspecified source'}`));
+        const info = el('div'); info.append(el('h3', '', `Step ${chosen.step_id} · ${chosen.source_label || chosen.source || 'Unspecified source'}`));
         const facts = [`${chosen.match_number} of ${data.matches} matching steps`];
         if (chosen.timestamp) facts.push(chosen.timestamp);
         if (chosen.duration !== null) facts.push(`${chosen.duration.toFixed(2)}s until the next source step`);

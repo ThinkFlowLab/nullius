@@ -128,7 +128,7 @@ def column(job: parse.Job, cohort: str) -> dict:
     return {
         "job_id": job.job_id, "dir": job.dir, "dataset": job.dataset,
         "model": job.model_name, "model_label": job.model_label,
-        "configuration": job.configuration_name, "reasoning_effort": job.reasoning_effort, "agent": job.agent_label, "kind": job.kind,
+        "configuration": job.configuration_name, "reasoning_effort": job.reasoning_effort, "agent": job.agent_label, "setup": job.agent_label, "kind": job.kind,
         "is_control": job.is_control, "wheels": job.identity.get("wheels") or [],
         "counts": job.counts, "totals": totals_of(job, cohort),
     }
@@ -173,7 +173,7 @@ def _cell(key: str, value) -> str:
     if key == "mean_score":
         return f"{value:.2f}"
     if key == "duration_min":
-        return f"{value:.0f}m"
+        return parse.took(value * 60)
     if any(key == name for name, _, _ in LATENCY):
         return parse.lasted(value)
     return str(value)

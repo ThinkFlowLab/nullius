@@ -81,6 +81,20 @@ class LeaderboardRoutes(unittest.TestCase):
         for gone in ("/scoring", "/api/scoring", "/api/leaderboard/comparison"):
             self.assertEqual(self.client.get(gone).status_code, 404, gone)
 
+    def test_a_named_reference_agent_has_the_same_row_on_the_page_api_and_command(self):
+        from tests.test_leaderboard_board import procedure
+        self.run_of("codex", "catalogue", {"a": "resolved"})
+        reference = self.run_of("codex", "reference", {"a": "resolved", "b": "agent_error"})
+        self.jobs[-1] = procedure(reference, "agent", "GAIA reference", "reference")
+        response = self.client.get("/api/leaderboard")
+        self.assertEqual(response.status_code, 200)
+        document = response.get_json()
+        setup = next(r for r in document["rows"] if r["agent"] == "setup:agent:gaia:reference")
+        self.assertEqual((setup["name"], setup["runs"], setup["evaluated"]), ("GAIA · GAIA reference", ["reference"], 2))
+        self.assertEqual(json.loads(self.text("--json"))["rows"], document["rows"])
+        self.assertIn("GAIA reference", self.text())
+        self.assertIn("GAIA reference", self.client.get("/leaderboard").get_data(as_text=True))
+
     def test_page_and_command_agree_whatever_is_asked_without_eager_trace_loads(self):
         self.run_of("codex", "one", {"a": "resolved", "b": "agent_error", "c": "resolved"})
         self.run_of("goose", "two", {"a": "resolved", "b": "resolved"})
@@ -199,8 +213,8 @@ class LeaderboardRoutes(unittest.TestCase):
         # a task attempted three times at $1 costs $1 per attempt, and each family counts its own attempts
         # in the page's names, order and formats
         self.assertEqual((said("  Capabilities per attempt"), said("  Domains per attempt")),
-                         ("  Capabilities per attempt: Steps – (0 observed) · Time 0m 40s (3 observed) · Tool calls – (0 observed) · Cost $1.00 (3 observed)",
-                          "  Domains per attempt: Steps – (0 observed) · Time 0m 40s (6 observed) · Tool calls – (0 observed) · Cost $5.50 (6 observed)"))
+                         ("  Capabilities per attempt: Steps – (0 observed) · Time 40s (3 observed) · Tool calls – (0 observed) · Cost $1.00 (3 observed)",
+                          "  Domains per attempt: Steps – (0 observed) · Time 40s (6 observed) · Tool calls – (0 observed) · Cost $5.50 (6 observed)"))
         self.assertIn("time or cost per attempt", self.client.get("/leaderboard").get_data(as_text=True))
 
     def weigh(self, body, **query):

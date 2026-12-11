@@ -32,8 +32,8 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `browsecomp@652c89d` (default) | Original · No agent · Like the paper or Any of your choice | `asked_as` |
-| `browsecomp@grading-fix` | Original · No agent · Like the paper or Any of your choice | `asked_as` |
+| `browsecomp@652c89d` (default) | Model only · Like the paper or Any of your choice | `asked_as` |
+| `browsecomp@grading-fix` | Model only · Like the paper or Any of your choice | `asked_as` |
 
 - `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 

@@ -543,6 +543,21 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertIn('href="/trial/demo-x3/', opened["drawer"])                          # the drawer links to its trial
         self.assertIn(escape(running[0]["task"].split("__")[-1]), opened["drawer"])
 
+    def test_renderer_names_a_timeout_as_results_does(self):
+        """A timeout and an agent error end as Execution error on Results: one chip, counting both, and one filter."""
+        at = lambda n: f"2026-09-12T18:00:{n:02d}Z"
+        line = lambda n, event, trial=None, **d: json.dumps({"ts": at(n), "seq": n, "job": "j", "trial": trial, "event": event, **d})
+        feed = [line(1, "job.start", n_total=2, n_concurrent=2)] + [line(2 + i, "trial.phase", f"u{i}", phase="agent_run") for i in range(2)]
+        feed += [line(10, "trial.end", "u0", outcome="timeout"), line(11, "trial.end", "u1", outcome="agent_error")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "events.jsonl")
+            path.write_text("\n".join(feed) + "\n")
+            s = live.load(path).snapshot()
+        out = self.render(s)
+        self.assertEqual(re.sub(r"\s+", " ", visible(out["legend"])), "Resolved 0 Failed verification 0 Execution error 2")
+        self.assertEqual(out["legend"].count('data-filter="agent_error"'), 1)
+        self.assertNotIn("data-filter=\"timeout\"", out["legend"])
+
     def test_renderer_draws_a_scored_trial_by_its_band(self):
         """A full, two partial and a zero score, a score missing, an infra error and one trial running, folded from a
         feed, then drawn: a chip, a colour and a form per band, the full count beside the mean, and a Score column."""
@@ -656,7 +671,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         """Both numbers when both are known: a bar and "37 of 100", then the calls of the cap."""
         out = self.running_with(step=37, step_limit=100, calls=41, calls_limit=100)
         flight = visible(out["flight"])
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 37 of 100 41 of 100 182.4k", flight)
+        self.assertIn("telecom-0 execution 2m 40s of 1h 00m 37 of 100 41 of 100 182.4k", flight)
         self.assertIn("width:37.0%", out["flight"])
         self.assertIn(">Steps<", out["flight"]); self.assertIn(">Model calls<", out["flight"])
         drawer = visible(out["drawer"])
@@ -676,15 +691,15 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
                              ({"calls": 41, "calls_limit": 100}, "41 of 100"), ({"calls": 1, "calls_limit": 100}, "1 of 100")):
             with self.subTest(fields):
                 out = self.running_with(**fields)
-                self.assertRegex(visible(out["flight"]), rf"2:40 of 1:00:00 8 {said} 182\.4k")   # no step limit: the bare step
+                self.assertRegex(visible(out["flight"]), rf"2m 40s of 1h 00m 8 {said} 182\.4k")   # no step limit: the bare step
                 self.assertNotIn(" steps", visible(out["flight"]))
         none = self.running_with(calls=None)
         self.assertNotIn("calls", visible(none["flight"])); self.assertNotIn("Model calls", none["drawer"])
 
     def test_renderer_says_the_limits_time_only_where_the_phase_has_one(self):
         timed, open_ended = self.running_with(), self.running_with(timeout_sec=None)
-        self.assertIn("agent run 2:40 of 1:00:00", visible(timed["flight"])); self.assertIn("agent run, 2:40 of 1:00:00", visible(timed["drawer"]))
-        self.assertIn("agent run 2:40 8", visible(open_ended["flight"])); self.assertIn("agent run, 2:40 · my-agent", visible(open_ended["drawer"]))
+        self.assertIn("execution 2m 40s of 1h 00m", visible(timed["flight"])); self.assertIn("execution, 2m 40s of 1h 00m", visible(timed["drawer"]))
+        self.assertIn("execution 2m 40s 8", visible(open_ended["flight"])); self.assertIn("execution, 2m 40s · my-agent", visible(open_ended["drawer"]))
         self.assertNotIn("of —", visible(open_ended["flight"])); self.assertNotIn("no limit", open_ended["drawer"])
 
     def test_renderer_draws_a_feed_without_the_runners_counts_as_before(self):
@@ -698,7 +713,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
                 self.assertNotRegex(visible(out["flight"]), r"\d+ (of \d+ )?(calls?|steps)\b")
                 self.assertNotIn("Model calls", out["flight"] + out["drawer"]); self.assertNotIn("lb-steps", out["flight"])
                 self.assertNotRegex(visible(out["drawer"]), r"Steps \d+ of")
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 8 182.4k", visible(self.running_with()["flight"]))   # the base's words
+        self.assertIn("telecom-0 execution 2m 40s of 1h 00m 8 182.4k", visible(self.running_with()["flight"]))   # the base's words
 
     def test_renderer_reads_harbors_recorded_run(self):
         s = json.loads((FIXTURE / "harbor-oracle-x4" / "expected.json").read_text())
@@ -755,9 +770,9 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertEqual((s["tokens_per_sec"], s["eta_sec"]), (126100 / 30, 92.0))
         out = self.render(s)
         self.assertIn("4.2k tokens / s, last 30 s", visible(out["meta"]))
-        self.assertIn("wall 20:00 per trial", visible(out["meta"]))
+        self.assertIn("wall 20m 00s per trial", visible(out["meta"]))
         self.assertIn("795.5k tokens (590.0k cached, 10.5k out)", visible(out["meta"]))
-        self.assertEqual(out["head"], "started 10:00:00, 6:00 elapsed")
+        self.assertEqual(out["head"], "started 10:00:00, 6m 00s elapsed")
         stats = visible(out["stats"])
         self.assertIn("Done 2 /5 Running 2 Queued 1 Rate 0.3 /min", stats)
         self.assertNotIn("ETA", stats)                                          # no ETA card: a guess, not a count
@@ -765,8 +780,8 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertNotIn("spent", out["meta"]); self.assertNotIn("$0", self.board(out))   # cost not reported: left out
         # phase and time in phase against its limit, counters, the outcomes as chips
         flight = visible(out["flight"])
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 8 182.4k", flight)
-        self.assertIn("Resolved 1", visible(out["legend"])); self.assertIn("Unresolved 1", visible(out["legend"]))
+        self.assertIn("telecom-0 execution 2m 40s of 1h 00m 8 182.4k", flight)
+        self.assertIn("Resolved 1", visible(out["legend"])); self.assertIn("Failed verification 1", visible(out["legend"]))
         self.assertIn('aria-label="tau3-banking_knowledge-task-002: queued"', out["tiles"])
         # the activity line, redacted on read: the key is on the feed, not on the board
         self.assertIn('tool call tau3-runtime_send_message_to_user token=<span class="lb-red">[REDACTED]</span>', out["flight"])
@@ -811,7 +826,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertNotIn("tie", text.replace("A tie names nobody", "")); self.assertNotIn('class="lb-win"', early["winners"])
         self.assertEqual(visible(early["lanesLine"]).count("0 won"), 2)
         self.assertNotIn("tokens / s", early["meta"])                                  # nothing in the window: no rate, not 0
-        self.assertIn("wall 20:00 per trial", visible(early["meta"]))
+        self.assertIn("wall 20m 00s per trial", visible(early["meta"]))
 
     def test_renderer_marks_a_finished_job(self):
         s = json.loads((FIXTURE / "expected.json").read_text())

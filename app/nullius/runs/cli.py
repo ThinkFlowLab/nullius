@@ -37,7 +37,7 @@ import sys
 from dataclasses import asdict
 from datetime import datetime
 
-from nullius.runs import parse
+from nullius.runs import names as run_names, parse
 from nullius.standard.calls import exchanges
 from nullius.traces import calls as by_call, trajectory
 
@@ -80,7 +80,7 @@ def job_row(job: parse.Job) -> dict:
         "dataset": job.dataset,
         "model": job.model_name, "model_label": job.model_label,
         "configuration": job.configuration_name, "reasoning_effort": job.reasoning_effort,
-        "agent": job.agent_label,
+        "agent": job.agent_label, "setup": job.agent_label,
         "kind": job.kind,
         "state": job.state,
         "n_trials": len(job.trials),
@@ -166,11 +166,11 @@ def trial_detail(job: parse.Job, trial: parse.Trial) -> dict:
         "error": traj.error, "n_steps": traj.n_steps, "n_tool_calls": traj.n_tool_calls,
         "n_failed_calls": traj.n_failed_calls, "category_freq": dict(traj.category_freq),
         "files_touched": list(traj.files_touched), "final_metrics": traj.final_metrics,
-        "has_step_clock": traj.has_step_clock, "last_agent_message": traj.last_agent_message,
+        "setup": traj.setup, "has_step_clock": traj.has_step_clock, "last_agent_message": traj.last_agent_message,
         "total_reasoning_tokens": traj.total_reasoning_tokens,
     }
     doc["steps"] = [{
-        "step_id": s.step_id, "source": s.source, "timestamp": s.timestamp, "dur": s.dur,
+        "step_id": s.step_id, "source": s.source, "source_label": s.source_label, "timestamp": s.timestamp, "dur": s.dur,
         "message": s.message,
         "tool_calls": [{"name": c["name"], "category": c["category"], "target": c["target"],
                         "failure": c["failure"], "obs_bytes": c["obs_bytes"]} for c in s.tool_calls],
@@ -181,10 +181,6 @@ def trial_detail(job: parse.Job, trial: parse.Trial) -> dict:
 def _first_line(text: str, width: int = 96) -> str:
     line = (text or "").strip().splitlines()[0] if (text or "").strip() else ""
     return line if len(line) <= width else line[:width - 1] + "…"
-
-
-def _secs(value) -> str:
-    return "—" if value is None else f"{value:.2f}s"
 
 
 def _latency_lines(latency: dict) -> list:
@@ -244,9 +240,9 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     thought = (doc["trajectory"] or {}).get("total_reasoning_tokens")
     print(f"  usage: input {t.n_input_tokens} · cached {t.n_cache_tokens} · "
           f"output {t.n_output_tokens}{'' if thought is None else f' (reasoning {thought})'} · cost {cost} (estimated)")
-    print(f"  time: total {_secs(t.dur_total)} · env {_secs(t.dur_env)} · "
-          f"setup {_secs(t.dur_agent_setup)} · agent {_secs(t.dur_agent)} · "
-          f"verifier {_secs(t.dur_verifier)}")
+    print(f"  time: total {parse.secs(t.dur_total)} · env {parse.secs(t.dur_env)} · "
+          f"setup {parse.secs(t.dur_agent_setup)} · execution {parse.secs(t.dur_agent)} · "
+          f"verifier {parse.secs(t.dur_verifier)}")
     for line in _latency_lines(t.latency) + _role_lines(t.by_role) + _network_lines(t.network_tier, t.narrowed, doc["traffic"]):
         print(line)
     print(f"  evidence: trajectory {'recorded' if t.has_trajectory else 'absent'} · "
@@ -274,7 +270,7 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
         text = _first_line(s["message"]) if s["message"] and s["message"] != "(tool use)" else ""
         body = " · ".join(x for x in (text, calls) if x)
         dur = "" if s["dur"] is None else f"  {s['dur']:.2f}s"
-        print(f"    {s['step_id']:>{width}} {s['source']:<6} {body}{dur}")
+        print(f"    {s['step_id']:>{width}} {s['source_label']:<9} {body}{dur}")
 
 
 def _request(trial: parse.Trial, n: int) -> int:
@@ -390,9 +386,10 @@ def _show(args) -> int:
     rate = lambda v: "—" if v is None else f"{100 * v:.0f}%"
     print(f"{job.job_id}")
     if agents:
-        print(f"  runs of its agents: {', '.join(agents)}")
-    print(f"  dataset {row['dataset'] or '—'} · model {row['model_label'] or '—'} · "
-          f"agent {row['agent'] or '—'} · {row['state']}")
+        print(f"  runs of its setups: {', '.join(agents)}")
+    names = run_names.Names()
+    print(f"  dataset {names.dataset(row['dataset'], job.identity.get('benchmark', '')) or '—'} · model {row['model_label'] or '—'} · "
+          f"setup {names.agent(row['setup']) or '—'} · {row['state']}")
     print(f"  {row['n_trials']} trial(s) of {row['n_planned']} planned: "
           f"resolved {row['n_resolved']} · infra {row['n_infra']} · "
           f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")

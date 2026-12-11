@@ -182,8 +182,34 @@ SETUPS = ("original", "model")
 
 
 def setup_label(bench, which):
-    """The catalogue has one upstream procedure; model choice is independent."""
-    return "Original"
+    """What the upstream procedure runs, independently of its model and driver method."""
+    original = (bench.get("setups") or {}).get("original") or {}
+    kind = setup_kind(bench)
+    if kind == "agent":
+        return original.get("reference_agent") or "Benchmark agent"
+    return "Model only" if kind == "model" else "Benchmark pipeline"
+
+
+def setup_kind(bench):
+    """Unclassified custom procedures remain pipelines; a named reference agent is explicit."""
+    original = (bench.get("setups") or {}).get("original") or {}
+    return original.get("answerer") or ("agent" if original.get("reference_agent") else "pipeline")
+
+
+EVALUATES = {"model": "Models", "agent": "Agents", "module": "Modules"}
+
+
+def evaluation_kind(bench):
+    """The catalogue's subject; compatibility still follows the benchmark's port family."""
+    family = bench.get("family") or "agent"
+    return "model" if family == "agent" and setup_kind(bench) == "model" else family
+
+
+def evaluation_kinds(bench):
+    """The default subject and the participants its ports accept, for catalogue filters and the CLI."""
+    kind = evaluation_kind(bench)
+    family = bench.get("family") or "agent"
+    return list(dict.fromkeys([kind, *([family] if bench.get("needs") else [])]))
 
 
 # The bound a control is held to unless it says otherwise: the null run reaches nothing, the reference everything.
@@ -1398,7 +1424,11 @@ def _setups(s) -> List[str]:
             bad.append(f"{w}.summary: what runs, in a sentence")
         allowed = {"summary"}
         if k == "original":
-            allowed |= {"models", "default", "served_as", "providers", "side_models", "units", "turn_seconds", "paper", "comparable", "reference_agent", "apis"}
+            allowed |= {"models", "default", "served_as", "providers", "side_models", "units", "turn_seconds", "paper", "comparable", "reference_agent", "apis", "answerer"}
+            if "answerer" in x and x["answerer"] not in ("model", "agent", "pipeline"):
+                bad.append(f"{w}.answerer: model, agent or pipeline")
+            if x.get("reference_agent") and x.get("answerer", "agent") != "agent":
+                bad.append(f"{w}.answerer: a reference_agent requires agent")
             if "reference_agent" in x and (not isinstance(x["reference_agent"], str) or not x["reference_agent"].strip()):
                 bad.append(f"{w}.reference_agent: the upstream agent's display name")
             models = x.get("models")
@@ -1565,7 +1595,8 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
     if family:
         return None, f"{mine['label']}'s code sends what {family} models refuse: {model} is one"
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
-    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": apis_of(bench, mine)}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
+    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": apis_of(bench, mine)}, "key": which,
+            "label": mine["label"] if mine else setup_label(bench, which), "answerer": orig.get("answerer") or ("agent" if mine else setup_kind(bench)),
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
             "turn_seconds": orig.get("turn_seconds"), "upstream": {}, "_kind": "upstream", "_ref": which,
             "_here": bench.get("_here", "")}, ""

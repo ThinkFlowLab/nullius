@@ -371,7 +371,7 @@ class ARunsTier(unittest.TestCase):
                 ({**held, "network": "allowlist", "network_allow": ["teleport"]}, recipes.defs(), "Allowlist: teleport: HOST[:PORT]", "network_hosts"),
                 ({**held, "network": ["model"]}, recipes.defs(), "offline, model only or an allowlist", None),
                 ({**held, "network": "model", "other": "original", "model_choice": "any"}, recipes.defs(own),
-                 "Original runs Fake bench's own scripts, whose network no tier holds", None)):
+                 "Benchmark pipeline runs Fake bench's own scripts, whose network no tier holds", None)):
             with self.subTest(kw=kw):
                 (error,) = recipe.compile(recipes.a_recipe(**kw), defs)["errors"]
                 self.assertEqual((error["step"], error.get("field")), (recipe.STEP["where"], field))

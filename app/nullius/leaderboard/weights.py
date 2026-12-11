@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from nullius.runs import parse
+
 MEASURES = (("steps", "Steps"), ("time", "Time"), ("calls", "Tool calls"), ("cost", "Cost"))
 
 
@@ -41,7 +43,7 @@ def amount(field, value):
         return f"${_half_up(value, 2)}" if value >= .1 or value == 0 else "<$0.0001" if value < .0001 else f"${_figures(value, 2)}"
     whole = int(_half_up(value, 0))
     # a time is rounded to the second before it is split, so 119.6 s reads 2m 00s
-    return f"{whole // 60}m {whole % 60:02d}s" if field == "time" else str(whole)
+    return parse.took(whole) if field == "time" else str(whole)
 
 
 def weight(value):

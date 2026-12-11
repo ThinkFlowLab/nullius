@@ -873,7 +873,7 @@ class RunIdentity(unittest.TestCase):
         self.assertEqual((first.network, first.network_tier, first.narrowed),
                          ({"tier": "allowlist", "narrowed": ["check", "web"]}, "Allowlist", ["Check", "Public web"]))
         row = lambda phase, host, **n: {"phase": phase, "host": host, "port": 443, "allowed": 0, "refused": 0, "unreachable": 0, **n}
-        whole = [row("Agent", "pypi.org", allowed=2), row("Agent", "example.com", refused=1),
+        whole = [row("Execution", "pypi.org", allowed=2), row("Execution", "example.com", refused=1),
                  row("Check", "tests.example", refused=1),           # its in-place check's
                  row("Check", "files.example", unreachable=1)]       # those let through first
         self.assertEqual(parse.traffic(j, first), {"rows": whole, "notes": []})
@@ -883,7 +883,7 @@ class RunIdentity(unittest.TestCase):
         with mock.patch.object(parse, "EGRESS_ROWS", 2):            # what the rows leave out is said
             self.assertEqual(parse.traffic(j, first), {"rows": whole[:2], "notes": [more]})
         with mock.patch.object(parse, "EGRESS_BYTES", 150):
-            self.assertEqual(parse.traffic(j, first), {"rows": [row("Agent", "pypi.org", allowed=1), *whole[2:]], "notes": [more]})
+            self.assertEqual(parse.traffic(j, first), {"rows": [row("Execution", "pypi.org", allowed=1), *whole[2:]], "notes": [more]})
         check = os.path.join(first.dir, "verifier", "egress.log")
         with open(check, "a") as f:
             f.write("\n".join([json.dumps({"event": "quiet", "refused": 2000}),      # its proxy stopped saying its refusals

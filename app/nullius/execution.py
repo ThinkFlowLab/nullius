@@ -1507,7 +1507,7 @@ class Execution:
                         mark = "✓" if ev.get("outcome") == "resolved" else "·" if ev.get("outcome") == "scored" else "✕"
                         lines.append((f"  {mark} {name} · {ev.get('task') or ev.get('trial')} · {ev.get('outcome')}"
                                       + (f" · reward {reward}" if reward is not None else f" · score {score:.3g}" if isinstance(score, (int, float)) else "")
-                                      + (f" · {int(secs // 60)}:{int(secs % 60):02d}" if secs else ""), at))
+                                      + (f" · {parse.took(secs)}" if secs else ""), at))
             except OSError:
                 continue
             # the lines and the position together, so a record saved meanwhile (_save) has neither or both

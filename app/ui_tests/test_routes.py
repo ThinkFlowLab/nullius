@@ -258,7 +258,7 @@ class Routes(unittest.TestCase):
         trial.dur_env, trial.dur_agent, trial.dur_verifier = 1, 2, 3
         with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
             for agent, duration, usage, total, tokens in (
-                ("fixture-agent", 135, (1000, 500, 900), "2.25m", "1.5k"),
+                ("fixture-agent", 135, (1000, 500, 900), "2m 15s", "1.5k"),
                 ("fixture-agent", None, (0, 0, 0), "—", "—"),
                 ("oracle", 0, (0, 0, 0), "0.00s", "0"),
             ):
@@ -268,7 +268,7 @@ class Routes(unittest.TestCase):
                     trial.n_input_tokens, trial.n_output_tokens, trial.n_cache_tokens = usage
                     html = self.get_ok("/job/active-run").get_data(as_text=True)
                     self.assertIn('title="sierra-research/tau3-bench__tau3-airline-0">tau3-airline-0</a>', html)
-                    self.assertRegex(html, rf'class="num tot run-total-time"><span class="mg"[^>]*>{re.escape(total)}</span></td>')
+                    self.assertRegex(html, rf'class="num nowrap tot run-total-time"><span class="mg"[^>]*>{re.escape(total)}</span></td>')
                     self.assertRegex(html, rf'class="num run-token-count"><span class="mg"[^>]*>{re.escape(tokens)}</span></td>')
                     self.assertIn('href="/trial/active-run/task-001"', html)
                     self.assertIn('role="region" aria-label="Trials in this run"', html)

@@ -46,7 +46,7 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `webarena-infinity` | Original · Browser Use · Like the paper or Any of your choice | `agent`, `browser`, `repetitions`, `use_vision` |
+| `webarena-infinity` | its own agents · Like the paper or Any of your choice | `agent`, `browser`, `repetitions`, `use_vision` |
 
 ## Options
 

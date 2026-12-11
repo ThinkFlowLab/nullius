@@ -81,7 +81,7 @@ class Pages(unittest.TestCase):
     def test_a_control_with_no_trajectory_still_draws_its_phases(self):
         control = self.page("trial-oracle-control")
         self.assertIn("Verify 6.72s", control)
-        self.assertIn("Agent 0.20s", control)                                  # the phases are the trial's, whatever else it recorded
+        self.assertIn("Execution 0.20s", control)                                  # the phases are the trial's, whatever else it recorded
         self.assertIn("No trajectory recorded for this trial.", control)
 
     def test_a_bracketed_task_shows_both_sides_and_one_missing_side_validates_nothing(self):

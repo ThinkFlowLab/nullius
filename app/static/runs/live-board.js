@@ -27,14 +27,15 @@
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const PHASES = ['env_setup', 'agent_setup', 'agent_run', 'verify'];
-  const PHASE_LABEL = {env_setup: 'env setup', agent_setup: 'agent setup', agent_run: 'agent run', verify: 'verify'};
-  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'timeout', 'budget', 'cancelled'];
-  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Unresolved', scored: 'Scored', agent_error: 'Agent error', infra_error: 'Infra error', cancelled: 'Cancelled', timeout: 'Timeout', budget: 'Spending cap'};
+  const PHASE_LABEL = {env_setup: 'env setup', agent_setup: 'preparation', agent_run: 'execution', verify: 'verify'};
+  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'budget', 'cancelled'];
+  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Failed verification', scored: 'Scored', agent_error: 'Execution error', infra_error: 'Infra error', cancelled: 'Run stopped', timeout: 'Execution error', budget: 'Spending cap'};
   // A scored trial the snapshot gives a band is drawn by it (scored-full, scored-partial, scored-zero); any other trial by its outcome.
   const BANDS = ['full', 'partial', 'zero'];
   const BAND_LABEL = {full: 'Full score', partial: 'Partial score', zero: 'Zero score'};
   const KINDS = OUTCOMES.flatMap(k => k === 'scored' ? BANDS.map(b => 'scored-' + b).concat(k) : [k]);
-  const kindOf = t => t.outcome === 'scored' && BANDS.includes(t.band) ? 'scored-' + t.band : t.outcome;
+  // Results groups a timeout under Execution error: one chip, one filter
+  const kindOf = t => t.outcome === 'scored' && BANDS.includes(t.band) ? 'scored-' + t.band : t.outcome === 'timeout' ? 'agent_error' : t.outcome;
   const kindClass = k => k.startsWith('scored-') ? 'lbo-scored sb-' + k.slice(7) : 'lbo-' + k;
   const kindLabel = k => k && k.startsWith('scored-') ? BAND_LABEL[k.slice(7)] : OUTCOME_LABEL[k];
   // two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)
@@ -50,11 +51,11 @@
   const FLIGHT_SHOWN = 12;      // past this many in flight, the nearest their limit come first and the rest wait behind a button
   const MANY_TILES = 60;        // past this many trials, the tiles are drawn smaller
 
+  // A duration as pages and commands print it (parse.took): "49s", "5m 11s", "1h 02m".
   function clock(sec) {
     if (sec == null || !isFinite(sec)) return '—';
-    sec = Math.max(0, Math.round(sec));
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
+    const t = Math.max(0, Math.round(sec)), m = Math.floor((t + 30) / 60), two = n => String(n).padStart(2, '0');
+    return t < 60 ? `${t}s` : t < 3600 ? `${Math.floor(t / 60)}m ${two(t % 60)}s` : `${Math.floor(m / 60)}h ${two(m % 60)}m`;
   }
   function count(n) {
     if (n == null) return '—';
