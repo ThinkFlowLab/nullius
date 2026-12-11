@@ -31,6 +31,9 @@ Then [read its results](results.md).
 | Where | **Hosts**: this machine or Settings hosts. **Sandboxes**: Boat VMs, within the account’s sizes and capacity. Choose isolation where available; VM benchmarks keep their own VM provider. In containers, **Network** narrows what the benchmark grants a unit and turns agents' web tools off ([a network tier](cli/run.md#a-network-tier)); not with an Original setup |
 | Review | One row per decision and the prerequisites. **Run** |
 
+**Evaluates** identifies the benchmark's primary subject: Models, Agents or Modules.
+A Models benchmark can still offer compatible agents in **Setup**.
+
 Original setups run on local processes or in Docker; Docker changes isolation only.
 A unit whose credential is unset is **not run**; an unset credential the driver
 needs to list the units stops the run.

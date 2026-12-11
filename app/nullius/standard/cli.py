@@ -250,7 +250,7 @@ def cmd_list(a):
             print(f"  {d.get('_ref') or d['key']:<18} {'Original only' if kind == 'benchmark' and not side else ('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'no port'}"
                   + (f" · {definitions.origin_of(d).capitalize()}" if kind != "module" else ""))
             if kind == "benchmark":
-                evaluates = ", ".join(definitions.EVALUATES[k] for k in definitions.evaluation_kinds(d))
+                evaluates = definitions.EVALUATES[definitions.evaluation_kind(d)]
                 setup = f" · setup {definitions.setup_label(d, 'original')}" if (d.get("setups") or {}).get("original") else ""
                 print(f"  {'':<18}   evaluates {evaluates}{setup}")
             cli_way = definitions.by_way(d, "cli") if kind == "agent" else d

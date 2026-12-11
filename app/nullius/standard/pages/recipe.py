@@ -151,7 +151,7 @@ def benchmarks(cat) -> List[dict]:
         tasks, unit = cat.tasks_of(b)
         out.append({"b": b, "datasets": cat.datasets_of(b), "tasks": tasks, "unit": unit,
                     "host": _machine_needs(b, d),
-                    "family": d.get("family") or "agent", "kind": _module_kind(d), "evaluates": definitions.evaluation_kinds(d),
+                    "family": d.get("family") or "agent", "kind": _module_kind(d), "evaluates": [definitions.evaluation_kind(d)],
                     "origins": origins(d) if d else [b.origin],
                     # another version's tasks, when its datasets count differently (``Catalog.in_version``)
                     "versions": {v: cat.tasks_of(b, cat.in_version(b, v)[1]) for v in b.versions}})

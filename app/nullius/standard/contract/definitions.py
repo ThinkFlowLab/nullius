@@ -214,13 +214,6 @@ def evaluation_kind(bench):
     return "model" if family == "agent" and setup_kind(bench) == "model" else family
 
 
-def evaluation_kinds(bench):
-    """The default subject and the participants its ports accept, for catalogue filters and the CLI."""
-    kind = evaluation_kind(bench)
-    family = bench.get("family") or "agent"
-    return list(dict.fromkeys([kind, *([family] if bench.get("needs") else [])]))
-
-
 # The bound a control is held to unless it says otherwise: the null run reaches nothing, the reference everything.
 EXPECT = {"nop": ("at_most", 0.0), "oracle": ("at_least", 1.0)}
 # How an agent is told where its model is - the relay - in its definition's

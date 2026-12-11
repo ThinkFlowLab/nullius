@@ -48,6 +48,9 @@ class AgentGrid(unittest.TestCase):
         _, cards = self.grid("gsm8k")
         self.assertEqual(list(cards)[0], "original")
         self.assertIn(">Model only</button>", cards["original"])                                    # named as its settings tab
+        compatible = [card for ref, card in cards.items() if ref.split("@", 1)[0] == "codex"]
+        self.assertTrue(compatible)                         # a Models subject still offers compatible agents
+        self.assertTrue(all('data-f-fit="fit&#10;"' in card and ' disabled' not in card for card in compatible))
         _, cards = self.grid("locomo@full")
         self.assertIn(">Benchmark pipeline</button>", cards["original"])                            # the version's, no commit
         for c in cards.values():                                                            # origin, protocol, source: filters
