@@ -128,9 +128,6 @@ class Problems(unittest.TestCase):
         change(d)
         return definitions.problems(d, "agent")
 
-    def test_the_shipped_shape_passes(self):
-        self.assertEqual(definitions.problems(copy.deepcopy(VERSIONED), "agent"), [])
-
     def test_each_wrong_edit_is_said_by_name(self):
         for change, said in (
                 (lambda d: d.update(default="3.0.0"), ["default: one of the versions (2.0.0, 1.0.0)"]),

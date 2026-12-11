@@ -40,8 +40,8 @@ class Onboarding(unittest.TestCase):
         self.assertIn('id="onb-open"', runs)                                             # the rail entry, shown once asked
         self.assertIn('data-onb="dismiss"', runs)                                        # and its ×, which removes it unfinished
         settings = self.get("/settings?embedded=1").get_data(as_text=True)
-        self.assertIn('href="#general" data-section="general"', settings)             # Settings' General tab
-        self.assertIn('data-onb="replay"', settings)                                     # replays the onboarding
+        self.assertIn('href="#general" data-section="general"', settings)
+        self.assertIn('data-onb="replay"', settings)
         self.assertIn('data-onb="restore"', settings)                                    # and brings a removed checklist back
 
     def test_the_checklist_holds_no_key(self):

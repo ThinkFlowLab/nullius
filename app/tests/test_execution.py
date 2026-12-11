@@ -161,7 +161,7 @@ class Here(Base):
         ex.log("uv: ~/.local/bin/uv")
         self.assertEqual(ex.lines[-1], "uv: ~/.local/bin/uv")
         keyed = execution.Execution(execution.Plan(name="k", script="true"), root=str(self.tmp), env={"MODEL_API_KEY": "sk-local-0123456789"})
-        self.assertEqual(keyed._key, "sk-local-0123456789")                                  # a key set is the key sent
+        self.assertEqual(keyed._key, "sk-local-0123456789")
 
     def test_a_relative_task_folder_is_the_one_the_check_found(self):
         """The check reads a relative folder from where the server runs; the
@@ -777,7 +777,7 @@ class KeyCutShort(LocalHost):
                         ex = self.wait(execution.Execution(plan, root=str(root), key=self.KEY, url=self.URL).start())
                     self.assertEqual(ex.state, "done", ex.lines)
                     self.assertEqual(marker.read_text().strip(), f"cursor={secret}" if runner == "harbor" else "cursor=none")
-                    self.assertNotIn(secret, "\n".join(ex.lines))                                      # redacted from the log
+                    self.assertNotIn(secret, "\n".join(ex.lines))
 
     def test_only_a_standard_run_on_boat_is_handed_the_boat_key(self):
         # the Boat key starts VMs: over stdin to the standard run that uses it, never inherited by any other

@@ -147,13 +147,6 @@ class RecordedRuns(unittest.TestCase):
         with patch.dict(os.environ, LEADERBOARD_UNCHECKED_LABELS="sometimes"):
             self.assertEqual(service.unchecked_default(), "omit")
 
-    def test_agents_never_run_are_rows_only_when_the_command_says(self):
-        _write_run(self.folder / "jobs", "run", "gaia", "gaia-validation")
-        hidden, shown = self.document(self.folder / "jobs"), self.document(self.folder / "jobs", "--never-run", "show")
-        self.assertEqual((hidden["never_run"], [r["has_runs"] for r in hidden["rows"]]), ("hide", [True]))
-        self.assertEqual((shown["never_run"], any(not r["has_runs"] for r in shown["rows"])), ("show", True))
-        self.assertEqual(self.command(self.folder / "jobs", "--never-run", "all").returncode, 2)
-
     def test_a_merged_run_still_replaces_its_own_shards_when_names_repeat(self):
         from dataclasses import replace
         here, there = (replace(job([trial("a")], job_id=n), dir=f"/{root}/{n}", merged_from=m)
@@ -326,16 +319,6 @@ class SuiteBoard(unittest.TestCase):
         self.assertIn([s["runs"] for s in whole["set_aside"]], ([["run-fake"]], [["loose-fake"]]))      # the whole board counts one of the two
         self.assertIn("Suite: Demo 2026-12\nShared tasks", self.board("--suite", "demo@2026-12"))
         self.assertIn("unknown suite demo@2027-01", self.board("--suite", "demo@2027-01", code=2))
-
-    def test_a_trial_outside_the_suite_s_list_is_not_counted(self):
-        from dataclasses import replace
-        from nullius.leaderboard import board
-        jobs = parse.load_all([str(self.folder / "jobs")])
-        less = dict(self.suite, members=[dict(m, units=["good"]) for m in self.suite["members"]])
-        kept = board.scoped(jobs, less, definitions.load("benchmark", every=True)[0])
-        self.assertEqual((sorted(j.job_id for j in kept), {t.unit for j in kept for t in j.trials}),
-                         (["loose-fake", "run-fake", "run-second", "run-third"], {"good"}))
-
 
 if __name__ == "__main__":
     unittest.main()

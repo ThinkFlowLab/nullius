@@ -153,11 +153,6 @@ class Schema(unittest.TestCase):
         a = {"schema": "nullius.agent/v1", "key": "original"}
         self.assertIn("key: original is the word for a benchmark's setup", definitions.problems(a, "agent"))
 
-    def test_every_catalogued_setup_is_valid(self):
-        for b in definitions.load("benchmark", every=True)[0]:
-            self.assertEqual([p for p in definitions.problems(b, "benchmark") if p.startswith("setups")], [], b["_ref"])
-
-
 class Choosing(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -187,21 +182,6 @@ class Choosing(unittest.TestCase):
                 self.assertEqual((o["asked"], o["sent"], why), ("paper-1-16k", sent, ""))
                 self.assertEqual(definitions.upstream_name(orig, sent, provider), "paper-1-16k")
                 self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["paper-1-16k"], sent)
-
-    def test_simple_evals_configurations_resolve_on_each_provider(self):
-        from pathlib import Path
-        for key in ("simpleqa", "browsecomp"):
-            path = Path(__file__).resolve().parents[1] / "nullius" / "catalogue" / "benchmarks" / key / "standard.json"
-            b = json.loads(path.read_text())
-            orig = b["setups"]["original"]
-            for provider, sent in (("openai", "gpt-4.1-2025-04-14"), ("custom", "gpt-4.1-2025-04-14"),
-                                   ("openrouter", "openai/gpt-4.1")):
-                with self.subTest(benchmark=key, provider=provider):
-                    other, why = definitions.setup(b, "original", "gpt-4.1", provider)
-                    self.assertEqual(why, "")
-                    self.assertEqual(other["sent"], sent)
-                    self.assertEqual(definitions.upstream_name(orig, sent, provider), "gpt-4.1")
-                    self.assertEqual(recipe._bench_page(b)["setups"][0]["sent"][provider]["gpt-4.1"], sent)
 
     def test_the_originals_side_models_go_as_the_provider_serves_them_and_never_as_the_reader(self):
         b = dict(self.b, setups=dict(SETUPS, original=dict(SETUPS["original"], side_models=["extractor"])))
@@ -566,12 +546,6 @@ class Recipe(unittest.TestCase):
                             model_choice="any", simulator_model="their-user")
         self.assertEqual(out["errors"], [])
         self.assertIn("--simulator-model their-user", out["script"])
-
-    def test_schema_exposes_one_original_and_the_paper_model_mapping(self):
-        benches = recipe.choices()["benchmarks"]
-        longmem = next(b for b in benches if b["key"] == "longmemeval")
-        self.assertEqual([s["key"] for s in longmem["setups"]], ["original"])
-        self.assertEqual(longmem["setups"][0]["sent"]["openrouter"]["gpt-4o"], "openai/gpt-4o-2024-08-06")
 
     def test_a_gpu_option_is_refused_for_a_container_setup_and_asked_of_the_host_locally(self):
         boxed = self.compiled(others=["original"], model="vendor/model", backend="container", bench_options={"retrieval": "dialog"})

@@ -292,7 +292,7 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertEqual(costs, ["$2.00", "—"])
         self.assertNotIn("$0.00", side)
 
-    # ---- columns: N of them, in the URL's order, the first the baseline ----
+    # columns: N of them, in the URL's order, the first the baseline
 
     def another(self, job_id, workspace="foreign", **kw):
         """A copy of the right run under ``job_id``, added to ``workspace``."""
@@ -462,7 +462,7 @@ class ComparisonRoutes(unittest.TestCase):
         self.addCleanup(response.close)
         self.assertEqual(query(response.location)["view"], ["tasks"])
 
-    # ---- the chart: the side table's summary rows, drawn, a card a chart ----
+    # the chart: the side table's summary rows, drawn, a card a chart
 
     @staticmethod
     def chart_of(body):

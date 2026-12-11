@@ -373,7 +373,7 @@ class Held(Port):
         ids = [c.start("click", x=1, y=1), c.start("screenshot"), c.start("step", actions=[], files=["none"]),
                c.start("move", x=2, y=2)]
         deadline = time.monotonic() + 10
-        while len(c.got) < len(ids) and time.monotonic() < deadline:   # read the answers as they come
+        while len(c.got) < len(ids) and time.monotonic() < deadline:
             with contextlib.suppress(AssertionError):
                 c.answer(-1, 0.1)
         self.assertEqual(list(c.got), ids)

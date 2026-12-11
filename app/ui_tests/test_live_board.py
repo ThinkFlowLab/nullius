@@ -237,7 +237,6 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('aria-controls="view-results" aria-selected="true"', html)
             self.assertIn('id="view-live" aria-labelledby="tab-live" hidden', html)
 
-    # -- launched, not started ------------------------------------------------
     def test_a_launched_job_is_listed_as_preparing_and_its_page_waits_for_the_feed(self):
         launched = self.root / "launched-run"
         write_json(launched / "config.json", {"agents": [{"name": "my-agent", "model_name": "m"}],
@@ -315,7 +314,7 @@ class LiveBoard(unittest.TestCase):
             r3 = self.client.get("/runs/pulse"); self.addCleanup(r3.close)
             self.assertNotEqual(after_launch, r3.get_json()["signature"])     # the feed grew
             r4 = self.client.get("/runs/pulse"); self.addCleanup(r4.close)
-            self.assertEqual(r3.get_json()["signature"], r4.get_json()["signature"])   # nothing changed: same signature
+            self.assertEqual(r3.get_json()["signature"], r4.get_json()["signature"])   # nothing changed
 
     def test_a_feed_with_only_job_prepare_puts_the_preparation_window_on_the_board(self):
         """Harbor's launcher writes job.prepare at Run: the page shows the board
@@ -509,7 +508,6 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         subprocess.run([self.node, "-e", script, str(APP_DIR / "static/runs/live-board.js")],
                        capture_output=True, text=True, check=True)
 
-    # -- the renderer, executed --------------------------------------------
     def render(self, snapshot, **opts):
         if not self.node:
             self.skipTest("node not available")
@@ -593,7 +591,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         lit = re.findall(r'class="lb-tile [^"]*?(?<! dim)" data-trial="([^"]+)"', zero["tiles"])
         self.assertEqual(lit, ["u2"])                                                            # the filter keeps the zeros alone
         self.assertEqual(re.findall(r'<tr class="lb-row (?:lb-ended)?" data-trial="([^"]+)"', zero["flight"]), ["u2"])
-        # a scored snapshot without bands (one score off the scale, or an older server): one chip, as before
+        # a scored snapshot without bands (one score off the scale, or an older server): one chip
         plain = self.render(dict(s, trials=[{k: v for k, v in t.items() if k != "band"} for t in s["trials"]]))
         self.assertEqual(visible(plain["legend"]), "Scored 5 Infra error 1")
         self.assertNotIn("Full score", visible(plain["stats"])); self.assertNotIn("sb-", plain["tiles"] + plain["flight"])
@@ -693,7 +691,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
                              ({"calls": 41, "calls_limit": 100}, "41 of 100"), ({"calls": 1, "calls_limit": 100}, "1 of 100")):
             with self.subTest(fields):
                 out = self.running_with(**fields)
-                self.assertRegex(visible(out["flight"]), rf"2m 40s of 1h 00m 8 {said} 182\.4k")   # no step limit: the bare step, as before
+                self.assertRegex(visible(out["flight"]), rf"2m 40s of 1h 00m 8 {said} 182\.4k")   # no step limit: the bare step
                 self.assertNotIn(" steps", visible(out["flight"]))
         none = self.running_with(calls=None)
         self.assertNotIn("calls", visible(none["flight"])); self.assertNotIn("Model calls", none["drawer"])
@@ -761,7 +759,6 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         after = self.render(json.loads((FIXTURE / "harbor-prepare-x4" / "expected.json").read_text()))
         self.assertIn("4<small>/4</small>", after["stats"]); self.assertTrue(after["finished"])
 
-    # -- rate, ETA and the leader states, as the text a user reads -----------
     def test_renderer_shows_rate_and_eta_as_text_beside_phase_counters_outcome_and_activity(self):
         # rate-eta: hand-written so that one snapshot carries everything the
         # board can say — a measured rate (126100 tokens over the 30 s window →

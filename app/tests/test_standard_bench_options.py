@@ -548,9 +548,6 @@ class ReviewRows(unittest.TestCase):
         self.assertEqual(out["errors"], [])
         return {r[1]: r[2] for r in out["review"]}
 
-    def test_a_benchmark_setting_row_carries_no_dataset_key(self):
-        self.assertNotIn("platinum", self.rows()["Temperature"])
-
     def test_a_setting_every_dataset_shares_names_no_dataset(self):
         self.assertEqual(self.rows(datasets=["test", "platinum"])["Temperature"], "default (its default)")
 

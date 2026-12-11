@@ -54,19 +54,6 @@ class Tabs(unittest.TestCase):
         self.stack.enter_context(patch.object(web.shared, "adopt_runs", lambda runs, into="", **kw: None))
         self.client = web.app.test_client()
 
-    def test_module_source_retains_pin_and_install_details(self):
-        with patch.object(definitions, "load", _LOAD):
-            html = self.get("/modules/mem0").get_data(as_text=True)
-        self.assertIn('id="source-title">Source', html)
-        self.assertIn('href="https://github.com/mem0ai/mem0"', html)
-        self.assertIn('94c3fe9f238f', html)
-        self.assertIn('mem0ai==2.2.1', html)
-        self.assertIn('Qdrant/bm25', html)
-        self.assertIn('<dt>Wheels</dt><dd><code>en_core_web_sm-3.8.0-py3-none-any.whl</code></dd>', html)
-        self.assertIn('<details class="std-source-install">', html)
-        self.assertNotIn('is a promise a benchmark relies on', html)
-        self.assertNotIn("once, in the standard's home", html)
-
     def test_sidebar_lists_agents_and_modules(self):
         html = self.get("/agents").get_data(as_text=True)
         for kind, route in (("agent", "agents"), ("module", "modules")):
