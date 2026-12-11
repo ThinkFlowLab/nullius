@@ -862,6 +862,7 @@ button.seg:hover { filter: brightness(1.25); }
   color: var(--text); font: inherit; text-align: left;
   min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+@media (max-width: 640px) { .wf-label { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; } }
 /* The name column's edge, a line from the header to the last row: drag it, or arrow it. */
 .wf-panel { position: relative; }
 .wf-resize {
