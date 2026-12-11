@@ -421,6 +421,7 @@ document.querySelectorAll('.toast').forEach(t => {
 </script>
 {% endif %}
 <script src="{{ url_for('static', filename='controls.js') }}"></script>
+<script src="{{ url_for('static', filename='roving.js') }}"></script>
 {% set judgements_prompt = judgements_unmoved() %}{% if judgements_prompt or old_judgements %}<script src="{{ url_for('static', filename='judgements-move.js') }}" data-url="{{ url_for('judgements_move') }}" data-csrf="{{ csrf_token() }}"{% if judgements_prompt %} data-prompt{% endif %}></script>{% endif %}
 {% if not embedded %}
 {% include "workspaces/_create.html" %}

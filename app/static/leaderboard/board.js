@@ -437,7 +437,7 @@
     const other=shared||!!row(versus);
     data[group].forEach((name,i)=>{
       let line=container.children[i];
-      if(!line){line=element('div',null,{class:'lb-srow'});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis-name':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval',tabindex:'0','data-axis':name}));container.append(line);}
+      if(!line){line=element('div',null,{class:'lb-srow','data-roving-row':''});line.append(element('span',name,{class:'lb-axis-name',tabindex:'0','data-axis-name':name}),element('span',null,{class:'lb-track'}),element('span',null,{class:'lb-sval',tabindex:'0','data-axis':name}));container.append(line);}
       const track=line.children[1], keep=new Map([...track.children].map(n=>[n.dataset.node,n])), want=[];
       const put=(id,tag,cls,left,attrs={})=>{let n=keep.get(id);if(!n||n.tagName.toLowerCase()!==tag){n=element(tag,null,{'data-node':id});n.style.left=`${left}%`;}keep.delete(id);n.className=cls;Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));requestAnimationFrame(()=>{n.style.left=`${left}%`;});want.push(n);};
       /* each over its own tasks, the others are no comparison: the chosen agent stands alone */
