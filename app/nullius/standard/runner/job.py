@@ -26,6 +26,7 @@ import json
 import shutil
 import os
 import re
+import statistics
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
@@ -35,6 +36,7 @@ from nullius.standard.calls import ledger
 from nullius.standard.contract import definitions
 from nullius.traces import otel
 from nullius.traces.breakdown import breakdown
+from nullius.traces.spans import NS_PER_MS, raw_spans_of
 
 
 def iso(t: Optional[float]) -> Optional[str]:
@@ -68,6 +70,16 @@ def _usage_total(calls: List[dict]) -> dict:
             "cost": sum(costs) if costs else None,
             "cost_from": "estimate" if any(c.get("cost_from") == "estimate" for c in ok) else ("provider" if costs else None),
             "n_calls": sum(1 for c in calls if not c.get("refused"))}       # a call its cap refused was never sent
+
+
+def _cache_hit_rate(calls: List[dict]) -> Optional[float]:
+    usage = [(c.get("reply") or {}).get("usage") or {} for c in calls
+             if not c.get("refused") and (c.get("status") == 200 or c.get("reply"))]
+    if not usage or any(not u.get("cache_read_reported") for u in usage):
+        return None
+    total = sum(u["input"] for u in usage)
+    cached = sum(u["cached"] for u in usage)
+    return 100 * cached / total if total > 0 and 0 <= cached <= total else None
 
 
 def _tool_clock(extra: dict, status: Optional[str], t: Optional[float]):
@@ -304,12 +316,20 @@ def _step_spans(n: int, st: dict, source: str) -> List[dict]:
         return []
     extra = st.get("extra") or {}
     if st.get("tool_calls"):
-        call = st["tool_calls"][0]
-        said = ((st.get("observation") or {}).get("results") or [{}])[0].get("content")
-        name = str(call.get("function_name") or "tool")
-        return [_span(f"tool-{n}", name, "tool", source, _ns(extra.get("running_at")) or at, _ns(extra.get("ended_at")),
-                      content={"arguments": call.get("arguments"), "result": said},
-                      attributes={"tool_name": _short_title(name), "title": name, **{k: extra[k] for k in ("kind", "status") if extra.get(k)}})]
+        results = (st.get("observation") or {}).get("results") or []
+        by_call = {r.get("source_call_id"): r.get("content") for r in results}
+        spans = []
+        for i, call in enumerate(st["tool_calls"]):
+            name = str(call.get("function_name") or "tool")
+            said = by_call.get(call.get("tool_call_id"))
+            if len(st["tool_calls"]) == 1 and results:
+                said = results[0].get("content")
+            span_id = f"tool-{n}" if i == 0 else f"tool-{n}-{i + 1}"
+            spans.append(_span(span_id, name, "tool", source, _ns(extra.get("running_at")) or at, _ns(extra.get("ended_at")),
+                               content={"arguments": call.get("arguments"), "result": said},
+                               attributes={"tool_name": _short_title(name), "title": name,
+                                           **{k: extra[k] for k in ("kind", "status") if extra.get(k)}}))
+        return spans
     spans = []
     if st.get("reasoning_content"):
         spans.append(_span(f"reasoning-{n}", "reasoning", "reasoning", source, at, None, moment=True, content={"reasoning": st["reasoning_content"]}))
@@ -327,7 +347,7 @@ def trace_from_run(trajectory: dict, calls: List[dict], other: dict, produce: tu
     agent = other.get("_kind") == "agent"
     source = "acp" if agent else "driver"
     steps = trajectory.get("steps") or []
-    spans = [s for s in (_call_span(i + 1, c) for i, c in enumerate(calls)) if s is not None]
+    spans = [s for s in (_call_span(i + 1, c) for i, c in enumerate(calls) if not c.get("refused")) if s is not None]
     turns = []
     for i, st in enumerate(steps):
         if agent and st.get("source") == "user":
@@ -475,6 +495,40 @@ def served_total(results: List[dict], also: Optional[dict] = None) -> Optional[d
     return out
 
 
+# The keys match the benchmark performance report read by the dashboard.
+PERFORMANCE_METRICS = ("wallMs", "modelCalls", "llmMs", "inputTokens", "outputTokens",
+                       "toolCalls", "toolMs", "otherMs", "cacheHitRate")
+
+
+def _trial_performance(produce: tuple, calls: List[dict], totals: dict, timeline: Optional[dict]) -> dict:
+    metrics = {}
+    execution = produce and produce[0] is not None and produce[1] is not None and produce[1] >= produce[0]
+    if execution:
+        metrics["wallMs"] = (produce[1] - produce[0]) * 1000
+    sent = [c for c in calls if not c.get("refused")]
+    if sent or execution:
+        metrics["modelCalls"] = totals["n_calls"]
+    usage = [(c.get("reply") or {}).get("usage") for c in sent if c.get("status") == 200 or c.get("reply")]
+    if usage and all(u and "input" in u and "output" in u for u in usage):
+        metrics.update(inputTokens=totals["input"], outputTokens=totals["output"])
+
+    trace_totals = (timeline or {}).get("totals") or {}
+    spans = list(raw_spans_of((timeline or {}).get("spans") or []))
+    model = [s for s in spans if s["kind"] == "llm_request"]
+    tools = [s for s in spans if s["kind"] == "tool"]
+    if tools:
+        metrics["toolCalls"] = len(tools)
+        if all(s.get("duration_ns", -1) >= 0 for s in tools):
+            metrics["toolMs"] = trace_totals.get("tool_ns", 0) / NS_PER_MS
+    if model and len(model) == len(sent) and all(s.get("duration_ns", -1) >= 0 for s in model):
+        metrics["llmMs"] = trace_totals["llm_ns"] / NS_PER_MS
+    if execution and trace_totals:
+        metrics["wallMs"] = trace_totals["wall_ns"] / NS_PER_MS
+        attributed = trace_totals["llm_ns"] + trace_totals["tool_ns"]
+        metrics["otherMs"] = max(0, trace_totals["wall_ns"] - attributed) / NS_PER_MS
+    return metrics
+
+
 def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: str, unit: str, t0: float, t1: float,
                 produce: tuple, score: Optional[dict], exception: Optional[tuple], calls: List[dict],
                 trajectory: Optional[dict], extra_logs: Optional[dict] = None, environment: str = "",
@@ -508,6 +562,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
     elif agent_unready:                          # it never got a session: no run to time
         produce = (None, None)
     tot = _usage_total(calls)
+    cache_hit_rate = _cache_hit_rate(calls)
     # the pages read a task's name after its last slash: a unit's own slashes
     # (a unit id like "set/12") would leave only its last part
     res = {"task_name": f"{bench['key']}/{unit.replace('/', '-')}","trial_name": os.path.basename(trial_dir), "source": bench["key"],
@@ -520,7 +575,8 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
            "agent_execution": {"started_at": iso(produce[0]), "finished_at": iso(produce[1])} if produce and produce[0] else None,
            "verifier": {"started_at": iso(checking[0]), "finished_at": iso(checking[1])} if checking and checking[0] and checking[1] else None,
            "agent_result": {"n_input_tokens": tot["input"], "n_output_tokens": tot["output"], "n_cache_tokens": tot["cached"],
-                            "cost_usd": tot["cost"], "cost_from": tot["cost_from"], "n_model_calls": tot["n_calls"]},
+                            "cost_usd": tot["cost"], "cost_from": tot["cost_from"], "n_model_calls": tot["n_calls"],
+                            **({"cacheHitRate": cache_hit_rate} if cache_hit_rate is not None else {})},
            "standard": {"benchmark": bench["key"], "family": definitions.names.wire(bench["family"]), "needs": bench["needs"], "unit": unit,
                         "plugged": other.get("_ref") or other["key"], "job": job, **_version(bench), **_control(other), **_setup(other),
                         **({"environment": environment} if environment else {}), **({"image": image} if image else {}),
@@ -559,6 +615,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
     _write(os.path.join(trial_dir, "agent", "calls.jsonl"), "".join(json.dumps(c) + "\n" for c in calls))
     _write(os.path.join(trial_dir, "agent", "gateway.log"),
            "".join(f"{iso(c.get('t0'))} {c.get('model')} status {c.get('status')} {c.get('error') or ''}\n" for c in calls))
+    timeline = None
     if trajectory is not None:
         _write(os.path.join(trial_dir, "agent", "trajectory.json"), json.dumps(trajectory, indent=1))
         try:
@@ -570,6 +627,9 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                 _write(os.path.join(trial_dir, "agent", "trace.error.txt"), type(e).__name__ + "\n")
             except OSError:
                 pass
+    performance = _trial_performance(produce, calls, tot, timeline)
+    if performance:
+        res["agent_result"].update(performance)
     for name, text in (extra_logs or {}).items():
         _write(os.path.join(trial_dir, "agent", name), text)
     _write(os.path.join(trial_dir, "result.json"), json.dumps(res, indent=1))
@@ -756,6 +816,20 @@ def n_retries(results: List[dict]) -> int:
     return sum(int((r.get("standard") or {}).get("retries") or 0) for r in results)
 
 
+def performance_summary(results: List[dict]) -> dict:
+    """Summarize each measured metric independently across trial records."""
+    samples = [r.get("agent_result") or {} for r in results]
+    performance = {}
+    for key in PERFORMANCE_METRICS:
+        values = [value for sample in samples if (value := sample.get(key)) is not None]
+        if not values:
+            continue
+        p95 = statistics.quantiles(values, n=20, method="inclusive")[-1] if len(values) > 1 else values[0]
+        performance[key] = {"p50": statistics.median(values), "p95": p95,
+                            "mean": statistics.mean(values), "n": len(values)}
+    return performance
+
+
 def write_result(job_dir: str, job: str, t0: float, t1: float, results: List[dict], planned: int, budget: Optional[dict] = None,
                  served: Optional[dict] = None, repeat: Optional[int] = None):
     """``budget``: a run with a spending cap (``run.Run.budget``): the cap,
@@ -766,9 +840,10 @@ def write_result(job_dir: str, job: str, t0: float, t1: float, results: List[dic
     hat = pass_hat(results)
     scores = score_summary(results, repeat)
     who = served_total(results, served)
+    performance = performance_summary(results)
     ondisk.write_whole(os.path.join(job_dir, "result.json"), json.dumps({"id": job, "started_at": iso(t0), "finished_at": iso(t1), "n_total_trials": planned,
                    "stats": {"n_completed_trials": len(results) - errored, "n_errored_trials": errored,
                              "n_cancelled_trials": planned - len(results), "n_running_trials": 0, "n_pending_trials": 0,
                              "n_retries": n_retries(results)},
                    **({"pass_hat_k": hat} if hat else {}), **({"score_summary": scores} if scores else {}), **({"budget": budget} if budget else {}),
-                   **({"served": who} if who else {})}, indent=1))
+                   **({"served": who} if who else {}), **({"performance": performance} if performance else {})}, indent=1))

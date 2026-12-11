@@ -715,7 +715,15 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     def write(ended: List[dict], budget: Optional[dict]) -> None:
         now = {name: merge._read(os.path.join(job_dir, name, "result.json")) for name in merge._trials(job_dir)}
         every = list(now.values())
-        out = dict(old, **{k: v for k, v in merge.result_of([{"result": old, "trials": list(now)}], every).items() if k != "budget"})
+        updated = merge.result_of([{"result": old, "trials": list(now)}], every)
+        performance = dict(old.get("performance") or {})
+        for key in job.PERFORMANCE_METRICS:
+            performance.pop(key, None)
+        performance.update(updated.pop("performance", {}))
+        out = dict(old, **{k: v for k, v in updated.items() if k != "budget"})
+        out.pop("performance", None)
+        if performance:
+            out["performance"] = performance
         out.pop("score_summary", None)
         summary = job.score_summary(every, r.repeat)
         if summary:

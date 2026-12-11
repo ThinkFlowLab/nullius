@@ -14,5 +14,19 @@
  "served": {
   "calls": {},
   "unnamed": 1
+ },
+ "performance": {
+  "wallMs": {
+   "p50": 0.0,
+   "p95": 0.0,
+   "mean": 0.0,
+   "n": 3
+  },
+  "modelCalls": {
+   "p50": 0,
+   "p95": 0.0,
+   "mean": 0,
+   "n": 3
+  }
  }
 }

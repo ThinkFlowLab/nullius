@@ -94,6 +94,63 @@ def write_shard(root, name, units, index, of, *, total=10, launch="L1", model="g
 class JobFiles(unittest.TestCase):
     """A job's files, its trials' too, are read while a run goes on: a write that fails leaves the last whole one, or none."""
 
+    def test_report_summarizes_only_trials_with_known_cache_rates(self):
+        from nullius.standard.calls import relay
+
+        def call(usage):
+            return {"status": 200, "reply": {"usage": relay._usage(usage)}}
+
+        cold = call({"prompt_tokens": 100, "prompt_tokens_details": {"cached_tokens": 0}})
+        warm = call({"input_tokens": 10, "cache_read_input_tokens": 80, "cache_creation_input_tokens": 10})
+        unreported = call({"prompt_tokens": 100})
+        empty = call({"prompt_tokens": 0, "prompt_tokens_details": {"cached_tokens": 0}})
+        self.assertEqual(job._cache_hit_rate([cold, warm]), 40)
+        self.assertIsNone(job._cache_hit_rate([warm, unreported]))
+        self.assertIsNone(job._cache_hit_rate([empty]))
+        trials = [{"agent_result": {"cacheHitRate": job._cache_hit_rate([row])}}
+                  for row in (cold, warm, unreported, empty)]
+        trials.append({"agent_result": {"n_input_tokens": 100, "n_cache_tokens": 0}})
+        with tempfile.TemporaryDirectory() as directory:
+            job.write_result(directory, "cache", 1, 2, trials, len(trials))
+            report = read(os.path.join(directory, "result.json"))
+        expected = {"cacheHitRate": {"p50": 40, "p95": 76, "mean": 40, "n": 2}}
+        self.assertEqual(report["performance"], expected)
+        merged = merge.result_of([{"result": report, "trials": trials}], trials)
+        self.assertEqual(merged["performance"], expected)
+
+    def test_trial_and_report_include_observed_performance(self):
+        calls = [
+            {"status": 200, "t0": 1, "t1": 5, "reply": {"usage": {
+                "input": 20, "output": 5, "cached": 10, "cache_read_reported": True,
+            }}},
+            {"refused": True, "t0": 5, "t1": 6},
+        ]
+        steps = [{"source": "agent", "timestamp": job.iso(2), "tool_calls": [
+            {"tool_call_id": "a", "function_name": "a"}, {"tool_call_id": "b", "function_name": "b"},
+        ], "extra": {"ended_at": job.iso(3)}}]
+        expected = {"wallMs": 6000, "modelCalls": 1, "llmMs": 3000, "inputTokens": 20,
+                    "outputTokens": 5, "toolCalls": 2, "toolMs": 1000, "otherMs": 2000, "cacheHitRate": 50}
+
+        def write_trial(directory, steps):
+            return job.write_trial(directory, job="test", bench=BENCH, other=AGENT, model="m", unit="u",
+                                   t0=1, t1=7, produce=(1, 7), score=None, exception=None, calls=calls,
+                                   trajectory={"steps": steps})
+
+        with tempfile.TemporaryDirectory() as directory:
+            trial = write_trial(os.path.join(directory, "full"), steps)
+            job.write_result(directory, "test", 1, 7, [trial], 1)
+            report = read(os.path.join(directory, "result.json"))
+            self.assertEqual(report["performance"], {
+                key: {"p50": value, "p95": value, "mean": value, "n": 1} for key, value in expected.items()
+            })
+
+            unknown = write_trial(os.path.join(directory, "unknown"), [])
+            self.assertNotIn("toolCalls", unknown["agent_result"])
+            self.assertNotIn("toolMs", unknown["agent_result"])
+            incomplete = write_trial(os.path.join(directory, "incomplete"), [dict(steps[0], extra={})])
+            self.assertEqual(incomplete["agent_result"]["toolCalls"], 2)
+            self.assertNotIn("toolMs", incomplete["agent_result"])
+
     def test_a_write_that_fails_leaves_the_file_as_it_was(self):
         tmp = tempfile.mkdtemp(prefix="nullius-jobfiles-"); self.addCleanup(shutil.rmtree, tmp, True)
         d = write_shard(tmp, "j", ["u-1"], 1, 1)

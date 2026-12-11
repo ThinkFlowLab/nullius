@@ -181,6 +181,8 @@ def _usage(u: Optional[dict]) -> Optional[dict]:
     else:
         written = (det or {}).get("cache_write_tokens") or 0
     got = {"input": inp, "output": out, "cached": cached, "reasoning": (rdet or {}).get("reasoning_tokens") or (rdet or {}).get("thinking_tokens") or 0}
+    if isinstance(u.get("cache_read_input_tokens", det.get("cached_tokens")), int):
+        got["cache_read_reported"] = True
     if written:
         got["cache_write"] = written
         hour = (u.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") or 0
