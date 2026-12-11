@@ -31,6 +31,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from nullius.catalogue import storage
+from nullius.leaderboard import labels
 from nullius.standard.contract import definitions, match
 
 SCHEMA = "nullius.suite/v1"
@@ -163,6 +164,39 @@ def groups(s: dict, benches: List[dict]) -> List[dict]:
         elif m["dataset"] not in {d["id"] for d in b["datasets"]}:
             g["gone"][m["id"]] = "dataset gone"
     return list(out.values())
+
+
+def member_labels(s: dict, benches: List[dict]) -> Dict[str, dict]:
+    """Checked Leaderboard axes of each member's included tasks at its pin. Cuts and checked copies use their
+    whole/source dataset's labels, as on the board. Unchecked task rules never supply badges; notes say when labels
+    are missing, unreadable or unchecked. A missing family is left empty, never inferred from the category."""
+    keys = {m["benchmark"] for m in s["members"]}
+    loaded, out = labels.load([b for b in benches if b["key"] in keys]), {}
+    for g in groups(s, benches):
+        b = g["bench"]
+        for m in g["members"]:
+            axes, notes = set(), []
+            if m["id"] in g["gone"]:
+                notes.append("Labels unavailable: " + g["gone"][m["id"]])
+            else:
+                own, version = loaded[b["key"]], definitions.version_identity(b)
+                d = next(d for d in b["datasets"] if d["id"] == m["dataset"])
+                whole = d.get("subset_of") or d["id"]
+                copies = own.same(version, whole)
+                tasks = {copies.get(unit, (whole, unit)) for unit in m["units"]}
+                axes.update(*(own.axes(version, dataset, unit) for dataset, unit in tasks))
+                if own.problems:
+                    notes.append("Some labels could not be read")
+                if any((r.dataset, unit) in tasks for r in own.unchecked(version) for unit in r.tasks):
+                    notes.append("Labels not checked at this version")
+                if any(c.dataset == whole and version not in c.checked and unit not in copies
+                       for c in own.copies for unit, _ in c.tasks if unit in m["units"]):
+                    notes.append("Task copies not checked at this version")
+                if not axes and not notes:
+                    notes.append("No labels")
+            out[m["id"]] = {**{family: [a for a in values if a in axes] for family, values in labels.FAMILIES.items()},
+                            "notes": notes}
+    return out
 
 
 def roles(b: dict, dataset: str, who: str, judge_model: str = "") -> List[str]:

@@ -271,6 +271,11 @@ def cmd_list(a):
         print("suites:")
     for s in found:
         print(f"  {s['ref']:<18} {suites.tasks(s)} tasks of {len({m['benchmark'] for m in s['members']})} benchmarks")
+        labelled = suites.member_labels(s, got["benchmark"])
+        for m in s["members"]:
+            axes = labelled[m["id"]]
+            facts = [f"{family.capitalize()}: {', '.join(axes[family])}" for family in ("capabilities", "domains") if axes[family]]
+            print(f"    {m['id']} @ {m['version']}: {len(m['units'])} task{'s' if len(m['units']) != 1 else ''} · " + " · ".join(facts + axes["notes"]))
     t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():

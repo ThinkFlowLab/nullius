@@ -130,6 +130,11 @@ One Run of [`nullius standard run SUITE@VERSION PARTICIPANT`](cli/run.md#a-suite
 **Run again** keeps the selection. Members left out are unmeasured on the suite's
 Leaderboard; its score still uses the whole suite's task count.
 
+Member cards and `nullius standard list` show the included tasks' Leaderboard
+capabilities and domains, checked at the member's pin. Unchecked task labels
+are omitted and noted; missing labels do not imply that a task lacks a capability
+or domain.
+
 ## Harbor
 
 Harbor's tasks, run by Harbor's agents through the Harbor the recipe pins. What changes:

@@ -66,6 +66,56 @@ class Scratch(unittest.TestCase):
 
 
 class TheEntry(Scratch):
+    def test_member_labels_use_only_included_tasks_at_the_pin_with_cuts_copies_and_exclusions(self):
+        folder = self.tmp / "labels"
+        folder.mkdir()
+        b = dict(self.defs["benchmark"][0], _here=str(folder), _version="v1", _ref="fakebench@v1",
+                 datasets=[{"id": "all", "units": 4}, {"id": "more", "units": 4}, {"id": "cut", "subset_of": "all", "units": 1}])
+        newer = dict(b, _version="v2", _ref="fakebench@v2", upstream={"tested": OTHER_PIN})
+        benches = [newer, b]                   # the default comes first; the suite pins the older version by commit
+        (folder / "labels.json").write_text(json.dumps({"schema": 1, "labels": [
+            {"axes": ["Reasoning", "Health"]},
+            {"dataset": "all", "axes": ["Memory"]},
+            {"dataset": "more", "axes": ["Execution"]},
+            {"dataset": "all", "tasks": ["good"], "checked": ["v1"], "axes": ["Mathematics"], "not": ["Health", "Memory"]},
+            {"dataset": "all", "tasks": ["wrong"], "checked": ["v1"], "axes": ["Safety"]},
+            {"dataset": "all", "tasks": ["good"], "checked": ["v2"], "axes": ["Travel"]}],
+            "copies": [{"dataset": "more", "of": "all", "tasks": [["slow", "good"]], "checked": ["v1"]}]}))
+        s = self.suite([TASKS[0], TASKS[2], dict(TASKS[0], dataset="cut")])
+        expected = {"capabilities": ["Reasoning"], "domains": ["Mathematics"], "notes": ["Labels not checked at this version"]}
+        labelled = suites.member_labels(s, benches)
+        self.assertEqual(labelled, {m["id"]: expected for m in s["members"]})
+        self.assertEqual({d["id"]: d["labels"] for d in recipe.suite_page(s, benches)["datasets"]}, labelled)
+        out = io.StringIO()
+        with mock.patch.object(cli, "_all", return_value=({**self.defs, "benchmark": benches}, [])), \
+                mock.patch.object(suites, "load", return_value=([s], [])), redirect_stdout(out):
+            self.assertEqual(cli.cmd_list(None), 0)
+        for m in s["members"]:
+            self.assertIn(f"{m['id']} @ {PIN}: 1 task · Capabilities: Reasoning · Domains: Mathematics · {expected['notes'][0]}", out.getvalue())
+        # A newer pin has different checked task labels, and its unchecked copy must not borrow the source's labels.
+        newer_suite = dict(s, members=[dict(m, version="v2") for m in s["members"]])
+        changed = suites.member_labels(newer_suite, benches)
+        self.assertEqual(set(changed["fakebench.all"]["domains"]), {"Health", "Travel"})
+        self.assertEqual(set(changed["fakebench.more"]["capabilities"]), {"Execution", "Reasoning"})
+        self.assertIn("Task copies not checked at this version", changed["fakebench.more"]["notes"])
+
+    def test_missing_unreadable_or_unchecked_member_labels_do_not_fabricate_axes(self):
+        folder = self.tmp / "labels"
+        folder.mkdir()
+        b = dict(self.defs["benchmark"][0], _here=str(folder))
+        s = self.suite([TASKS[0]])
+        def shown(benches=None):
+            return suites.member_labels(s, [b] if benches is None else benches)["fakebench.all"]
+        self.assertEqual(shown(), {"capabilities": [], "domains": [], "notes": ["No labels"]})
+        path = folder / "labels.json"
+        path.write_text("{")
+        self.assertEqual(shown(), {"capabilities": [], "domains": [], "notes": ["Some labels could not be read"]})
+        path.write_text(json.dumps({"schema": 1, "labels": [{"dataset": "all", "axes": ["Mathematics"]}]}))
+        self.assertEqual(shown(), {"capabilities": [], "domains": ["Mathematics"], "notes": []})
+        self.assertEqual(shown([dict(b, upstream={"tested": OTHER_PIN})]),
+                         {"capabilities": [], "domains": [], "notes": ["Labels unavailable: its pin is gone"]})
+        self.assertEqual(shown([dict(b, datasets=[{"id": "more", "units": 4}])])["notes"], ["Labels unavailable: dataset gone"])
+
     def test_a_selection_file_is_its_members(self):
         s = self.suite()
         self.assertEqual([(m["id"], m["version"], m["units"]) for m in s["members"]],

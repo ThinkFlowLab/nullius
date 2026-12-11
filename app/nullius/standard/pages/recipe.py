@@ -275,6 +275,7 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
     the ones a member declares. ``members``: its rows by benchmark, as its page lists them (``setup``: the procedure
     a member that takes no agent runs; ``gone``, a dataset's: why no run takes it, ``suites.groups``)."""
     rows = suites.groups(s, benches)
+    labels = suites.member_labels(s, benches)
     # a member whose pin is gone is named by its benchmark at another version, its key only when the catalogue has none
     named = lambda key: next((b["label"] for b in benches if b["key"] == key), key)
     of = lambda g: g["bench"] or {"key": g["members"][0]["benchmark"], "label": named(g["members"][0]["benchmark"]), "datasets": []}
@@ -292,7 +293,7 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
                 judge_retired=bool(retired), simulator="each member's own" if any(of(g).get("simulator") for g in rows) else "",
                 datasets=[{"id": m["id"], "label": of(g)["label"] + (f" · {label_of(g, m)}" if several(g) else ""), "summary": "",
                            "units": len(m["units"]), "judge": "", "environment": "", "subset_of": "", "controls": [], "selections": [],
-                           "proofs": {}, "failed": {}, "sets": []} for g in rows for m in g["members"]],
+                           "proofs": {}, "failed": {}, "sets": [], "labels": labels[m["id"]]} for g in rows for m in g["members"]],
                 members=[{"key": of(g)["key"], "label": of(g)["label"], "setup": g["settings"].get("setup", ""),
                           "pin": g["members"][0]["version"], "version": of(g).get("_version") or "",
                           "datasets": [{"id": m["dataset"], "label": label_of(g, m), "tasks": len(m["units"]), "gone": g["gone"].get(m["id"], "")}
