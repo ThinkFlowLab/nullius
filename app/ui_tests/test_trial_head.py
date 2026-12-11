@@ -182,7 +182,7 @@ class TrialHead(unittest.TestCase):
         os.remove(os.path.join(self.tmp.name, "swe-agent", "bare__x", "verifier", "report.json"))     # a trial that ended before its report
         job = parse.parse_job(os.path.join(self.tmp.name, "swe-agent"))
         said, _ = self.head(job, "fixed__x")
-        self.assertIn("Fail → Pass 1 /0 Pass → Pass 2 /0 Patch applied Yes Reward 1.0", said)
+        self.assertIn("Fail → Pass 1 of 1 Pass → Pass 2 of 2 Patch applied Yes Reward 1.0", said)
         bare, _ = self.head(job, "bare__x")
         self.assertNotIn("Fail → Pass", bare); self.assertNotIn("Pass → Pass", bare); self.assertNotIn("Patch applied", bare)
         self.assertNotIn("—", bare)
