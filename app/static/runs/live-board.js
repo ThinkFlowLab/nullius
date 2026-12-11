@@ -39,7 +39,7 @@
   const kindClass = k => k.startsWith('scored-') ? 'lbo-scored sb-' + k.slice(7) : 'lbo-' + k;
   const kindLabel = k => k && k.startsWith('scored-') ? BAND_LABEL[k.slice(7)] : OUTCOME_LABEL[k];
   // A tile's mark, a symbol of the sprite: an exclamation mark on a task that broke, a dash on one the run stopped.
-  const MARK = {agent_error: '#i-broke', infra_error: '#i-broke', timeout: '#i-broke', budget: '#i-stopped', cancelled: '#i-stopped'};
+  const MARK = {agent_error: '#i-broke', infra_error: '#i-broke', budget: '#i-stopped', cancelled: '#i-stopped'};
   // two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)
   const scoreText = v => {
     const x = Number(v);
