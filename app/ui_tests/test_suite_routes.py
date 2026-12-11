@@ -250,8 +250,8 @@ class SuiteRoutes(unittest.TestCase):
 
     def test_the_pages_list_the_suite_apart_and_its_members(self):
         page = self.get("/benchmarks").get_data(as_text=True)
-        self.assertLess(page.index("<h3>Suites</h3>"), page.index('href="/suites/smoke"'))
-        self.assertLess(page.index('href="/suites/smoke"'), page.index("<h3>Benchmarks</h3>"))
+        self.assertLess(page.index("<h3 aria-level=\"2\">Suites</h3>"), page.index('href="/suites/smoke"'))
+        self.assertLess(page.index('href="/suites/smoke"'), page.index("<h3 aria-level=\"2\">Benchmarks</h3>"))
         for url in ("/benchmarks?view=table", "/new-run/benchmarks?view=table"):    # a table too, by heading rows
             table = self.get(url).get_data(as_text=True)
             self.assertLess(table.index('data-sort-group="0"><td'), table.index("smoke"))
