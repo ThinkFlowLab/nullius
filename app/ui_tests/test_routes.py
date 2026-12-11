@@ -324,7 +324,7 @@ class Routes(unittest.TestCase):
         self.assertIn((2, "Model usage"), heads); self.assertIn((3, "Tokens"), heads)
         for title in ("Filter", "Waterfall"):
             self.assertIn((2, title), heads)
-        for title in ("Rubric", "The instruction, as the agent received it"):
+        for title in ("Rubric", "The recorded instruction"):
             self.assertIn((3, title), heads)
 
     def test_a_judgement_names_its_provider_from_the_registry(self):
