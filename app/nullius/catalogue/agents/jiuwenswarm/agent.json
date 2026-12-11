@@ -70,6 +70,7 @@
   "default": "0.2.8",
   "versions": {
     "0.2.10": {
+      "lacks": {"acp": ["agent.computer/v1"], "cli": ["agent.computer/v1"]},
       "upstream": {
         "repository": "https://github.com/openJiuwen-ai/jiuwenswarm",
         "tag": "v0.2.10",
