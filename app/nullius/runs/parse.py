@@ -284,6 +284,21 @@ LATENCY = (("duration", "Duration", 0), ("ttft", "TTFT", 1), ("ttfb", "TTFB", 2)
            ("tpot", "TPOT", 1), ("stall", "Longest stall", 1))
 
 
+def count(n: int) -> str:
+    """A count as pages and commands print it: from 1,000 with a comma between thousands, as JavaScript's
+    ``toLocaleString('en-US')``, so the scripts that print it agree."""
+    return f"{n:,}"
+
+
+def size(n: int) -> str:
+    """A size in bytes as pages and commands print it: "640 B", "213.4 kB", "1.3 MB", "6.5 GB", in powers of 1,000, the next
+    unit up from where one decimal would print 1000.0."""
+    for unit, scale in (("GB", 10 ** 9), ("MB", 10 ** 6), ("kB", 10 ** 3)):
+        if n * 20000 >= 19999 * scale:
+            return f"{n / scale:.1f} {unit}"
+    return f"{n} B"
+
+
 def took(seconds: float) -> str:
     """A duration as pages and commands print it to the second: "49s", "5m 11s", and from an hour to the minute,
     "1h 02m". A tie rounds up, as JavaScript's ``Math.round``, so the scripts that print it agree."""

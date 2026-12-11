@@ -26,9 +26,11 @@
   /* a suite's board ranks by its Suite line in either view: the server's rank is then that one */
   const rankOf = r => shared || r.suite ? r.rank[family] : null;
   const measures = r => view(r)?.metrics[family] || {};
-  const counted = c => shared ? `${c.n} shared` : `${c.n} tasks`;
+  /* a count as parse.count prints it: 1,366 */
+  const count = n => n.toLocaleString('en-US');
+  const counted = c => shared ? `${count(c.n)} shared` : `${count(c.n)} tasks`;
   /* pass^3 over the tasks, or each benchmark version that recorded three attempts, by name */
-  const pass3 = parts => parts.length ? parts.map(p => `${p.name ? p.name + ' ' : ''}${percent(p.value)} of ${p.n} tasks`).join(' · ') : 'too few attempts';
+  const pass3 = parts => parts.length ? parts.map(p => `${p.name ? p.name + ' ' : ''}${percent(p.value)} of ${count(p.n)} tasks`).join(' · ') : 'too few attempts';
   /* every address made here says the unchecked-labels mode, whatever its reader's default */
   const address = (extra = {}) => { const q = new URLSearchParams(location.search); q.set('unchecked', data.unchecked); Object.entries(extra).forEach(([k,v]) => q.set(k,v)); return q; };
   /* the charts, the card and the pickers show who is on the board: an agent filtered out of the table leaves them too */
@@ -72,7 +74,7 @@
     const c = cell(current, axisName);
     pop.replaceChildren(element('strong', `${axisName} · ${label(current)}`));
     if (!c) { dismiss(); return; }
-    pop.append(element('p', shared ? `${c.n} shared tasks` : `${c.n} tasks, not comparable`));
+    pop.append(element('p', shared ? `${count(c.n)} shared tasks` : `${count(c.n)} tasks, not comparable`));
     const table=element('table',null,{class:'lb-ev-table'}), head=element('tr'), body=element('tbody');
     ['Benchmark','Tasks','Resolved','Mean score'].forEach(t=>head.append(element('th',t)));
     const thead=element('thead');thead.append(head);table.append(thead,body);
@@ -88,7 +90,7 @@
       pop.append(table);
     }
     const covered=current.coverage[axisName];
-    if(covered)pop.append(element('p',`Coverage ${covered.evaluated} of ${covered.labelled??'?'} labelled tasks`));
+    if(covered)pop.append(element('p',`Coverage ${count(covered.evaluated)} of ${covered.labelled==null?'?':count(covered.labelled)} labelled tasks`));
     pop.append(element('p',`pass^3 ${pass3(axisName==='Overall'?view(current).pass3:view(current).evidence.pass3[axisName])}`));
     /* on a radar the agent's point can hide the compared one: its card names the comparison too */
     if (!compare && shared && target.closest('[data-chart^="radars-"]') && compared(axisName)!=null) pop.append(element('p',versusLine(axisName)));
@@ -232,7 +234,7 @@
       const n = th.dataset.col === 'overall' ? data.n_overall[family] : data.n[th.dataset.col];
       if (!shared || n == null) return;
       th.dataset.label ??= th.textContent.trim();
-      th.replaceChildren(th.dataset.label, element('span', `${n} shared`, {class:'lb-n muted small'}));
+      th.replaceChildren(th.dataset.label, element('span', `${count(n)} shared`, {class:'lb-n muted small'}));
     });
   }
   /* the rank is the server's, over the cohort the address names (Scoring's Agents): a search or a filter only shows
@@ -269,7 +271,7 @@
       const mean=tr.querySelector('[data-col="mean"]');mean.replaceChildren(element('span',total?.mean_score==null?'–':percent(total.mean_score),{class:'lb-m'}));mean.dataset.sort=level(total?.mean_score);
       const again=tr.querySelector('[data-col="pass3"]');again.replaceChildren(element('span',view(r)?pass3(view(r).pass3):'–',{class:'lb-m'}));again.dataset.sort=level(view(r)?.pass3[0]?.value);
       data.axes.forEach(name=>{const td=tr.querySelector(`[data-col="${name}"]`);chip(td,r,name);td.dataset.sort=level(value(r,name));});
-      for(const field of ['steps','time','calls','cost']) { const m=measures(r)[field]||{value:null,count:0}, td=tr.querySelector(`[data-col="${field}"]`);td.replaceChildren(element('span',amount(field,m.value),{class:'lb-m'}));td.dataset.sort=m.value??'';td.title=`${m.count} observed`; }
+      for(const field of ['steps','time','calls','cost']) { const m=measures(r)[field]||{value:null,count:0}, td=tr.querySelector(`[data-col="${field}"]`);td.replaceChildren(element('span',amount(field,m.value),{class:'lb-m'}));td.dataset.sort=m.value??'';td.title=`${count(m.count)} observed`; }
       table.tBodies[0].append(tr);
     });
     counts();
@@ -528,7 +530,7 @@
     const change=d=>{const text=signed(d);return element('span',text,{class:text==='0.0'?'':d>0?'lb-up':'lb-down'});};
     const named=v=>v?[`${v.axis} `,change(v.difference)]:['–'];
     /* a suite's board: every task of the suite, the unsupported and unmeasured ones as misses, whatever the view or the axes */
-    if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${suiteOf.n} tasks · ${suiteOf.supported} supported · ${suiteOf.unsupported} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.why?`${b.name} (${b.why})`:b.name).join(', ')}`:''} · ${suiteOf.unmeasured} unmeasured`]]);
+    if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${count(suiteOf.n)} tasks · ${count(suiteOf.supported)} supported · ${count(suiteOf.unsupported)} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.why?`${b.name} (${b.why})`:b.name).join(', ')}`:''} · ${count(suiteOf.unmeasured)} unmeasured`]]);
     if(suiteOf&&suiteOf.supported<suiteOf.n)lines.push(['Suite adjusted',[`${percent(suiteOf.adjusted.resolved)} · mean score ${percent(suiteOf.adjusted.mean_score)} · ${suiteOf.supported} supported`]]);
     if(suiteOf)lines.push(['Overall',[percent(total?.resolved)]]);
     if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
