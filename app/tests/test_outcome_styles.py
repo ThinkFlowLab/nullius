@@ -43,6 +43,16 @@ class OutcomeStyles(unittest.TestCase):
                 apart = palette.delta_e_76(palette.to_rgb(tokens[a]), palette.to_rgb(tokens[b]))
                 self.assertGreaterEqual(apart, 18, f"{theme}: {a} and {b} are {apart:.1f} apart")
 
+    def test_a_failed_task_keeps_apart_from_its_neighbours_for_red_green_readers(self):
+        # Chips and bars draw a failed task beside a passed one and the two patch failures, with no mark. Under
+        # deuteranopia the light theme's red was 1.1 from "Patch failed tests" and 4.0 from "Patch did not apply".
+        for theme, tokens in palette.parse_scopes().items():
+            failed = palette.to_rgb(tokens[C.FAILED_VERIFICATION])
+            for other in (C.RESOLVED, C.PATCH_FAILED_TESTS, C.PATCH_NOT_APPLIED):
+                for vision in ("deuteranopia", "protanopia"):
+                    apart = palette.delta_e_76(palette.simulate(failed, vision), palette.simulate(palette.to_rgb(tokens[other]), vision))
+                    self.assertGreaterEqual(apart, 10, f"{theme}, {vision}: {C.FAILED_VERIFICATION} and {other} are {apart:.1f} apart")
+
     def test_the_agent_error_colour_paints_that_outcome_alone(self):
         # Panels and alerts take --bad. The agent's error colour stands only in
         # rules whose selector names that outcome, in stylesheets and templates,
