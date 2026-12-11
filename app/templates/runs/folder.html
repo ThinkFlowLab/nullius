@@ -3,7 +3,7 @@
 {% from '_page.html' import page_head %}
 {#- A job folder of several agents (parse.views_of): one row per view, in its config's order; a link only where its id opens it. #}
 {% block title %}{{ folder }} · Nullius{% endblock %}
-{% block crumb %}/ {{ folder }}{% endblock %}
+{% block crumb %}/ <a href="{{ url_for('index') }}">Runs</a> / {{ folder }}{% endblock %}
 {% block head %}<script src="{{ url_for('static', filename='tables.js') }}"></script>{% endblock %}
 {% macro view_tr(r) %}{% endmacro %}
 {% block body %}
