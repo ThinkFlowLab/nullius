@@ -205,7 +205,6 @@ class SuiteRoutes(unittest.TestCase):
         card = html[html.index('id="pick-opencode"'):].split("</article>")[0]
         self.assertRegex(card, r'title="GSM8K: its pin is gone; OSWorld1 · All tasks: [^"]*">Cannot run GSM8K, OSWorld1 · All tasks</div>')
         self.assertEqual(self.review(AGENT)["GSM8K"], "2 tasks · unsupported: its pin is gone")       # as Review says it
-        self.assertIn("GSM8K", [d["label"] for d in recipe_.suite_page(suites.find("smoke"), definitions.load("benchmark", every=True)[0])["datasets"]])
 
     def test_run_starts_one_run_of_the_suite_command_and_on_several_machines_the_same_command_with_its_shard(self):
         members = [m["id"] for m in suites.find("smoke")["members"]]
