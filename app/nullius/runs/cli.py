@@ -183,10 +183,6 @@ def _first_line(text: str, width: int = 96) -> str:
     return line if len(line) <= width else line[:width - 1] + "…"
 
 
-def _secs(value) -> str:
-    return "—" if value is None else f"{value:.2f}s"
-
-
 def _latency_lines(latency: dict) -> list:
     """A trial's or a job's latency as the pages' Latency table says it, under its name: a line a measure, indented
     as its row is; none when no call was timed."""
@@ -244,9 +240,9 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     thought = (doc["trajectory"] or {}).get("total_reasoning_tokens")
     print(f"  usage: input {t.n_input_tokens} · cached {t.n_cache_tokens} · "
           f"output {t.n_output_tokens}{'' if thought is None else f' (reasoning {thought})'} · cost {cost} (estimated)")
-    print(f"  time: total {_secs(t.dur_total)} · env {_secs(t.dur_env)} · "
-          f"setup {_secs(t.dur_agent_setup)} · execution {_secs(t.dur_agent)} · "
-          f"verifier {_secs(t.dur_verifier)}")
+    print(f"  time: total {parse.secs(t.dur_total)} · env {parse.secs(t.dur_env)} · "
+          f"setup {parse.secs(t.dur_agent_setup)} · execution {parse.secs(t.dur_agent)} · "
+          f"verifier {parse.secs(t.dur_verifier)}")
     for line in _latency_lines(t.latency) + _role_lines(t.by_role) + _network_lines(t.network_tier, t.narrowed, doc["traffic"]):
         print(line)
     print(f"  evidence: trajectory {'recorded' if t.has_trajectory else 'absent'} · "

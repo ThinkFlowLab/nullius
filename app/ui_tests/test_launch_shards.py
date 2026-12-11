@@ -142,7 +142,7 @@ class LaunchShards(unittest.TestCase):
         self.assertIn('la-state stopped', row)
         self.assertIn('<svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> 1 of 2 shards stopped', row)
         self.assertIn("planned unit(s) with no trial", row)                  # merge's own notes, as the tooltip
-        self.assertIn(f'<td class="num lh-more">{web.app.jinja_env.filters["runtime"](merged.duration_min)}</td>', row)
+        self.assertIn(f'<td class="num nowrap lh-more">{web.app.jinja_env.filters["runtime"](merged.duration_min)}</td>', row)
         done = self.fold_row(block, "JiuwenSwarm")
         self.assertIn('la-state finished', done)
         self.assertNotIn("not run", done); self.assertNotIn('#i-triangle-alert', done)

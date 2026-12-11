@@ -527,7 +527,7 @@
         <td class="num run-token-count">{% if tok %}<span class="mg mean" style="--v:{{ '%.3f'|format(tok.mean / big.tok if big.tok else 0) }}" data-tip="Mean of {{ tok.n }} attempts · {{ tok.lo|tokens(job.kind) }} to {{ tok.hi|tokens(job.kind) }}">{{ tok.mean|round|int|tokens(job.kind) }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
         {%- for f in ['dur_total', 'dur_env', 'dur_agent', 'dur_verifier'] %}
         {%- set m = means[f] %}
-        <td class="num {{ 'tot run-total-time' if loop.first else 'phase' }}">{% if m %}<span class="{{ 'mg ' if loop.first }}mean" {% if loop.first %}style="--v:{{ '%.3f'|format(m.mean / big.tot if big.tot else 0) }}" {% endif %}data-tip="Mean of {{ m.n }} attempts · {{ m.lo|secs }} to {{ m.hi|secs }}">{{ m.mean|secs }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num nowrap {{ 'tot run-total-time' if loop.first else 'phase' }}">{% if m %}<span class="{{ 'mg ' if loop.first }}mean" {% if loop.first %}style="--v:{{ '%.3f'|format(m.mean / big.tot if big.tot else 0) }}" {% endif %}data-tip="Mean of {{ m.n }} attempts · {{ m.lo|secs }} to {{ m.hi|secs }}">{{ m.mean|secs }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
         {%- endfor %}
         <td class="go"><a href="{{ url_for('trial_attempts', job_id=job.job_id, trial_name=t.trial_name) }}" aria-label="All attempts at {{ t.task_base }}" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a></td>
       </tr>
@@ -574,10 +574,10 @@
           {%- else %}<span class="faint">—</span>{% endif -%}
         </td>{% endif %}
         <td class="num run-token-count"><span class="mg" style="--v:{{ '%.3f'|format(used / big.tok if big.tok else 0) }}" data-tip="{% if used or job.is_control %}Input: {{ '{:,}'.format(t.n_input_tokens or 0) }} · Output: {{ '{:,}'.format(t.n_output_tokens or 0) }} · Cached input: {{ '{:,}'.format(t.n_cache_tokens or 0) }} (included in input){% else %}Token usage not recorded{% endif %}">{{ used|tokens(job.kind) }}</span></td>
-        <td class="num tot run-total-time"><span class="mg" style="--v:{{ '%.3f'|format((t.dur_total or 0) / big.tot if big.tot else 0) }}">{{ t.dur_total|secs }}</span></td>
-        <td class="num phase">{{ t.dur_env|secs }}</td>
-        <td class="num phase">{{ t.dur_agent|secs }}</td>
-        <td class="num phase">{{ t.dur_verifier|secs }}</td>
+        <td class="num nowrap tot run-total-time"><span class="mg" style="--v:{{ '%.3f'|format((t.dur_total or 0) / big.tot if big.tot else 0) }}">{{ t.dur_total|secs }}</span></td>
+        <td class="num nowrap phase">{{ t.dur_env|secs }}</td>
+        <td class="num nowrap phase">{{ t.dur_agent|secs }}</td>
+        <td class="num nowrap phase">{{ t.dur_verifier|secs }}</td>
         <td class="go">{% if url %}<a href="{{ url }}" aria-label="Open {{ t.task_base }}" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>{% endif %}</td>
       </tr>
       {% endfor %}

@@ -213,8 +213,8 @@ class LeaderboardRoutes(unittest.TestCase):
         # a task attempted three times at $1 costs $1 per attempt, and each family counts its own attempts
         # in the page's names, order and formats
         self.assertEqual((said("  Capabilities per attempt"), said("  Domains per attempt")),
-                         ("  Capabilities per attempt: Steps – (0 observed) · Time 0m 40s (3 observed) · Tool calls – (0 observed) · Cost $1.00 (3 observed)",
-                          "  Domains per attempt: Steps – (0 observed) · Time 0m 40s (6 observed) · Tool calls – (0 observed) · Cost $5.50 (6 observed)"))
+                         ("  Capabilities per attempt: Steps – (0 observed) · Time 40s (3 observed) · Tool calls – (0 observed) · Cost $1.00 (3 observed)",
+                          "  Domains per attempt: Steps – (0 observed) · Time 40s (6 observed) · Tool calls – (0 observed) · Cost $5.50 (6 observed)"))
         self.assertIn("time or cost per attempt", self.client.get("/leaderboard").get_data(as_text=True))
 
     def weigh(self, body, **query):

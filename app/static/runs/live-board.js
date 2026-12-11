@@ -51,11 +51,11 @@
   const FLIGHT_SHOWN = 12;      // past this many in flight, the nearest their limit come first and the rest wait behind a button
   const MANY_TILES = 60;        // past this many trials, the tiles are drawn smaller
 
+  // A duration as pages and commands print it (parse.took): "49s", "5m 11s", "1h 02m".
   function clock(sec) {
     if (sec == null || !isFinite(sec)) return '—';
-    sec = Math.max(0, Math.round(sec));
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
+    const t = Math.max(0, Math.round(sec)), m = Math.floor((t + 30) / 60), two = n => String(n).padStart(2, '0');
+    return t < 60 ? `${t}s` : t < 3600 ? `${Math.floor(t / 60)}m ${two(t % 60)}s` : `${Math.floor(m / 60)}h ${two(m % 60)}m`;
   }
   function count(n) {
     if (n == null) return '—';
