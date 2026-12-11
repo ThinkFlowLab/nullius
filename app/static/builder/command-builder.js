@@ -133,7 +133,7 @@
   // The Saved recipes dialog's list: Delete asks first (C.deleteAsk). A browser on another machine gets Delete greyed, `why` its tooltip.
   function savedList({saved, local, why, esc, button, state}) {
     const del = id => local ? `data-ask="${esc(id)}"` : `aria-disabled="true" title="${esc(why)}"`;
-    return saved.length ? saved.map(s => `<div class="nb-savedrow"><span><strong>${esc(s.name)}</strong><small>${esc(s.recipe.harness)} · ${esc(new Date(s.saved).toLocaleDateString())}${state(s.recipe)}</small></span>`
+    return saved.length ? saved.map(s => `<div class="nb-savedrow"><span><strong>${esc(s.name)}</strong><small>${esc(s.recipe.harness)} · ${esc(nulliusWhen(s.saved))}${state(s.recipe)}</small></span>`
       + `<div>${button('Load', `data-load="${esc(s.id)}"`)} ${button('Delete', del(s.id))}</div></div>`).join('') : '<p class="nb-note">No saved recipes.</p>';
   }
   // The Prerequisites head: a status only beside a Run the machines alone hold; a held or absent Run says why itself.

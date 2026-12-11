@@ -411,7 +411,7 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertEqual(([r["id"] for r in got["runs"]], got["same"]), (["r2", "r0", "r1", "run"], 2))
         first = got["runs"][0]
         self.assertEqual({k: first[k] for k in ("value", "agent", "model", "where", "date", "check", "shards")},
-                         {"value": "active:r2", "agent": "B", "model": "model", "where": "d1", "date": "Sep 05  00:00",
+                         {"value": "active:r2", "agent": "B", "model": "model", "where": "d1", "date": "2026-09-05 00:00",
                           "check": False, "shards": 1})
         self.assertNotEqual(first["launch"], got["runs"][1]["launch"])
         self.assertEqual(self.client.get("/compare/runs", query_string={"workspace": "gone"}).status_code, 404)

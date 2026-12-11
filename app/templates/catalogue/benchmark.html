@@ -238,7 +238,7 @@
           <tbody>{% for s in task_sets %}
             <tr><td><a href="{{ url_for('benchmark_tasks', key=b.key, dataset=s.dataset, set=s.name) }}">{{ s.label }}</a>{% if s.description %}<small class="muted small">{{ s.description }}</small>{% endif %}</td>
               <td>{% for d, n in s.parts.items() %}{{ (std.datasets|selectattr('id', 'equalto', d)|map(attribute='label')|first) or d }}{% if s.parts|length > 1 %} {{ n }}{{ ', ' if not loop.last }}{% endif %}{% endfor %}</td>
-              <td class="num">{{ s.units }}</td>{% if made %}<td class="bench-made nowrap">{{ s.version_label }}</td>{% endif %}<td class="nowrap">{{ s.date[:10] }}</td></tr>
+              <td class="num">{{ s.units }}</td>{% if made %}<td class="bench-made nowrap">{{ s.version_label }}</td>{% endif %}<td class="nowrap">{{ s.date|day }}</td></tr>
           {% endfor %}</tbody>
         </table></div>
       </section>

@@ -630,7 +630,7 @@
     <summary><span class="tw"></span>Run later<span class="end"><span>{{ job.reruns|length }}</span></span></summary>
     <dl class="gl reruns">
       {% for r in job.reruns|reverse %}
-      <dt>{{ r.at[:16]|replace('T', ' ') }}{{ 'Z' if r.at.endswith('+00:00') }}{% if r.stopped %} <span class="faint">stopped</span>{% endif %}</dt>
+      <dt>{{ r.at|when }}{{ 'Z' if r.at.endswith('+00:00') }}{% if r.stopped %} <span class="faint">stopped</span>{% endif %}</dt>
       <dd>{% if r.reason %}<p class="rerun-reason">{{ r.reason }}</p>{% endif %}
         <ul class="rerun-rows">{% for x in r.replaced %}<li><span class="mono small rerun-unit">{{ x.unit or x.trial }}</span>{% for k, v in x.was.items() %} <span class="faint">{{ k }}</span> {{ v }}{% endfor %}{% if x.trial in (r.no_result or []) %} <span class="faint">no result</span>{% endif %} → {% for k, v in x.now.items() %}<span class="faint">{{ k }}</span> {{ v }} {% endfor %}<span class="faint">try {{ x.try }}</span></li>{% endfor %}
           {%- for x in r.begun or [] %}<li><span class="mono small rerun-unit">{{ x.unit or x.trial }}</span> <span class="faint">first run</span> → {% for k, v in x.now.items() %}<span class="faint">{{ k }}</span> {{ v }} {% endfor %}</li>{% endfor %}

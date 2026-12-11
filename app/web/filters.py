@@ -183,7 +183,11 @@ def _agentname(key):
 
 @app.template_filter("dt")
 def _dt(value):
-    return value.strftime("%b %d  %H:%M") if value else "—"
+    return parse.when(value) if value else "—"
+
+
+app.add_template_filter(parse.when, "when")
+app.add_template_filter(parse.day, "day")
 
 
 @app.template_filter("ts")

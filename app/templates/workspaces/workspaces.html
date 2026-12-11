@@ -44,7 +44,7 @@
 {% for ws in workspaces %}{% set current = workspace and ws.name == workspace.name %}
   {%- set open %}{% if current %}<span class="ok" role="img" aria-label="Open" title="Open">●</span>{% endif %}{% endset %}
   {%- set _ = items.append(dict(open=open, name=dict(text=ws.label, class='ws-name', after=unread(ws) ~ pencil(ws) ~ rename(ws, 'cards')), disk=ws.name if labels.count(ws.label) > 1 else '', runs=counts[ws.name].runs if ws.name in counts else '', checks=counts[ws.name].checks if ws.name in counts else '',
-        opened=dict(text=ws.opened[:16]|replace('T', ' '), value=opened(ws)), launches=dict(text=launches(ws), value=n_launches[ws.name] if ws.name in counts else ''),
+        opened=dict(text=ws.opened|when, value=opened(ws)), launches=dict(text=launches(ws), value=n_launches[ws.name] if ws.name in counts else ''),
         roots=dict(text=roots(ws), value=ws.walked|length if readable(ws) else 0),
         actions=dict(title='Delete workspace', attrs={'data-ask': 'ws-ask-delete', 'data-label': ws.label, 'data-action': url_for('workspace_delete', name=ws.name), 'aria-haspopup': 'dialog', 'aria-label': 'Delete workspace ' ~ ws.label}),
         search=ws.label ~ ' ' ~ ws.name)) %}
@@ -63,7 +63,7 @@
       {% endcall %}
     {%- elif c.key == 'runs' %}{% call cell(c) %}{{ counts[ws.name].runs if ws.name in counts }}{% endcall %}
     {%- elif c.key == 'checks' %}{% call cell(c) %}{{ counts[ws.name].checks if ws.name in counts }}{% endcall %}
-    {%- elif c.key == 'opened' %}{% call cell(c, sort=opened(ws), class='mono faint nowrap') %}{{ ws.opened[:16]|replace('T', ' ') }}{% endcall %}
+    {%- elif c.key == 'opened' %}{% call cell(c, sort=opened(ws), class='mono faint nowrap') %}{{ ws.opened|when }}{% endcall %}
     {%- elif c.key == 'launches' %}{% call cell(c) %}{{ launches(ws) }}{% endcall %}
     {%- elif c.key == 'roots' %}{% call cell(c, sort=ws.walked|length if readable(ws) else 0) %}{{ roots(ws) }}{% endcall %}
     {%- elif c.key == 'actions' %}{% call cell(c, class='acts-col') %}

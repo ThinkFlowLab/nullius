@@ -24,7 +24,8 @@ class RecipeStoreScript(unittest.TestCase):
         if not cls.node:
             raise unittest.SkipTest("Node is required for the builder's script")
 
-    SETUP = ("const {recipeStore,savedList}=require(" + json.dumps(str(BUILDER)) + ");"
+    SETUP = ("globalThis.window=globalThis;require(" + json.dumps(str(BUILDER.parents[1] / "when.js")) + ");"
+             "const {recipeStore,savedList}=require(" + json.dumps(str(BUILDER)) + ");"
              "const sent=[];let answer=()=>({ok:true,recipes:[]}),status=200;"
              "const fetch=async(url,o={})=>{sent.push([o.method||'GET',url,o.body?JSON.parse(o.body):null,(o.headers||{})['X-CSRF-Token']||null]);"
              "const j=answer(url,o);return {ok:status<400,status,json:async()=>j};};"
@@ -80,6 +81,7 @@ class RecipeStoreScript(unittest.TestCase):
                               "const row=local=>savedList({saved,local,why:'Only here.',esc,button,state});"
                               "process.stdout.write(JSON.stringify([row(true),row(false),savedList({saved:[],local:false,why:'',esc,button,state})]));")
         here, there, empty = out
+        self.assertIn("harbor · 2026-11-17 00:00", here)                         # saved, as the Recipes page dates it
         self.assertIn('<button data-ask="0123456789abcdef">Delete</button>', here)   # it asks first: the question's button deletes
         self.assertNotIn("data-delete", here)
         self.assertIn('<button aria-disabled="true" title="Only here.">Delete</button>', there)
