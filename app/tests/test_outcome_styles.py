@@ -66,6 +66,7 @@ class OutcomeStyles(unittest.TestCase):
                  for rule in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", sheet, flags=re.S))]
         painted = [" ".join(selector.split()) for selector, body in rules if "var(--agent_error)" in body]
         self.assertTrue(painted and all("agent_error" in selector or selector in BROKEN_TASK for selector in painted), painted)
+        self.assertEqual(BROKEN_TASK - set(painted), set(), "allowed the colour, and painting with another")
 
     def test_feasibility_verdicts_keep_apart_in_both_themes(self):
         # Each verdict class has a tag and a chip on one token. Two classes on one colour read as one verdict:
