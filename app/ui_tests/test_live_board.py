@@ -545,6 +545,21 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertIn('href="/trial/demo-x3/', opened["drawer"])                          # the drawer links to its trial
         self.assertIn(escape(running[0]["task"].split("__")[-1]), opened["drawer"])
 
+    def test_renderer_names_a_timeout_as_results_does(self):
+        """A timeout and an agent error end as Agent error on Results: one chip, counting both, and one filter."""
+        at = lambda n: f"2026-09-12T18:00:{n:02d}Z"
+        line = lambda n, event, trial=None, **d: json.dumps({"ts": at(n), "seq": n, "job": "j", "trial": trial, "event": event, **d})
+        feed = [line(1, "job.start", n_total=2, n_concurrent=2)] + [line(2 + i, "trial.phase", f"u{i}", phase="agent_run") for i in range(2)]
+        feed += [line(10, "trial.end", "u0", outcome="timeout"), line(11, "trial.end", "u1", outcome="agent_error")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "events.jsonl")
+            path.write_text("\n".join(feed) + "\n")
+            s = live.load(path).snapshot()
+        out = self.render(s)
+        self.assertEqual(re.sub(r"\s+", " ", visible(out["legend"])), "Resolved 0 Failed verification 0 Agent error 2")
+        self.assertEqual(out["legend"].count('data-filter="agent_error"'), 1)
+        self.assertNotIn("data-filter=\"timeout\"", out["legend"])
+
     def test_renderer_draws_a_scored_trial_by_its_band(self):
         """A full, two partial and a zero score, a score missing, an infra error and one trial running, folded from a
         feed, then drawn: a chip, a colour and a form per band, the full count beside the mean, and a Score column."""
