@@ -39,7 +39,7 @@
   {% for p in panels %}
   <div class="cmp-head draggable-col" draggable="true" data-job="{{ p.selection.value }}" title="Drag to reorder">
     <div class="pane-title compare-trial-heading">
-      <h2>{{ p.job.agent_label or p.job.job_id }}</h2>
+      <h2>{{ p.job.agent_label|agentname or p.job.job_id }}</h2>
       <span class="compare-trial-tags">
       {% if p.job.is_control %}<span class="chip-control"
         title="Harbor control: applies the gold patch or does nothing. Never calls a model, and never ranked.">control</span>{% endif %}
@@ -61,7 +61,7 @@
     {% if p.attempt_links %}
     <div class="attempt-head">
       <span class="attempt-count">{{ attempt_count(p.tried) }}</span>
-      <nav class="attempt-tabs" aria-label="Attempts by {{ p.job.agent_label or p.job.job_id }}">
+      <nav class="attempt-tabs" aria-label="Attempts by {{ p.job.agent_label|agentname or p.job.job_id }}">
         {%- for a in p.attempt_links %}
         <a class="attempt-tab oc-{{ a.trial.outcome }}" href="{{ a.href }}" title="Attempt {{ loop.index }}: {{ a.trial.outcome_label }}"{% if a.current %} aria-current="page"{% endif %}>{{ ('Attempt ' if p.tried.n <= 4 else '') ~ loop.index }}</a>
         {%- endfor %}

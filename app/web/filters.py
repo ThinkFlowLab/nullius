@@ -174,8 +174,13 @@ def _cap(value):
 
 
 @app.template_filter("dsname")
-def _dsname(value):
-    return shared.dataset_title(value)
+def _dsname(value, benchmark=""):
+    return shared.dataset_title(value, benchmark)
+
+
+@app.template_filter("agentname")
+def _agentname(key):
+    return shared.names().agent(key)
 
 
 @app.template_filter("dt")

@@ -75,7 +75,7 @@ def index():
             {(j.dataset, shared.dataset_title(j.dataset)) for j in jobs}, key=lambda p: p[1]
         ),
         "model": sorted({(j.model_name, j.model_name) for j in jobs}),
-        "agent": sorted({(j.agent_label, j.agent_label or "—") for j in jobs}),
+        "agent": sorted({(j.agent_label, shared.names().agent(j.agent_label) or "—") for j in jobs}),
     }
     first_verdicts, first_ended = ({i: d[key(j)] for i, j in by_id.items()} for d in (verdicts, ended))
     groups = [_launch_view(g, by_id, first_verdicts, first_ended, runs.get, twice) for g in grouped]
@@ -365,6 +365,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
     ex = owner((g.job_ids + g.pending)[0])
     known = not set(twice) & set(g.job_ids + g.pending)         # else the links that open a run would open another
+    bench = {j.identity.get("benchmark", "") for j in jobs}      # the standard's, when its jobs agree on one
     return {"gone": _deletion(_runs_of(g, owner, twice)), "again": [n for _, p in _rest(g, owner, twice) for n in p["jobs"]],
             "launch": g, "checks": checks, "verdict": verdict,
             "controls": controls, "checked": checked, "agents": rows,
@@ -374,7 +375,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
             "summary": " · ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda kv: _STATE_ORDER.get(kv[0], 9))),
             "recipe": (g.job_ids + g.pending)[0] if known and g.source == "record" and ex is not None and ex.plan.recipe else None,
             "feasibility": checks[0][0].job_id if checks else None,
-            "dataset_title": shared.dataset_title(g.dataset) if g.dataset and g.dataset != "mixed" else (g.dataset or "—")}
+            "dataset_title": shared.dataset_title(g.dataset, bench.pop() if len(bench) == 1 else "") if g.dataset else "—"}
 
 
 def _roots_pulse() -> str:
@@ -470,7 +471,7 @@ def job(job_id):
                            filtered=_filtered_of(j, analysis, versions), marks=_marks_of(analysis, versions),
                            again=execute.again_offer(j, ex), running_again=running_again, rerunning=again is not None,
                            waiting=waiting, plan_sets=plan_sets(j, waiting), job_cap=execute.job_cap(j, ex),
-                           names=_identity_names(j.identity), latency=by_call.latency(t.dir for t in j.trials))
+                           names=dict(_identity_names(j.identity), dataset=shared.names().parts(j.dataset, j.identity.get("benchmark", ""))), latency=by_call.latency(t.dir for t in j.trials))
 
 
 def _analysis_of(j):
@@ -538,7 +539,7 @@ def _identity_names(identity: dict) -> dict:
     def labels(d, given):
         declared = (d or {}).get("options") or {}
         return {k: (declared.get(k) or {}).get("label") or k.replace("_", " ").capitalize() for k in given}
-    return {"benchmark": standard_definitions.title(bench) if bench else " ".join(w for w in (key, version) if w),
+    return {"benchmark": standard_definitions.title(bench) if bench else " ".join(w for w in (shared.names().benchmark(key), version) if w),
             "benchmark_options": labels(bench, identity.get("benchmark_options") or {}),
             "agent_options": labels(other, identity.get("agent_options") or {})}
 
