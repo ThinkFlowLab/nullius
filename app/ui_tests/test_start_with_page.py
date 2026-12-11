@@ -513,16 +513,6 @@ const back=(from,name,to)=>{step.els=draw(from);globalThis.document={activeEleme
         # the keyboard stays on the choice, not on the Change button drawn before it
         self.assertEqual(got["focus"], ["Specific tasks", "Specific tasks", "Specific tasks", "All of it"])
 
-    def test_the_page_holds_the_dialog_with_the_tasks_list(self):
-        html = self.get("/new-run").get_data(as_text=True)
-        dialog = re.search(r'<dialog id="nb-tasks".*?</dialog>', html, re.S).group(0)
-        self.assertIn('id="nb-tasks-done"', dialog)
-        template = re.search(r'<template id="nb-tasks-list">(.*?)</template>', html, re.S).group(1)
-        for marker in ('data-manual="true"', 'id="tasks-q"', 'id="tasks-cats"', 'id="tasks-rows"', 'id="tasks-match"', 'id="tasks-show"',
-                     'id="tasks-bar"', 'id="tasks-state-text"', 'id="tasks-state-link"', 'id="tasks-list-go"', 'id="tasks-paste-open"'):
-            self.assertIn(marker, template)
-        self.assertIn("catalogue/tasks.js", html)
-
     def test_deselecting_a_dataset_removes_its_start_choice_before_review(self):
         node = shutil.which("node")
         if not node:

@@ -1125,7 +1125,10 @@ class UnmarkedNoKey(Unmarked, NoKey):
 
 
 class UnmarkedTheRun(Unmarked, TheRun):
-    pass
+    # read the same unmarked as marked, so run once, in TheRun
+    test_a_task_run_again_keeps_the_jobs_bound = None
+    test_an_earlier_try_is_read_by_its_name_call_by_call_as_for_one_request = None
+    test_off_and_a_bad_value_and_the_command_line = None
 
 
 if __name__ == "__main__":
