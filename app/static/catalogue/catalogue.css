@@ -496,7 +496,6 @@ a.std-need { font-size: .78rem; color: var(--text-dim); text-decoration: underli
 .tasks-question-list { max-height: 20rem; overflow-y: auto; }
 .tasks-table tr:has(.tasks-questions) > .tasks-tick { vertical-align: top; }
 
-.bench-stats .scorer { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .std-skills-list { margin: .75rem 0 0; }
 .std-skills-list ul { padding-left: 1.25rem; }
 .std-fidelity-fields { display: flex; flex-wrap: wrap; gap: .35rem .75rem; padding: 0; list-style: none; }

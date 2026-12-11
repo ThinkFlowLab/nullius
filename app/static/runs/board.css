@@ -415,7 +415,7 @@ dialog.std-how.rerun-ask { width: min(520px, calc(100vw - 32px)); }
 /* Run identity belongs on the full run overview, above its views. */
 .run-identity{align-items:center;gap:10px}
 .run-identity-card{display:flex;align-items:center;gap:12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:6px 14px;min-height:52px;min-width:0;max-width:100%;color:var(--text);line-height:1.35}
-.run-identity-card>div{min-width:0;overflow-wrap:anywhere}
+.run-identity-card>div{min-width:0;overflow-wrap:break-word}
 .run-identity-card .k{display:block;color:var(--text-dim);font-size:.75rem}
 .run-identity-card .v{display:block;font-weight:500}
 .run-identity-sep{width:1px;flex:none;align-self:stretch;background:var(--border)}
@@ -433,7 +433,7 @@ dialog.std-how.rerun-ask { width: min(520px, calc(100vw - 32px)); }
 .run-identity-details dt{color:var(--text-dim)}
 .run-identity-details dd{margin:0;color:var(--text);overflow-wrap:anywhere}
 /* on a narrow screen it opens in the page's flow and pushes the cards below it down */
-@media(max-width:640px){.run-identity{align-items:flex-start}.run-identity-more>summary{width:fit-content;max-width:100%}.run-identity-details{position:static;margin-top:6px;width:auto;max-width:100%}}
+@media(max-width:640px){.run-identity{align-items:flex-start}.run-identity-more>summary{width:fit-content;max-width:100%}.run-identity-details{position:static;margin-top:6px;width:auto;max-width:100%}.run-identity-card>div{min-width:4.5rem}}
 
 .run-runner-logo{width:32px;height:32px;flex:none;color:var(--text)}
 /* the Filtered score under the adjusted rate: a switch per kind of flag, and the rate without those tasks */
