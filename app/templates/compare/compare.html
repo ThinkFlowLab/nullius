@@ -83,8 +83,8 @@
 {{ page_head('Comparing ' ~ jobs|length ~ ' run' ~ ('' if jobs|length == 1 else 's')) }}
 {% if jobs %}
 <p class="subtitle">
-  {{ n_shared }} task{{ '' if n_shared == 1 else 's' }} run by every side<span class="dot">·</span>
-  <strong class="{{ 'warn' if n_differing else 'muted' }}">{{ n_differing }} where they disagree</strong>
+  {{ n_shared|count }} task{{ '' if n_shared == 1 else 's' }} run by every side<span class="dot">·</span>
+  <strong class="{{ 'warn' if n_differing else 'muted' }}">{{ n_differing|count }} where they disagree</strong>
 </p>
 {% endif %}
 

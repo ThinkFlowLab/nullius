@@ -459,5 +459,27 @@ class DateTwins(unittest.TestCase):
         self.assertEqual(drawn, [parse.when(s) for s in self.STAMPS])
 
 
+class CountAndSizeTwins(unittest.TestCase):
+    """A count and a size read the same wherever they are drawn: ``parse.count`` and ``parse.size``, the
+    Leaderboard's ``count`` and the Conversation's ``size``."""
+
+    def test_the_scripts_draw_a_count_and_a_size_as_the_pages_do(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        counts, sizes = [0, 999, 1000, 1366, 20132, 537625, 1234567], [0, 640, 999, 1000, 213400, 999949, 999950, 1300000, 6500000000]
+        board = (APP_DIR / "static" / "leaderboard" / "board.js").read_text(encoding="utf-8")
+        talk = (APP_DIR / "static" / "traces" / "conversation.js").read_text(encoding="utf-8")
+        for source, rule, values, ours in ((board, r"^\s*const count = .*;$", counts, parse.count), (talk, r"^\s*const size = .*;$", sizes, parse.size)):
+            found = re.search(rule, source, re.M)
+            self.assertIsNotNone(found, rule)
+            name = "count" if ours is parse.count else "size"
+            program = found.group(0) + "process.stdout.write(JSON.stringify(" + json.dumps(values) + f".map(v => {name}(v))))"
+            drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+            self.assertEqual(drawn, [ours(v) for v in values], name)
+        self.assertEqual([parse.size(v) for v in (640, 999949, 999950)], ["640 B", "999.9 kB", "1.0 MB"])
+        self.assertEqual(web.app.jinja_env.filters["count"](20132), "20,132")
+
+
 if __name__ == "__main__":
     unittest.main()

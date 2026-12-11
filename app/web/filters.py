@@ -76,6 +76,18 @@ def _score(value):
     return re.sub(r"e([+-])0+", r"e\1", str(value))
 
 
+@app.template_filter("count")
+def _count(value):
+    """A count, thousands apart (`parse.count`)."""
+    return parse.count(value)
+
+
+@app.template_filter("size")
+def _size(value):
+    """A size in bytes (`parse.size`)."""
+    return parse.size(value)
+
+
 @app.template_filter("runtime")
 def _runtime(minutes):
     """A run's start to finish, to the second (`parse.took`)."""

@@ -49,7 +49,7 @@
   {%- if trial.score is not none %}<div title="{% if trial.n_parts %}The mean score of its {{ trial.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it"><span class="k">Score</span><span class="n">{{ '%.2f'|format(trial.score) }}</span></div>{% endif -%}
   {%- if trial.dur_agent is not none %}<div><span class="k">Execution time</span><span class="n">{{ trial.dur_agent|secs }}{% if trial.ended_by == 'time' %}{{ ending(trial, true) }}{% endif %}</span></div>{% endif -%}
   {%- if steps_of %}<div title="The benchmark's own count of this trial's steps, of its limit"><span class="k">Steps</span><span class="n">{{ steps_of.steps }}<small> of {{ steps_of.limit }}</small>{% if trial.ended_by == 'steps' %}{{ ending(trial, true) }}{% endif %}</span></div>{% endif -%}
-  {%- if traj and not traj.error and not steps_of %}<div><span class="k">Steps</span><span class="n">{{ traj.n_steps }}</span></div>{% endif -%}
+  {%- if traj and not traj.error and not steps_of %}<div><span class="k">Steps</span><span class="n">{{ traj.n_steps|count }}</span></div>{% endif -%}
   {%- if trial.ended_tag and not (trial.ended_by == 'time' and trial.dur_agent is not none) and not (trial.ended_by == 'steps' and steps_of) %}<div><span class="k">Stopped by</span><span class="n stop">{{ ending(trial) }}</span></div>{% endif -%}
 {% endset %}
 {% if attempts %}
@@ -127,7 +127,7 @@
         <span class="chip cat-{{ cat }}" data-category="{{ cat }}" data-count="{{ n }}"
               title="{{ cat }}: {% for name, k in traj.names_of(cat) %}{{ name }} ×{{ k }}{{ ', ' if not loop.last }}{% endfor %}">{{ cat }} <b>{{ n }}</b></span>
       {% endfor %}
-      {% if traj.n_failed_calls %}<span class="chip failed-chip">failed <b>{{ traj.n_failed_calls }}</b></span>{% endif %}
+      {% if traj.n_failed_calls %}<span class="chip failed-chip">failed <b>{{ traj.n_failed_calls|count }}</b></span>{% endif %}
     </div>
     {% endif %}
     {% if traj.name_freq %}
@@ -324,7 +324,7 @@
 {% if trace.zero_measured %}
 <div class="panel warn-panel">
   <h3 aria-level="2" style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Nothing was measured</h3>
-  <p class="muted small" style="margin:0">All {{ trace.totals.span_count }} timings are inferred from logs, not measured; parallel calls can make them wrong.</p>
+  <p class="muted small" style="margin:0">All {{ trace.totals.span_count|count }} timings are inferred from logs, not measured; parallel calls can make them wrong.</p>
 </div>
 {% endif %}
 
@@ -439,7 +439,7 @@
   <p class="wf-zoomchip">
     <span class="chip on">Zoomed to <b>{{ trace.zoomed.label }}</b>
       <span class="mono faint">{{ trace.zoomed.span_id[:12] }}</span></span>
-    <span class="muted small">{{ trace.rows|length }} of {{ trace.shown }} span{{ '' if trace.shown == 1 else 's' }}
+    <span class="muted small">{{ trace.rows|length|count }} of {{ trace.shown|count }} span{{ '' if trace.shown == 1 else 's' }}
       · starts <b>{{ trace.zoom_offset_ns|nsoff }}</b> into capture
       · width <b>{{ trace.axis.span_ns|nsdur }}</b>. Offsets start at the zoomed span.</span>
     <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
@@ -447,7 +447,7 @@
   {% elif trace.windowed %}
   <p class="wf-zoomchip">
     <span class="chip on">Zoomed to <b>{{ trace.zoom_offset_ns|nsoff }}</b> to <b>{{ (trace.zoom_offset_ns + trace.axis.span_ns)|nsoff }}</b></span>
-    <span class="muted small">{{ trace.rows|length }} of {{ trace.shown }} span{{ '' if trace.shown == 1 else 's' }}</span>
+    <span class="muted small">{{ trace.rows|length|count }} of {{ trace.shown|count }} span{{ '' if trace.shown == 1 else 's' }}</span>
     <a class="linkish" href="{{ view_url(filt.unzoomed()) }}">Reset zoom <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
   </p>
   {% elif trace.zoom_lost %}
@@ -489,7 +489,7 @@
          data-from="{{ trace.axis.start_ns - trace.extent.start_ns }}" data-span="{{ trace.axis.span_ns }}"><span class="wf-activity-sel" hidden></span><svg class="wf-activity-chart" viewBox="0 0 100 100" preserveAspectRatio="none" role="img"
          aria-label="Calls running at once, at most {{ act.peak }}">
       {% for st in act.steps %}{% set y = namespace(v=100) %}
-      <g><title>{{ st.at_ns|nsoff }} · {% for k in act.categories if st.counts.get(k) %}{{ k|category_name }} {{ st.counts[k] }}{{ ' · ' if not loop.last }}{% endfor %}</title>
+      <g><title>{{ st.at_ns|nsoff }} · {% for k in act.categories if st.counts.get(k) %}{{ k|category_name }} {{ st.counts[k]|count }}{{ ' · ' if not loop.last }}{% endfor %}</title>
         {%- for k in act.categories if st.counts.get(k) %}{% set h = 100 * st.counts[k] / act.peak %}{% set y.v = y.v - h %}<rect class="tt-{{ k }}" x="{{ '%.4f'|format(st.left_pct) }}" y="{{ '%.2f'|format(y.v) }}" width="{{ '%.4f'|format(st.width_pct) }}" height="{{ '%.2f'|format(h) }}"/>{% endfor -%}
       </g>{% endfor %}
     </svg></div>
@@ -559,13 +559,13 @@
   <div class="panel">
     <table class="grid"><thead><tr><th>Record</th><th class="num">Size</th><th></th></tr></thead><tbody>
     {#- the pictures sent to the model, each kept once in the record of its calls, read on the Conversation tab #}
-    {% if pictures %}<tr class="artifact-pictures"><td>Pictures sent to the model <span class="muted">· {{ pictures.count }}</span></td><td class="num mono muted">{{ '%.2f'|format(pictures.bytes / 1024) }} KB</td>
+    {% if pictures %}<tr class="artifact-pictures"><td>Pictures sent to the model <span class="muted">· {{ pictures.count|count }}</span></td><td class="num mono muted">{{ pictures.bytes|size }}</td>
       <td><span class="artifact-actions"><a class="btn ghost sm" href="{{ url_for('trial', job_id=job.job_id, trial_name=trial.trial_name, tab='conversation', workspace=request.args.get('workspace')) }}" data-open-tab="conversation">Conversation</a></span></td></tr>{% endif %}
     {#- the benchmark's own records, after Nullius's, under one heading row #}
     {% set seen = namespace(declared=false) %}
     {% for artifact in artifacts %}
       {% if artifact.declared and not seen.declared %}{% set seen.declared = true %}<tr class="artifact-declared"><td colspan="3" class="muted">The benchmark's own records</td></tr>{% endif %}
-      <tr><td>{{ artifact.label }}{% if artifact.part %} <span class="mono muted">{{ artifact.part }}</span>{% endif %}</td><td class="num mono muted">{{ '%.2f'|format(artifact.size / 1024) }} KB</td>
+      <tr><td>{{ artifact.label }}{% if artifact.part %} <span class="mono muted">{{ artifact.part }}</span>{% endif %}</td><td class="num mono muted">{{ artifact.size|size }}</td>
         <td><span class="artifact-actions"><a class="btn ghost sm" href="{{ artifact.url }}">Read</a><a class="btn ghost sm" href="{{ artifact.download }}" download>Download</a></span></td></tr>
       {% if artifact.more %}<tr><td colspan="3" class="muted">More records in {{ artifact.label }}.</td></tr>{% endif %}
     {% endfor %}
