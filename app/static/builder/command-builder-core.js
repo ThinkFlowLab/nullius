@@ -48,11 +48,11 @@
     if (!b) return [];
     const why = standard().fits[r.benchmark] || standard().fits[b.key] || {};
     const controls = (b.controls || []).map(c => ({key: c.key, label: c.label, summary: c.from, protocol: 'no agent', source: c.source,
-      version: '', offers: [], proven: {}, options: {}, control: true, why: []}));
+      version: '', offers: [], kits: {}, options: {}, control: true, why: []}));
     // its setups (recipe.py, _bench_page): the benchmark as published, run by its own code - beside the agents or Modules;
     // a benchmark with agents of its own runs them in its Original setup instead, first among the agents
     const own = ownAgentsOf(b).map(o => ({...o, why: why[o.key] || [], setup: true, own: true}));
-    const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], proven: {}, options: {}, setup: true, why: []}));
+    const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], kits: {}, options: {}, setup: true, why: []}));
     const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key).concat(b.suite ? standard().modules : []) : standard().modules;
     return own.concat(rest.map(o => ({...o, why: why[o.key] || []})), setups, controls);
   }
@@ -62,6 +62,8 @@
   // A control that calls no model at all - on a benchmark with no judge - needs no key to run.
   // The agents, Modules and controls a standard recipe runs, each its own job of the one run.
   const chosenOf = r => Array.isArray(r.others) ? r.others : (r.other ? [r.other] : []);
+  // a ref from before its version was renamed (recipe.py, _other_page: was) still names that version
+  const renamed = k => ([...standard().agents, ...standard().modules].find(o => (o.was || []).includes(k)) || {key: k}).key;
   // A participant ticked or unticked; the selected version's procedure is one of them, on by default and back when
   // none is left.
   function toggleParticipant(r, key) {
@@ -71,17 +73,7 @@
     if (!r.others.length && !ownAgentsOf(b).length && (b.setups || []).some(s => s.key === 'original')) r.others = ['original'];
     delete r.other;
     if (r.options) delete r.options[key];
-    return keepDefaultProvider(keepWays(r));
-  }
-  // A chosen agent with ACP and a CLI of which only one can run the benchmark runs that way, as the run would take
-  // it (recipe.py, choices: ways); ACP is its default.
-  function keepWays(r) {
-    const ways = standard().ways || {}, only = ways[r.benchmark] || ways[(standardBench(r) || {}).key] || {};
-    for (const k of chosenOf(r)) {
-      const {way, ...rest} = (r.options || {})[k] || {};
-      if (only[k] && (way || 'acp') !== only[k]) r.options = {...(r.options || {}), [k]: only[k] === 'acp' ? rest : {...rest, way: only[k]}};
-    }
-    return r;
+    return keepDefaultProvider(r);
   }
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
@@ -245,7 +237,7 @@
     if (r.bench_options && ownAgentsOf(b).length) delete r.bench_options.agent;     // each own agent is its own choice
     if (r.network_allow) keepPresets(r);
     if (was !== b || r.name === 'standard-experiment') { r.name = b.key + '-experiment'; r.title = b.label + ' experiment'; }
-    return keepDefaultProvider(keepWays(r));
+    return keepDefaultProvider(r);
   }
   // A benchmark whose lists name the list they are cut from (``subset_of``): the dataset a list is drawn under, its
   // own id for one cut from none. A choice of another list of that dataset takes the place of the one chosen, its task
@@ -313,7 +305,7 @@
     if (raw.task_sets && typeof raw.task_sets === 'object' && !Array.isArray(raw.task_sets)) { r.task_sets = {...raw.task_sets}; keepTaskSets(r); }
     if (raw.start_with && typeof raw.start_with === 'object' && !Array.isArray(raw.start_with)) { r.start_with = {...raw.start_with}; keepStartWith(r); }
     const picked = Array.isArray(raw.others) ? raw.others.filter(k => typeof k === 'string') : typeof raw.other === 'string' && raw.other ? [raw.other] : null;
-    if (picked) r.others = [...new Set(picked)];
+    if (picked) r.others = [...new Set(picked.map(renamed))];
     if (Array.isArray(raw.where) && raw.where.length && raw.where.every(w => typeof w === 'string')) r.where = raw.where.length > 1 ? [...raw.where] : raw.where[0];
     if (['local', 'container', 'docker', 'boat'].includes(raw.backend)) r.backend = raw.backend === 'docker' ? 'container' : raw.backend;   // docker: its earlier name
     if (['small', 'default', 'large', 'xlarge'].includes(raw.boat_size)) r.boat_size = raw.boat_size;
@@ -340,7 +332,7 @@
       const words = o => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'string'));
       const flat = !Object.values(raw.options).some(v => v && typeof v === 'object');
       r.options = flat ? (r.others.length === 1 ? {[r.others[0]]: words(raw.options)} : {})
-        : Object.fromEntries(Object.entries(raw.options).filter(([k, v]) => r.others.includes(k) && v && typeof v === 'object').map(([k, v]) => [k, words(v)]));
+        : Object.fromEntries(Object.entries(raw.options).map(([k, v]) => [renamed(k), v]).filter(([k, v]) => r.others.includes(k) && v && typeof v === 'object').map(([k, v]) => [k, words(v)]));
     }
     if (PROVIDERS.includes(raw.provider)) r.provider = raw.provider;
     keepEndpoint(r, raw);
@@ -1026,9 +1018,9 @@
   function prefill(query) {
     // ?standard=<benchmark>[&other=<agent or Module>]: the standard's recipe for that pair (the Agents and Modules pages link here).
     if(query.standard) {
-      const r = createStandard(query.standard, query.other || '');
+      const other = renamed(query.other || ''), r = createStandard(query.standard, other);
       // &way=cli: from the CLI side of an agent's page, its CLI drives it
-      if (query.way === 'cli' && r.others.includes(query.other)) r.options[query.other] = {...(r.options[query.other] || {}), way: 'cli'};
+      if (query.way === 'cli' && r.others.includes(other)) r.options[other] = {...(r.options[other] || {}), way: 'cli'};
       if ((standardBench(r)?.datasets || []).some(d => d.id === query.dataset)) {
         r.datasets = [query.dataset];
         if (query.set) setTaskSet(r, query.dataset, query.set);

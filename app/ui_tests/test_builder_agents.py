@@ -96,7 +96,7 @@ class AgentGrid(unittest.TestCase):
         shown = {v for vs in re.findall(r'data-f-protocol="([^"]*)"', html) for v in vs.split("&#10;") if v}
         menu = re.search(r'<fieldset data-filter-menu="protocol">.*?</fieldset>', html, re.S).group(0)
         self.assertEqual(set(re.findall(r'data-value="([^"]+)"', menu)), shown)
-        self.assertIn('data-f-protocol="ACP&#10;CLI&#10;"', cards["claude-code@0.113.0"])  # each way a value: either filter keeps it
+        self.assertIn('data-f-protocol="ACP&#10;CLI&#10;"', cards["claude-code@2.1.331"])  # each way a value: either filter keeps it
 
     def test_its_table_view_picks_as_its_cards_do(self):
         cards, _ = self.grid("osworld1")
@@ -107,7 +107,8 @@ class AgentGrid(unittest.TestCase):
         self.assertIn('<table class="grid sortable tools snug" id="nb-agents" data-table>', html)
         self.assertNotIn("data-cards", html)
         self.assertIn('<td data-col="_pick" class="pick-col sticky-col"><input type="checkbox" data-pick="osworld1:openai-cua" aria-label="OpenAI CUA"></td>', html)
-        self.assertIn('<input type="checkbox" data-pick="goose@1.53.0" aria-label="Goose 1.53.0" disabled>', html)
+        self.assertIn('<input type="checkbox" data-pick="goose@1.53.0" aria-label="Goose 1.53.0">', html)               # over ACP: no kit refuses it
+        self.assertIn('<input type="checkbox" data-pick="osworld2:m3" aria-label="MiniMax M3" disabled>', html)       # another benchmark's own
         self.assertNotIn("data-check-all", html)                                                        # one at a time: no box ticks them all
         self.assertIn('<th data-col="_pick" scope="col" class="pick-col sticky-col"><span class="sr">Chosen</span></th>', html)   # as narrow as a check column
         self.assertIn('#nb-agents > * > tr > :nth-child(2) { width: auto;', html)                        # Name takes the spare width, not the box

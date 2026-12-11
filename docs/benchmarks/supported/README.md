@@ -46,7 +46,7 @@ Every benchmark in the catalogue: where it runs, what it needs, the ways it runs
 ### How each runs
 
 <table>
-<thead><tr><th rowspan="2">Benchmark</th><th rowspan="2">Needs, ports proven</th><th colspan="2" class="group">Controls, written by</th><th colspan="3" class="group">Runs with, any model</th></tr><tr><th>nop</th><th>oracle</th><th>your agent or Module</th><th>as published</th><th>as published, your model</th></tr></thead>
+<thead><tr><th rowspan="2">Benchmark</th><th rowspan="2">Needs</th><th colspan="2" class="group">Controls, written by</th><th colspan="3" class="group">Runs with, any model</th></tr><tr><th>nop</th><th>oracle</th><th>your agent or Module</th><th>as published</th><th>as published, your model</th></tr></thead>
 <tbody>
 <tr><td><a href="arc-agi-2.md">ARC-AGI-2</a></td><td><code>agent.<wbr>task/<wbr>v1</code></td><td>Nullius</td><td>the authors</td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>
 <tr><td><a href="browsecomp.md">BrowseComp</a></td><td><code>agent.<wbr>task/<wbr>v1</code>, <code>agent.<wbr>search/<wbr>v1</code></td><td>Nullius</td><td>Nullius</td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td><td><span class="mark">✓</span></td></tr>

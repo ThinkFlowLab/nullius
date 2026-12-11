@@ -1,5 +1,5 @@
 """The standard's definitions are refused for what they get wrong, and pairs
-fit only on ports offered and proven."""
+fit on the ports Nullius can give, whatever their kits scored."""
 from __future__ import annotations
 
 import argparse
@@ -43,7 +43,8 @@ MODULE = {
 
 
 def loaded(d, kind):
-    return dict(d, _kind=kind, _here="/nowhere")
+    """As a load gives it: resolved, its ``offers`` from how Nullius talks to it."""
+    return definitions.resolve(dict(d, _kind=kind, _here="/nowhere"))
 
 
 class Problems(unittest.TestCase):
@@ -196,24 +197,17 @@ class Problems(unittest.TestCase):
         self.bad(BENCH, "benchmark", lambda d: d.update(upstream={"repository": "https://github.com/a/b", "tested": "main", "license": "MIT"}),
                  "upstream.tested")
 
-    def test_an_offer_without_its_proof_is_refused(self):
-        self.bad(AGENT, "agent", lambda d: d["offers"].append("agent.tools/v1"), "offers agent.tools/v1, which has no conformance record")
-
     def test_an_agents_cli_offers_only_what_its_commands_take(self):
-        """Tools need the {mcp} file in each of its commands, a conversation a resume."""
-        def edit(d, start, port):
-            d["start"] = start
-            d["offers"].append(port)
-            d["proven"][port] = {}
-        self.bad(AGENT, "agent", lambda d: edit(d, {"command": ["bot", "{prompt}"]}, "agent.tools/v1"), "offers: its CLI can offer only")
-        self.bad(AGENT, "agent", lambda d: edit(d, {"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{prompt}"]},
-                                                "agent.tools/v1"), "offers: its CLI can offer only")
-        self.bad(AGENT, "agent", lambda d: edit(d, {"command": ["bot", "{prompt}"], "resume": ["bot", "-c"]}, "agent.conversation/v1"),
-                 "start.resume: carries {prompt}")
-        ok = copy.deepcopy(AGENT)
-        edit(ok, {"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{mcp}", "{prompt}"]}, "agent.tools/v1")
-        edit(ok, ok["start"], "agent.conversation/v1")
-        self.assertEqual(definitions.problems(ok, "agent"), [])
+        """Tools need the {mcp} file in each of its commands, a conversation a resume; ACP carries every port. What it
+        offers is never read from a file, its proofs or a claim."""
+        offers = lambda start, **kw: definitions.resolve(dict(AGENT, start=start, **kw))["offers"]
+        self.assertEqual(offers({"command": ["bot", "{prompt}"]}), ["agent.task/v1", "agent.workspace/v1", "agent.search/v1"])
+        self.assertNotIn("agent.tools/v1", offers({"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{prompt}"]}))
+        every = [p for p in ports.PORTS if ports.family(p) == "agent"]
+        self.assertEqual(offers({"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{mcp}", "{prompt}"]}), every)
+        self.assertEqual(offers({"acp": ["bot"]}, offers=["agent.task/v1"], proven={}), every)
+        self.bad(AGENT, "agent", lambda d: d.update(start={"command": ["bot", "{prompt}"], "resume": ["bot", "-c"]}), "start.resume: carries {prompt}")
+        self.assertEqual(definitions.problems(dict(AGENT, start={"command": ["bot", "{mcp}", "{prompt}"]}, offers=["agent.conversation/v1"]), "agent"), [])
 
     def test_model_templates_use_known_slots_and_stay_in_home(self):
         self.bad(AGENT, "agent", lambda d: d["model"]["env"].update(X="{password}"), "is not a slot")
@@ -230,7 +224,8 @@ class Problems(unittest.TestCase):
             self.bad(AGENT, "agent", lambda d, s=side: d["model"].update(side_models=s), "model.side_models")
 
     def test_feature_offers_ports_of_its_kind(self):
-        self.bad(MODULE, "module", lambda d: d.update(kind="retriever"), "not a port of its kind")
+        self.assertEqual(definitions.resolve(MODULE)["offers"], ["cap.memory/v1"])
+        self.assertEqual(definitions.resolve(dict(MODULE, kind="retriever"))["offers"], [])
 
     def test_every_port_name_is_well_formed_and_every_kit_exists(self):
         names = {k["key"] for k in definitions.kits()}
@@ -309,19 +304,22 @@ class DecimalBenchmarkOptions(unittest.TestCase):
                     self.assertTrue(definitions.option_problem(bench["options"]["temperature"], value))
 
 class Fit(unittest.TestCase):
-    def test_fits_when_every_need_is_offered_and_proven(self):
+    def test_fits_when_every_need_is_offered(self):
         self.assertEqual(match.fit(BENCH, loaded(AGENT, "agent")), [])
 
     def test_missing_port_is_named(self):
+        """A port it cannot be given: a CLI without a resume holds no conversation."""
         b = dict(BENCH, needs=BENCH["needs"] + ["agent.conversation/v1"])
-        why = match.fit(b, loaded(AGENT, "agent"))
+        why = match.fit(b, loaded(dict(AGENT, start={"command": ["bot", "{prompt}"]}), "agent"))
         self.assertEqual(len(why), 1)
         self.assertIn("agent.conversation/v1", why[0])
         self.assertIn("does not offer", why[0])
 
-    def test_claimed_but_unproven_is_not_a_fit(self):
-        a = loaded(dict(AGENT, proven={"agent.task/v1": {}}), "agent")
-        self.assertIn("has not passed its kit", match.fit(BENCH, a)[0])
+    def test_a_kit_score_never_refuses_a_pair(self):
+        """Not run, failed, or made on another version: a score shown beside it, and the pair still fits."""
+        for proven in ({}, {"failed": {"agent.task/v1": {"passed": "0/3"}}}, {"agent.task/v1": {"passed": "3/3", "version": "0.9"}}):
+            with self.subTest(proven=proven):
+                self.assertEqual(match.fit(BENCH, loaded(dict(AGENT, proven=proven), "agent")), [])
 
     def test_a_reference_agent_fits_its_own_benchmarks_alone(self):
         a = loaded(dict(AGENT, only_for=["toy"]), "agent")

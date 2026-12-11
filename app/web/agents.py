@@ -1,11 +1,11 @@
 """The Agents, Modules and Kits catalogues: the standard's agents and Modules as cards,
-each opening a page of its own - what it has proven, what it can run, and a
+each opening a page of its own - what its kits scored, what it can run, and a
 check of its ports.
 
 Each entry is its definition in the catalogue (``catalogue/agents/<key>/``,
-``catalogue/modules/<key>/``, ``docs/standard.md``): its port proofs and benchmark compatibility drive the page. *Prove its ports* runs its conformance
+``catalogue/modules/<key>/``, ``docs/standard.md``): its kits' scores and the benchmarks it can be given drive the page. *Prove its ports* runs its conformance
 kits as a run of this machine (``standard/pages/recipe.py``, ``conformance``), the
-record rewritten by what passes.
+record rewritten by each kit's score.
 
 A versioned entry is one card; ``?v=`` picks the version its page shows.
 """
@@ -122,21 +122,21 @@ def _card(kind: str, e: dict, versions=()) -> dict:
             "icon": agent_mark_url(d["key"]) if kind == "agent" else module_mark_url(d["key"]), "title": d["label"],
             "summary": d.get("summary"), "from": {"text": definitions.FROM[d["from"]], "value": d["from"]} if d.get("from") else None,
             "proves": [{"text": p["label"], "value": p["port"]} for p in e["ports"] if p["state"] == "proven"],
-            "ports": "{}/{}".format(sum(p["state"] == "proven" for p in e["ports"]), len(e["ports"])),
+            "ports": "{}/{}".format(sum(p["state"] == "proven" for p in e["ports"]), sum(p["state"] in standard_recipe.KIT_STATES for p in e["ports"])),
             "runs": "{}/{}".format(sum(not f["why"] for f in e["fits"]), len(e["fits"])), "runs_on": _runs_on(e)}
 
 
 def _entry(kind: str, key: str):
     way = request.args.get("way") if request.args.get("way") in definitions.WAYS else None     # an agent with ACP and a CLI: the one shown
-    every = standard_recipe.entries(kind, every=True, way=way)["entries"]
+    every = standard_recipe.entries(kind, every=True, way=way or "acp")["entries"]      # each side of its switch: that way's fits
     mine = [x for x in every if x["d"]["key"] == key]
     v = request.args.get("v")
-    e = next((x for x in mine if x["d"]["_version"] == v), None) if v else \
+    e = next((x for x in mine if v in (x["d"]["_version"], *(x["d"].get("was") or []))), None) if v else \
         next((x for x in mine if x["d"]["_version"] == x["d"]["_default"]), None)
     if e is None:
         abort(404)
     versions = [{"v": x["d"]["_version"], "origin": definitions.origin_of(x["d"]) if kind == "agent" else "", "default": x["d"]["_version"] == x["d"]["_default"], "current": x is e,
-                 "proven": sum(1 for r in x["ports"] if r["state"] == "proven"), "ports": len(x["ports"])} for x in mine]
+                 "proven": sum(1 for r in x["ports"] if r["state"] == "proven"), "ports": sum(r["state"] in standard_recipe.KIT_STATES for r in x["ports"])} for x in mine]
     # Prove its ports offers the providers set here that serve what it speaks: its command refuses the rest
     apis = (e["d"].get("model") or {}).get("apis") or ["chat"]
     return render_template("agents/entry.html", kind=kind, e=e, origin=definitions.origin_of(e["d"]), versions=versions if len(mine) > 1 else [],

@@ -6,7 +6,7 @@
 {% block crumb %}/ <a href="{{ url_for('agents_page' if kind == 'agent' else 'features_page') }}">{{ 'agents' if kind == 'agent' else 'Modules' }}</a> / {{ e.d.key }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
-{# One of the standard's agents (or Modules): its definition, the ports it proved, what it can run. docs/standard.md #}
+{# One of the standard's agents (or Modules): its definition, its kits' scores, what it can run. docs/standard.md #}
 <div class="std-index">
   {% set d = e.d %}
   {% set tags %}
@@ -23,10 +23,10 @@
   <section class="std-card" id="{{ d.key }}" aria-labelledby="std-{{ d.key }}">
     <p class="std-summary">{{ d.summary }}</p>
     {% if versions %}
-    {# Each version has its own pins and its own proofs: a new release is offered only once it has proven its ports. #}
+    {# Each version has its own pins and its own kit scores; a new release runs as soon as it is added, whatever they are. #}
     <nav class="std-versions" aria-label="Versions">
       <span>Versions</span>
-      {% for x in versions %}<a href="{{ url_for('agent_page' if kind == 'agent' else 'feature_page', key=d.key, v=x.v, **({'way': way} if way == 'cli' else {})) }}"{% if x.current %} aria-current="page"{% endif %}><b>{{ x.v }}</b><small>{{ x.proven }}/{{ x.ports }} proven{{ ' · default' if x.default else '' }}{% if x.origin %} <span class="origin-tag {{ x.origin }}">{{ x.origin|capitalize }}</span>{% endif %}</small></a>{% endfor %}
+      {% for x in versions %}<a href="{{ url_for('agent_page' if kind == 'agent' else 'feature_page', key=d.key, v=x.v, **({'way': way} if way == 'cli' else {})) }}"{% if x.current %} aria-current="page"{% endif %}><b>{{ x.v }}</b><small>{{ x.proven }}/{{ x.ports }} kits passed{{ ' · default' if x.default else '' }}{% if x.origin %} <span class="origin-tag {{ x.origin }}">{{ x.origin|capitalize }}</span>{% endif %}</small></a>{% endfor %}
     </nav>
     {% endif %}
     {% set upstream = d.get('upstream', {}) %}
@@ -39,6 +39,7 @@
         {% if upstream.package %}<div><dt>Package</dt><dd><code>{{ upstream.package }}</code></dd></div>{% endif %}
         {% set version = upstream.tag or upstream.version %}
         {% if version and not (upstream.tested and upstream.tested.startswith(version)) %}<div><dt>Version</dt><dd><code>{{ version }}</code></dd></div>{% endif %}
+        {% if upstream.adapter and way != 'cli' %}<div><dt>ACP adapter</dt><dd><code>{{ upstream.adapter.package }} {{ upstream.adapter.version }}</code><small>{{ upstream.adapter.license }}</small></dd></div>{% endif %}
         {% if upstream.tested %}<div><dt>Commit</dt><dd><code title="{{ upstream.tested }}">{{ upstream.tested[:12] }}</code></dd></div>{% endif %}
         {% if upstream.license and upstream.license != 'unknown' %}<div><dt>Licence</dt><dd>{{ upstream.license }}</dd></div>{% endif %}
       </dl>
@@ -61,14 +62,14 @@
     <div class="std-cols">
       <div>
         <table class="std-ports">
-          <thead><tr><th scope="col">Ports</th><th scope="col">Proven</th></tr></thead>
+          <thead><tr><th scope="col">Ports</th><th scope="col">Kit</th></tr></thead>
           <tbody>
           {% for r in e.ports %}
             <tr class="st-{{ r.state|replace(' ', '-') }}">
               <td><b class="std-portname"{% if r.kit %} title="Kit v{{ r.kit.version }} · {{ r.kit.checks }} checks: {{ r.kit.says }}"{% endif %}>{% if r.kit %}<a href="{{ url_for('kit_page', key=r.kit.key) }}">{{ r.label }}</a>{% else %}{{ r.label }}{% endif %}</b> <code class="std-portid">{{ r.port }}</code><small>{{ r.summary }}</small>
                   {% if r.skills %}<details class="std-skills-list"><summary>Skills <span class="muted small">{{ r.skills|selectattr('shown')|list|length }}/{{ r.skills|length }}</span></summary><ul>{% for s in r.skills %}<li class="std-fidelity {{ 'ok' if s.shown else 'no' }}" title="{{ s.id }}{% if s.passed %} · {{ s.passed }}{% endif %}">{{ s.says }} <svg class="ic" aria-label="{{ 'Passed' if s.shown else 'Not proven' }}"><use href="{{ '#i-check' if s.shown else '#i-x' }}"/></svg></li>{% endfor %}</ul></details>{% endif %}
                   {% if not r.kit %}<small class="std-kit">No kit yet: nothing can prove it until a benchmark needs it.</small>{% endif %}</td>
-              <td>{% if r.record %}<b title="kit v{{ r.proof_kit }}{% if r.record.backend %}, {{ 'local processes' if r.record.backend == 'local' else 'container' }}{% endif %}">{{ r.record.passed }}</b>{% if r.older_kit %}<small class="std-kit" title="{{ r.older_kit }}">Recheck port</small>{% endif %}
+              <td>{% if r.record %}<b title="{{ '' if r.record.ok else 'Failed: ' }}kit v{{ r.proof_kit }}{% if r.record.backend %}, {{ 'local processes' if r.record.backend == 'local' else 'container' }}{% endif %}">{{ r.record.passed }}</b>{% if r.recheck %}<small class="std-kit" title="{{ r.recheck }}">Recheck port</small>{% endif %}
                   {%- else %}<b>{{ r.state }}</b>{% endif %}</td>
             </tr>
           {% endfor %}

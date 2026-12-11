@@ -8,8 +8,8 @@ unsandboxed - and :func:`compile` turns them into one command, here, on the serv
 the preview route and ``/run`` compile again from the definitions, never from a
 script the page sent.
 
-Every pair is shown, and the ones that do not fit are refused with
-``match.fit``'s reasons.
+Every pair is shown with its kits' scores, and the ones that do not fit - a
+port it cannot be given - are refused with ``match.fit``'s reasons.
 
 The command is ``nullius.standard.cli run``, and
 ``--from-run`` makes it read the key and endpoint the run is handed
@@ -321,7 +321,7 @@ def suite_pages(d: Dict[str, List[dict]]) -> Tuple[List[dict], Dict[str, dict]]:
     return pages, fits
 
 
-# The Protocol filter's values, in its order on the Agents page and the builder's Agent step.
+# The Protocol filter's values, in its order on the Agents page and the builder's Setup step.
 PROTOCOLS = ("ACP", "CLI", "Its own script", "JSON lines")
 
 
@@ -361,17 +361,19 @@ def _other_page(o: dict) -> dict:
             "featureKind": o.get("kind", ""), "protocol": protocol(o), "apis": list((o.get("model") or {}).get("apis") or ["chat"]), "version": str((o.get("upstream") or {}).get("version") or ""),
             "default": o.get("_version") == o.get("_default"),
             "offers": list(o.get("offers") or []),
-            # each proof with the kit version it passed and, on an older kit than the current one, a note saying so
-            "proven": {p: {**{k: r.get(k) for k in ("passed", "model")}, "kit": definitions.proof_kit(r),
-                           "older": definitions.older_kit(p, r), "label": ports.PORTS[p]["label"], "skills": skills_of(p, r)}
-                       for p, r in (o.get("proven") or {}).items() if ports.known(p)},
+            # each kit's last score, passed or not, with the kit version it ran and why it is worth running again
+            "kits": {p: {**{k: r.get(k) for k in ("passed", "model", "ok")}, "kit": definitions.proof_kit(r),
+                         "recheck": definitions.recheck(o, p, r), "label": ports.PORTS[p]["label"], "skills": skills_of(p, r)}
+                     for p in o.get("offers") or [] for r in [definitions.kit_result(o, p)] if r},
             "options": {n: {"label": x.get("label") or n.replace("_", " ").capitalize(),
                             "summary": x.get("summary", ""), "default": x.get("default"),
                             **({"values": list(x["values"]), **({"names": dict(x["names"])} if x.get("names") else {})} if "values" in x
                                else {"pattern": x.get("pattern"), "example": x.get("example")})}
                         for n, x in (o.get("options") or {}).items()},
             **({"fidelity": {k: o["proven"]["fidelity"].get(k) for k in ("verdict", "model")}}
-               if isinstance((o.get("proven") or {}).get("fidelity"), dict) else {})}
+               if isinstance((o.get("proven") or {}).get("fidelity"), dict) else {}),
+            # the refs it had before its version was renamed: a recipe or link naming one opens it
+            **({"was": [f"{o['key']}@{w}" for w in o["was"]]} if o.get("was") else {})}
 
 
 def _with_versions(b: dict) -> dict:
@@ -399,13 +401,20 @@ def _install_words(o: dict) -> list:
     return out
 
 
+# a port's states (``entries``) when it can take that port's kit: the kits a "passed n/m" counts
+KIT_STATES = ("proven", "failed", "not run")
+
+
 @definitions.reading()
 def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False, own: bool = False,
             way: Optional[str] = None) -> dict:
-    """The agents (or Modules) as the Agents page and the builder's Setup step list them, each with its ports
-    and its fits (``match.fit``) on ``benches`` (default: every benchmark of its family, default versions), and
-    the definitions with problems. ``own``: and the benchmarks' own agents (``definitions.benchmark_agents``).
-    ``way``: an agent with ACP and a CLI as that way drives it (``definitions.by_way``), ACP by default."""
+    """The agents (or Modules) as the Agents page and the builder's Setup step list them, each with its ports,
+    each port's kit score, and its fits (``match.fit``) on ``benches`` (default: every benchmark of its family,
+    default versions), and the definitions with problems. ``own``: and the benchmarks' own agents
+    (``definitions.benchmark_agents``). ``way``: an agent with ACP and a CLI as that way drives it
+    (``definitions.by_way``), its ports and fits that way's; with none, each port's better score of the two ways
+    and each fit over ACP, as a run naming none drives it. A port's ``state``: ``proven`` or ``failed``, its kit's
+    last score; ``not run``; ``no kit yet``; ``not for it``, a port it cannot be given."""
     from nullius.standard.proofs import conform
     others, bad = definitions.load(kind, every=every)
     loaded = definitions.load("benchmark")[0]
@@ -415,22 +424,26 @@ def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False
     out = []
     for o in others:
         talks, fid = protocols(o), (o.get("proven") or {}).get("fidelity")    # the agent's, whichever way
-        o = definitions.by_way(o, way)
+        whole, o = o, definitions.by_way(o, way)
+        sides = [o] if way or not definitions.both_ways(whole.get("start")) else [o, definitions.by_way(whole, "cli")]
         driver = "driver" in (o.get("start") or {})        # a benchmark's own: its driver runs it, it speaks no port
-        cand = set() if driver else set(conform.candidates(o))
+        cand = set() if driver else {p for s in sides for p in conform.candidates(s)}
         rows = []
         for p, spec in ports.PORTS.items() if not driver else ():
             if ports.family(p) != kind or (kind == "module" and p.split(".", 1)[1].split("/")[0] != o.get("kind")):
                 continue
-            rec = (o.get("proven") or {}).get(p) if p in (o.get("offers") or []) else None
-            state = "proven" if rec else ("not offered" if p in cand else ("no kit yet" if not spec["kit"] else "not for it"))
+            # its kit's last score, the passed one of either way first
+            got = [(s, r) for s in sides if p in (s.get("offers") or []) for r in [definitions.kit_result(s, p)] if r]
+            side, rec = next((x for x in got if x[1]["ok"]), got[0] if got else (None, None))
+            state = ("proven" if rec["ok"] else "failed") if rec else ("not run" if p in cand else ("no kit yet" if not spec["kit"] else "not for it"))
             kit = definitions.kit(p) if spec["kit"] else None
             rows.append({"port": p, "label": spec.get("label") or p, "summary": spec["summary"], "state": state, "record": rec,
                          "proof_kit": definitions.proof_kit(rec) if rec else None,
                          "kit": {"says": kit["summary"], "checks": kit["datasets"][0]["units"], "key": kit["key"], "version": definitions.kit_version(kit)} if kit else None,
-                         "older_kit": definitions.older_kit(p, rec),
+                         "recheck": definitions.recheck(side, p, rec) if rec else None,
                          "skills": skills_of(p, rec)})
-        fits = [{"key": b["key"], "ref": definitions.ref_of(b) if "_version" in b else b["key"], "label": b["label"], "needs": b["needs"], "why": match.fit(b, o)} for b in benches]
+        fits = [{"key": b["key"], "ref": definitions.ref_of(b) if "_version" in b else b["key"], "label": b["label"], "needs": b["needs"],
+                 "why": match.fit(b, o)} for b in benches]
         out.append({"d": o, "protocol": talks, "ports": rows, "fits": fits,
                     "install": _install_words(o),
                     "options": [{"name": n, "summary": x.get("summary", ""), "default": x.get("default"),
@@ -438,7 +451,8 @@ def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False
                                  "pattern": x.get("pattern", ""), "example": x.get("example", "")}
                                 for n, x in (o.get("options") or {}).items()],
                     "fidelity": fid if isinstance(fid, dict) else None})
-    out.sort(key=lambda e: (not e["d"].get("example", False), definitions.title(e["d"]).casefold()))
+    # by name; an entry's versions stay in its file's order, newest first, as its page lists them (as text, 0.2.10 < 0.2.7)
+    out.sort(key=lambda e: (not e["d"].get("example", False), e["d"]["label"].casefold()))
     return {"entries": out, "problems": bad}
 
 
@@ -467,7 +481,6 @@ def choices(*, benchmark_keys=None) -> dict:
             "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(d["benchmark"]) if not o.get("example")],
             "modules": [_other_page(o) for o in d["module"] if not o.get("example")],
             "fits": {**match.table(benches, d["agent"], d["module"]), **fitting},
-            "ways": match.one_way(benches, d["agent"]),
             "ports": {p: s["summary"] for p, s in ports.PORTS.items()},
             "providers": list(PROVIDERS)}
 
@@ -806,9 +819,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 given = {}
             given = {k: v for k, v in given.items()                                             # the benchmark's own and a tier's, shown fixed
                      if k not in (b.get("agent_options") or {}) and not any(k in fixed for fixed in held.values())}
-            if "way" not in given and match.way(b, o) == "cli":
-                given = dict(given, way="cli")              # only its CLI can run it: the run takes it, the command says so
-            o = definitions.by_way(o, given.get("way"))     # ACP or its CLI: the ports it has proven that way
+            o = definitions.by_way(o, given.get("way"))     # ACP or its CLI: the ports it can be given that way
             why = match.fit(b, o)                           # before its title: fit names its version itself
             o = dict(o, label=definitions.title(o))
             if why:
@@ -1319,8 +1330,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             return [STEP["agent"], "Setup", f"{p['agent']['label']} · {p['agent'].get('benchmark_label') or b['label']}'s own"]
         if p.get("setup"):                                                          # the version's own procedure
             return [STEP["agent"], "Setup", procedure_label(b)]
-        proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
-        return [STEP["agent"], "Setup", f"{o['label']} · {protocol(o)}" + (f" · proven {proven}" if proven else "")]
+        # each needed port's kit score, as it is: a score refuses nothing
+        kits = ", ".join(f"{q} " + ("not run" if r is None else str(r.get("passed", "")) + ("" if r["ok"] else " failed"))
+                         for q in b["needs"] if (ports.PORTS.get(q) or {}).get("kit") for r in [definitions.kit_result(o, q)])
+        return [STEP["agent"], "Setup", f"{o['label']} · {protocol(o)}" + (f" · kits {kits}" if kits else "")]
     # an option's values by dataset and participant (per_scope), for a Review row per value
     scope_of = lambda p: (p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
     holds = lambda x, k, v: any(vals.get(k) == v for _, vals in per_scope[x["id"]])

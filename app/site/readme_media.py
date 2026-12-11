@@ -62,7 +62,7 @@ SCENES = {'bring': ('Bring anything',
            'class="signal-amber packet delay2" style="offset-path:path(\'M280 230C375 230 375 170 440 '
            '170\')"/>'),
  'fit': ('Prove it fits',
-         'A required port meets a proven port.',
+         'A required port meets an offered port.',
          '<text x="240" y="90" text-anchor="middle">A benchmark</text><text x="570" y="90" '
          'text-anchor="middle">An agent</text>\n'
          '<g class="left"><path d="M150 127H305V151H326V191H305V215H150Z" class="fill tone-blue"/><path '

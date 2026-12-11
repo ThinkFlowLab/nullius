@@ -28,8 +28,8 @@ The tasks and how each is scored; one folder in the catalogue, run on one or bot
 | Agent | The program that attempts a task; on the standard, driven over ACP or a command |
 | Model | The model a setup calls, directly or through an agent or pipeline, chosen separately |
 | Module | A component a benchmark calls through a port, such as a memory |
-| Port | A versioned contract such as `agent.workspace/v1`; a benchmark needs ports, an agent or Module proves them |
-| Proof | A conformance kit's record; only a proven port counts |
+| Port | A versioned contract such as `agent.workspace/v1`; a benchmark needs ports, an agent or Module offers them |
+| Kit score | A conformance kit's result on a port: passed, failed or not run. Shown, never a gate |
 
 A capital **Module**, or "catalogue module", is this catalogue kind; a lowercase "Python module" is a code file.
 
@@ -41,7 +41,7 @@ nullius standard fit humaneval
 
 | Runner | Runs | Pairs |
 | --- | --- | --- |
-| Nullius standard | Benchmarks, agents and Modules matched by [proven ports](standard.md#the-ports-version-1); a benchmark's own scripts as Original | Any agent or Module that fits |
+| Nullius standard | Benchmarks, agents and Modules matched by [ports](standard.md#the-ports-version-1); a benchmark's own scripts as Original | Any agent or Module that fits |
 | Harbor | Harbor task environments through the Harbor the recipe pins | Harbor's own agents |
 
 Importing results needs no runner.

@@ -80,11 +80,6 @@ class StandardBenchmarkSwitch(CompilerCase):
                       'const r=C.prefill({standard:"gsm8k",other:a.key,way:"cli"}),acp=C.prefill({standard:"gsm8k",other:a.key});'
                       'process.stdout.write(JSON.stringify([a.key,r.others,r.options,acp.options]));')
         self.assertEqual(out[1:], [[out[0]], {out[0]: {"way": "cli"}}, {}])        # an agent page's CLI side: its CLI drives it
-        out = self.js('const a=C.standardOthers(C.createStandard("gsm8k")).find(o=>!o.setup&&!o.control&&!o.why.length&&(o.options||{}).way);'
-                      'C.standard().ways={gsm8k:{[a.key]:"cli"}};const r=C.createStandard("gsm8k");C.toggleParticipant(r,a.key);'
-                      'const chosen=JSON.parse(JSON.stringify(r.options));C.standard().ways={gsm8k:{[a.key]:"acp"}};C.setStandardBenchmark(r,"gsm8k");'
-                      'process.stdout.write(JSON.stringify([a.key,chosen,r.options]));')
-        self.assertEqual(out[1:], [{out[0]: {"way": "cli"}}, {out[0]: {}}])        # only one way can run it: that one
 
     def test_model_choice_and_original_participant_survive_draft_reload(self):
         out = self.js('const r=C.createStandard("locomo","original");r.model_choice="paper";r.model="gpt-4-turbo";'

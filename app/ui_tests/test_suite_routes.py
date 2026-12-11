@@ -68,8 +68,12 @@ class SuiteRoutes(unittest.TestCase):
         self.assertEqual(rows["Suite"], "Suite smoke test 2026-12 · 6 benchmarks · 7 tasks")
         self.assertEqual(rows["GSM8K · GSM8K test"], "2 tasks · OpenCode")
         self.assertEqual(rows["LongMemEval · LongMemEval · evidence sessions only"], "1 task · its own procedure")
-        self.assertRegex(rows["OSWorld1 · All tasks"], r"^1 task · unsupported: needs agent.computer/v1 \(.*\), which OpenCode does not offer$")
-        self.assertEqual(rows["Scope"], "6 tasks · 5 runs, one after the other · 1 at a time")
+        self.assertEqual(rows["OSWorld1 · All tasks"], "1 task · OpenCode")             # over ACP: every port, whatever its kits scored
+        self.assertEqual(rows["Scope"], "7 tasks · 6 runs, one after the other · 1 at a time")
+        # a port it cannot be given: a CLI without the session's MCP servers has no desktop
+        rows = self.review(dict(AGENT, others=["digitalmate"]))
+        self.assertRegex(rows["OSWorld1 · All tasks"], r"^1 task · unsupported: needs agent.computer/v1 \(.*\), which DigitalMate 0.1.13 does not offer$")
+        rows = self.review(AGENT)
         self.assertEqual(rows["Spending cap"], "$1.00 for each member")              # as the command takes --max-usd
         # several machines: the cap is split between them first, as any run's
         rows = self.review(dict(AGENT, where=["local", "me@far"]))
@@ -91,19 +95,20 @@ class SuiteRoutes(unittest.TestCase):
         self.assertFalse(prerequisites.ready([{"rows": [prerequisites.row("python3", "missing")]}]))
 
     def test_run_with_two_agents_and_a_module_starts_the_suite_command_for_each_and_each_runs_the_members_it_fits(self):
-        recipe = dict(AGENT, name="trio", others=["opencode", "codex", "mem0@2.2.1"])
+        recipe = dict(AGENT, name="trio", others=["opencode", "digitalmate", "mem0@2.2.1"])
         rows = self.review(recipe)
-        self.assertEqual(rows["GSM8K · GSM8K test"], "2 tasks · OpenCode · Codex 2.12.1 · Mem0 2.2.1 unsupported: GSM8K takes an agent, and Mem0 is a Module")
+        self.assertEqual(rows["GSM8K · GSM8K test"], "2 tasks · OpenCode · DigitalMate 0.1.13 · Mem0 2.2.1 unsupported: GSM8K takes an agent, and Mem0 is a Module")
         self.assertEqual(rows["LongMemEval · LongMemEval · evidence sessions only"], "1 task · its own procedure")   # whoever runs the suite
-        self.assertRegex(rows["τ³-bench · Banking knowledge"], r"^1 task · OpenCode · Codex 2.12.1 unsupported: needs agent.tools/v1 .* · Mem0 2.2.1 unsupported: ")
+        self.assertRegex(rows["τ³-bench · Banking knowledge"], r"^1 task · OpenCode · DigitalMate 0.1.13 unsupported: needs agent.tools/v1 .* · Mem0 2.2.1 unsupported: ")
         r = self.post("/run", {"recipe": recipe})
         self.assertTrue(r.get_json()["ok"], r.get_json())
         [ex] = self.started                                                           # one run: a part each, one after the other
-        self.assertEqual([p["id"] for p in ex.plan.parts], ["opencode", "codex-2.12.1", "mem0-2.2.1"])
-        for part, who, word in zip(ex.plan.parts, recipe["others"], ("opencode", "codex-2.12.1", "mem0-2.2.1")):
+        self.assertEqual([p["id"] for p in ex.plan.parts], ["opencode", "digitalmate-0.1.13", "mem0-2.2.1"])
+        for part, who, word in zip(ex.plan.parts, recipe["others"], ("opencode", "digitalmate-0.1.13", "mem0-2.2.1")):
             self.assertIn(f"exec nullius standard run smoke@2026-12 {who} --model gpt-5-mini --provider openai -j 1 --max-usd 1 --name trio-{word} ", part["script"])
         agents = ["gsm8k.test", "humaneval.humaneval", "simpleqa.simpleqa", "longmemeval.longmemeval_oracle"]
-        ran = {"opencode": agents + ["tau3-bench.banking_knowledge"], "codex-2.12.1": agents, "mem0-2.2.1": ["longmemeval.longmemeval_oracle"]}
+        ran = {"opencode": agents + ["osworld1.test_all", "tau3-bench.banking_knowledge"], "digitalmate-0.1.13": agents,
+               "mem0-2.2.1": ["longmemeval.longmemeval_oracle"]}
         self.assertEqual([(j["name"], j["launch"]) for j in ex.plan.jobs], [(f"trio-{w}__{m}", f"trio-{w}") for w, members in ran.items() for m in members])
         # what each does not run is its plan's, which its command records in each of its jobs
         every, d = [m["id"] for m in suites.find("smoke")["members"]], recipe_._all()
@@ -134,7 +139,7 @@ class SuiteRoutes(unittest.TestCase):
         self.assertIn("OpenRouter lists no model mystery-1: enter it as OpenRouter lists it, maker/model.", [e["message"] for e in errors])
 
     def test_a_task_limit_is_each_member_s(self):
-        self.assertEqual(self.review(dict(AGENT, limit=1))["Scope"], "5 tasks, the first 1 of each member · 5 runs, one after the other · 1 at a time")
+        self.assertEqual(self.review(dict(AGENT, limit=1))["Scope"], "6 tasks, the first 1 of each member · 6 runs, one after the other · 1 at a time")
         self.assertIn(" --provider openai --limit 1 -j 1 ", recipe_.compile(dict(AGENT, limit=1))["shards"][0]["command"])
         # a bad one is said once, at its field, in the suite's noun, never once per member in each member's
         for bad in (-3, 0, "x", 2.5):
@@ -153,7 +158,7 @@ class SuiteRoutes(unittest.TestCase):
 
     def test_the_command_s_options_are_the_recipe_s_as_a_benchmark_s_are_written(self):
         out = recipe_.compile(AGENT)
-        self.assertEqual(out["confirm"], "Run 6 tasks of Suite smoke test 2026-12 with OpenCode?")
+        self.assertEqual(out["confirm"], "Run 7 tasks of Suite smoke test 2026-12 with OpenCode?")
         self.assertIn("run smoke@2026-12 opencode --model gpt-5-mini --provider openai -j 1 --max-usd 1 --name smoke-agent --unsandboxed --from-run",
                       out["shards"][0]["command"])
         out = recipe_.compile(dict(AGENT, where=["local", "me@far"], repeat=2, retries=1, max_usd_per_unit=0.5, timeouts={"score": 1.5}, max_calls=9,
@@ -181,8 +186,10 @@ class SuiteRoutes(unittest.TestCase):
         # one member runs its own procedure: that asks nothing of the agent, and its model is a later step's
         html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
         self.assertNotIn(" disabled", card(html, "opencode"))
-        self.assertRegex(card(html, "opencode"), r'title="OSWorld1 · All tasks: needs agent.computer/v1 [^"]*">Cannot run OSWorld1 · All tasks</div>')
-        self.assertNotIn("LongMemEval", card(html, "opencode"))
+        self.assertNotIn("Cannot run", card(html, "opencode"))                        # over ACP, every member
+        self.assertNotIn(" disabled", card(html, "digitalmate-0.1.13"))
+        self.assertRegex(card(html, "digitalmate-0.1.13"), r'title="OSWorld1 · All tasks: needs agent.computer/v1 [^"]*">Cannot run OSWorld1 · All tasks, τ³-bench · Banking knowledge</div>')
+        self.assertNotIn("LongMemEval", card(html, "digitalmate-0.1.13"))
         self.assertNotIn(" disabled", card(html, "mem0-2.2.1"))                       # the member it fits runs its own procedure, a model or not
         self.assertIn("GSM8K takes an agent, and Mem0 is a Module", card(html, "mem0-2.2.1"))
         self.assertNotIn("LongMemEval", card(html, "mem0-2.2.1"))
@@ -203,7 +210,7 @@ class SuiteRoutes(unittest.TestCase):
         tasks.write_text(tasks.read_text().replace("3101c7d5072418e28b9008a6636bde82a006892c", "c" * 40))      # GSM8K's
         html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
         card = html[html.index('id="pick-opencode"'):].split("</article>")[0]
-        self.assertRegex(card, r'title="GSM8K: its pin is gone; OSWorld1 · All tasks: [^"]*">Cannot run GSM8K, OSWorld1 · All tasks</div>')
+        self.assertIn('title="GSM8K: its pin is gone">Cannot run GSM8K</div>', card)
         self.assertEqual(self.review(AGENT)["GSM8K"], "2 tasks · unsupported: its pin is gone")       # as Review says it
         self.assertIn("GSM8K", [d["label"] for d in recipe_.suite_page(suites.find("smoke"), definitions.load("benchmark", every=True)[0])["datasets"]])
 

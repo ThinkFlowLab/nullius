@@ -15,7 +15,7 @@ import tempfile
 import threading
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from tests import APP
 
@@ -93,6 +93,19 @@ class McpConfiguration(unittest.TestCase):
                              "transport": "stdio", "command": "python3", "args": ["kit.py"],
                              "env": {"KIT_SEED": "test"}}])
 
+    def test_session_servers_go_into_the_config_unless_the_acp_command_runs_them(self):
+        new = {"jsonrpc": "2.0", "id": 1, "method": "session/new",
+               "params": {"cwd": "/ws", "mcpServers": [{"name": "kit", "command": "python3", "args": [], "env": []}]}}
+        for command, written in (("agent_gateway.channel_manager.protocol.acp.acp_connect:main", 1),   # 0.2.9
+                                 ("jiuwenswarm.acp.provider:main", 0)):                               # 0.2.10
+            ses, bridge = agent.Sessions(), Pipe()
+            with patch("importlib.metadata.entry_points", return_value=[Mock(value=command)]):
+                ses.agent_in, ses.native_mcp = bridge, agent.native_session_mcp()
+            with patch.object(agent, "mcp_into_config") as into:
+                agent.to_agent(lines(new), bridge, ses)
+            self.assertEqual(into.call_count, written, command)
+            self.assertEqual(read(bridge)[0]["params"]["mcpServers"][0]["name"], "kit")    # passed on either way
+
 
 class SearchOption(unittest.TestCase):
     def test_vendor_default_range_and_environment_are_version_specific(self):
@@ -143,7 +156,7 @@ class WebTools(unittest.TestCase):
         path = os.path.join(APP, "nullius", "catalogue", "agents", "jiuwenswarm", "agent.json")
         with open(path) as f:
             raw = json.load(f)
-        for version in ("0.2.7", "0.2.8", "0.2.9"):
+        for version in raw["versions"]:
             with self.subTest(version=version), tempfile.TemporaryDirectory() as home:
                 current = dict(definitions.resolve(raw, version), _here=os.path.dirname(path))
                 env = run.agent_env(current, "/install", home, "http://127.0.0.1:1", "fixture", {"web_tools": "off"})
@@ -152,8 +165,8 @@ class WebTools(unittest.TestCase):
 
 class RuntimeSocket(unittest.TestCase):
     def test_startup_uses_the_installed_acp_entry_point(self):
-        # Upstream moved the bridge module into agent_gateway in 0.2.9;
-        # its installed command remains the same across supported versions.
+        # Upstream moved the bridge module into agent_gateway in 0.2.9 and replaced it with its own
+        # provider in 0.2.10; its installed command remains the same across supported versions.
         server = Mock()
         server.poll.return_value = 0
         bridge = Mock()
@@ -173,6 +186,7 @@ class RuntimeSocket(unittest.TestCase):
                 patch.object(agent, "stop_worker"), \
                 patch.object(agent.signal, "signal"), \
                 patch.object(agent.threading, "Thread"), \
+                patch.object(agent.threading, "Event", return_value=Mock(is_set=Mock(return_value=True))), \
                 patch.object(agent.subprocess, "Popen", side_effect=[server, bridge] * 3) as start:
             mcp = os.path.join(home, ".nullius", "mcp.json")
             os.makedirs(os.path.dirname(mcp))
@@ -214,10 +228,45 @@ class RuntimeSocket(unittest.TestCase):
         for path in paths:
             self.assertFalse(os.path.exists(os.path.dirname(path)))
 
+    def test_ready_waits_for_the_gateways_channels(self):
+        # 5 s after it listens, the Gateway imports the Feishu SDK on its event loop: ready once it says it is done.
+        configured, err = threading.Event(), io.BytesIO()
+        with patch.object(agent.sys, "stderr", SimpleNamespace(buffer=err)):
+            agent.tee(io.BytesIO(b"[App] startup stage=ready run_elapsed=9.61s\n"), configured)
+            self.assertFalse(configured.is_set())
+            agent.tee(io.BytesIO(b"[App] startup stage=channel_configuration_applied run_elapsed=91.56s\nlater\n"),
+                      configured)
+        self.assertTrue(configured.is_set())
+        self.assertEqual(err.getvalue().count(b"\n"), 3)                 # every line still reaches the log
+
     def test_older_versions_without_a_worker_need_no_shutdown_call(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(agent.subprocess, "run") as run:
             agent.stop_worker({"JIUWENSWARM_RUNTIME_SOCKET": os.path.join(directory, "missing.sock")})
         run.assert_not_called()
+
+    def test_the_worker_is_ended_once_its_listener_closes(self):
+        # Its runtime shut down, the worker closes its listener and then waits for ever on its connections.
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "worker.sock")
+            listener = socket.socket(socket.AF_UNIX)
+            listener.bind(path)
+            listener.listen()
+            self.assertTrue(agent.accepting(path))
+            listener.close()                                    # the file stays, refusing connections
+            self.assertTrue(os.path.exists(path))
+            self.assertFalse(agent.accepting(path))
+            env = {"JIUWENSWARM_RUNTIME_SOCKET": path}
+            for said, open_for, killed in ((b"1234\n", 2, True), (b"None\n", 0, False), (b"1234\n", 999, True)):
+                with self.subTest(said=said, open_for=open_for), \
+                        patch.object(agent.subprocess, "run", return_value=SimpleNamespace(stdout=said)), \
+                        patch.object(agent, "accepting", side_effect=[True] * open_for + [False]) as probe, \
+                        patch.object(agent.time, "time", side_effect=[0] + [10] * 2 + [30] * 997), \
+                        patch.object(agent.time, "sleep"), patch.object(agent.os, "kill") as kill, \
+                        patch.object(agent, "say") as told:
+                    agent.stop_worker(env)
+                self.assertEqual(kill.call_args_list, [call(1234, agent.signal.SIGKILL)] if killed else [])
+                self.assertEqual(probe.call_count, {2: 3, 0: 0, 999: 3}[open_for])
+                self.assertEqual(told.called, open_for == 999)       # given up at 25 s, said so
 
 
 class FilesWithoutTheClient(unittest.TestCase):

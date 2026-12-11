@@ -806,7 +806,7 @@ class Run:
     def __init__(self, bench: dict, other: dict, *, model: str, provider: str, dataset: Optional[str] = None,
                  limit: Optional[int] = None, concurrency: int = 4, jobs_root: str = "jobs", name: Optional[str] = None,
                  turn_seconds: Optional[int] = None, say: Callable[[str], None] = print, env=os.environ,
-                 proving: bool = False, unsandboxed: bool = False, judge_model: Optional[str] = None,
+                 unsandboxed: bool = False, judge_model: Optional[str] = None,
                  backend: str = "local", options: Optional[dict] = None, shard: Optional[tuple] = None, shard_by: str = "id",
                  launch: Optional[str] = None, suite: Optional[dict] = None, repeat: int = 1, retries: Optional[int] = None,
                  retry_if: Optional[Callable[[dict], bool]] = None, simulator_model: Optional[str] = None,
@@ -820,9 +820,8 @@ class Run:
                  exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
                  judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
                  role_env: Optional[Dict[str, dict]] = None, network: Optional[dict] = None):
-        """``proving``: the run is a conformance kit's, the one run that may
-        start before the port it checks is proven - the family must still match.
-        ``unsandboxed``: consent to execute code as the user: required for
+        """``other``: refused only when it cannot be given a port the benchmark needs (``match.fit``); what its
+        kits scored refuses nothing. ``unsandboxed``: consent to execute code as the user: required for
         local agents, and for setup checks that run code without Docker.
         ``backend``: ``local``, ``container`` (or ``docker``), which needs
         no such yes and is refused when docker is missing or not usable, or ``boat``;
@@ -927,8 +926,6 @@ class Run:
         backend = definitions.names.backend(backend)
         if backend not in BACKENDS:
             raise Refused(f"backend {backend!r} is not one of {list(BACKENDS)}")
-        if not proving and "way" not in (options or {}) and match.way(bench, other) == "cli":
-            options = dict(options or {}, way="cli")                       # only its CLI can run it, and the job says so
         other = definitions.by_way(other, (options or {}).get("way"))      # an agent with ACP and a CLI, as the run drives it
         if backend == "boat" and other.get("_way") == "cli" and "agent.conversation/v1" in (bench.get("needs") or []):
             raise BenchmarkRefused(f"{other['label']}'s CLI starts once a turn, and each start in a Boat VM sends it its workspace "
@@ -964,8 +961,6 @@ class Run:
                               "VMs: run it with --backend container")
         container.allow(network_requirements.allowed(self.network))      # every proxy the run starts, as cap below
         why = match.fit(bench, other)
-        if proving:
-            why = [w for w in why if "does not offer" not in w and "has not passed its kit" not in w]
         if why:
             raise Refused(f"{other['label']} cannot run {bench['label']}: " + "; ".join(why))
         self.relay_container = bool(relay_container)

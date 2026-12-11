@@ -1,6 +1,6 @@
 # The Nullius standard
 
-One definition brings a benchmark, an agent or a Module in; only the pairs that have proven they fit are offered.
+One definition brings a benchmark, an agent or a Module in; every pair that fits is offered, with its kits' scores.
 
 A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a **Module** of its kind; one that does not fit is refused, naming the missing port. Version 1 runs from `nullius.standard.cli` and [from the app](#from-the-app).
 
@@ -8,8 +8,8 @@ A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a
 
 | Idea | Rule |
 | --- | --- |
-| Ports, not tags | A port is a named, versioned contract (`agent.workspace/v1`); its contract never changes. A benchmark lists the ports it **needs**, an agent or Module those it **offers**; a pair fits when every needed port is offered and every needed [skill](#basic-checks-and-skills) shown |
-| A claim is proven, not written | A port enters `offers` only through its **conformance kit**, `cli conform`; a claim whose basic checks later fail is taken back |
+| Ports, not tags | A port is a named, versioned contract (`agent.workspace/v1`); its contract never changes. A benchmark lists the ports it **needs**; an agent or Module **offers** those Nullius can give it: over ACP every agent port, through a CLI [fewer](agents/add-manually.md#another-agent), a Module its kind's. A pair fits when every needed port is offered |
+| A kit is a score, not a gate | Each port's **conformance kit**, `cli conform`, scores it: passed, failed or not run, shown beside the agent. It never refuses a run |
 | Nullius stands in the middle | It starts the agent, hands it the environment, and is its model endpoint: the **relay** holds the key and records every call |
 
 ## Protocols
@@ -59,18 +59,18 @@ results separately. No agent-plus-Module recipe or swap control.
 | Declared | A kit's `kit_version` |
 | Bumped | When a check gets stronger or tests something new; rewording a check that still tests the same thing keeps the version and the proofs made on it |
 | Recorded | `kit_version` in the `proven` entry; none means version 1 |
-| Older proofs | Still proofs, read as *proven on kit v1; kit v2 is current* |
-| Replaced | `cli conform` on the current kit replaces it, or takes the port back if it fails |
+| Older scores | Still shown, read as *scored on kit v1; kit v2 is current* |
+| Replaced | `cli conform` on the current kit replaces it; a failed kit is kept under `proven.failed` until it passes |
 
 Run **Prove its ports** locally or in Docker. Local agents require consent; Docker requires
 a running daemon. The driver and oracle stay outside the agent container.
 
 ### Basic checks and skills
 
-| Sort | Meaning | Effect on the port |
+| Sort | Meaning | Effect on the score |
 | --- | --- | --- |
-| Basic | The port itself | Proven when all pass |
-| Skill | A harder use of the same contract | An agent that misses a skill still has the port; its proof says which it showed |
+| Basic | The port itself | The kit passes when all pass |
+| Skill | A harder use of the same contract | Recorded shown or not; a missed skill never fails the kit |
 
 A kit names its skills in its `standard.json`; any other check is basic.
 
@@ -83,7 +83,7 @@ A kit names its skills in its `standard.json`; any other check is basic.
 "agent.tools/v1": {"passed": "2/2", "kit_version": 2, "skills": {"decoys": {"passed": "0/1", "ok": false}, "chain": {"passed": "1/1", "ok": true}, "retry": {"passed": "0/1", "ok": false}}, ...}
 ```
 
-A proof from before skills were recorded reads as every skill shown on the current kit. A benchmark that relies on a skill says `"needs_skills": {"agent.tools/v1": ["decoys"]}`, each one its port's kit names (`cli check` refuses another); an agent that has not shown it does not fit.
+A proof from before skills were recorded reads as every skill shown on the current kit. A benchmark that relies on a skill says `"needs_skills": {"agent.tools/v1": ["decoys"]}`, each one its port's kit names (`cli check` refuses another); `cli fit` shows whether each agent has shown it.
 
 `cli conform --attempts K` (default 1) runs each check K times; a check holds when a majority pass. The proof records `"repeat": 3`, `"checks": {"one-tool": "3/3", "arguments": "2/3"}` and each skill's `"passed": "1/3"`.
 
@@ -394,7 +394,7 @@ The [builder](builder.md) runs the standard; what it adds:
 | --- | --- |
 | The builder | Each dataset with each choice is a `cli run --from-run` and a job (`<name>-<dataset>-<agent>`); each machine a shard and a job (`<name>-shard-<I>of<N>`) |
 | A run on a host | Runs the running backend and effective catalogue: source edits, user entries and catalogue-local dataset files are included, configuration and credential stores excluded; needs `python3`, `git` and, for the container backend, Docker or Podman; `uv` is installed when missing. On the local backend a host without `npm` is refused. The job is mirrored back with a 1 s pause between looks |
-| Agents and Modules tabs | Each definition's ports proven and the benchmarks it runs; *Prove its ports* runs `cli conform --from-run` here, with local processes or a container, and updates its proofs |
+| Agents and Modules tabs | Each definition's kit scores and the benchmarks it runs; *Prove its ports* runs `cli conform --from-run` here, with local processes or a container, and updates its proofs |
 | A benchmark's page | Its proofs per dataset; *Run control checks* runs `cli prove --from-run` here, handed no key unless the benchmark is judged. A failed check is kept under `proven.<dataset>.failed` until it passes |
 
 ## Import by hand
@@ -406,11 +406,11 @@ commands share the user storage shown by `nullius paths`.
 
 | Subcommand | Does |
 | --- | --- |
-| `list` | Every definition, its offers, which pairs fit |
+| `list` | Every definition, its ports and kit scores, which pairs fit |
 | `check` | Check the definitions, or one file |
-| `fit` | What can run a benchmark, and why the rest cannot |
+| `fit` | What can run a benchmark, with its kit scores, and why the rest cannot |
 | `new` | A definition to fill in |
-| `conform` | Run the kits, record what passed |
+| `conform` | Run the kits, record each one's score |
 | `run` | Run a benchmark into a job |
 | `fidelity` | Does ACP send the model the same requests as the agent's CLI? |
 | `prove` | A benchmark's controls, units and leak check; record what passed |
@@ -562,12 +562,13 @@ An agent or a Module may keep several versions in its one file: an older release
 | Rule | Detail |
 | --- | --- |
 | `versions` | Each version's `upstream`, `install`, and when it must, `start`, `model` or `env`; `default` names the one offered |
-| Naming | `codex@2.2.2` wherever a key is taken; a bare `codex` is its default; `locomo@main`, the name pages show, when one version has it |
+| Naming | The agent's own release, `codex@0.160.1`, wherever a key is taken; a bare `codex` is its default; `locomo@main`, the name pages show, when one version has it; a name it had, in its `was`, still names it |
 | `cli new version KEY VERSION` | Adds one from the default's block, nothing proven; a file without `versions` is turned into one first, proofs kept |
 | Proof per version | A version runs nothing until `cli conform KEY@VERSION` passes; without `versions`, a proof on another `upstream.version` does not count |
-| In jobs | In the job name (`…__codex-2.2.2`) and the trial's `agent_info` |
+| In jobs | In the job name (`…__codex-0.160.1`) and the trial's `agent_info` |
 | `upstream.origin` | `official` (default) or `experiment`, another source or someone's fixes; unsaid, a version with `upstream.fixes`, or another `repository` than the shared one, is an experiment, and a benchmark's takes its `benchmark.json` `origin` |
-| `upstream.core` | Which core an adapter runs; pin it in `install` when the adapter names a range (Codex 2.2.2 pins `@openai/codex@0.160.1`) |
+| `upstream.adapter` | `{package, version, license}` of the ACP adapter an agent without ACP of its own runs through; shown on its ACP side; its ACP proofs record the adapter's version and do not count through another |
+| `upstream.core` | Which core an adapter runs; pin it in `install` when the adapter names a range (codex-acp 2.2.2 pins `@openai/codex@0.160.1`) |
 | Schema | Stays `nullius.agent/v1` (`nullius.capability/v1`): a file without `versions` is one version |
 
 **A benchmark** normally has one integration with its upstream commit pinned. Explicit upstream releases or user-requested forks may use the version mechanism below. Keep only proofs belonging to the retained implementation; never copy older proofs to fill missing results.
@@ -778,13 +779,13 @@ What passed is recorded per dataset in the version's [proofs](#what-is-proven); 
 
 ## What is proven
 
-Definitions describe what runs; their sibling `proofs.json` records what passed.
+Definitions describe what runs; their sibling `proofs.json` records each kit's last score.
 Proof runs update only that file; for a bundled entry, a file of the same shape
 in the user data directory's `proofs/`, whose versions replace the bundled ones; one the bundle does not declare stays there, unread. Each file names its `kind` and `key`, uses
 schema `nullius.proofs/v1`, and holds a `versions` map: the declared version,
 or `""` when the definition has no `upstream.version`. Each version holds its
-`proven`; a single-version agent or Module also keeps its generated `offers`
-there. Multi-version agents and Modules derive offers from each version's proofs.
+`proven`, a failed kit under `proven.failed`. What it offers is never stored:
+it follows from how Nullius talks to it. An older file's `offers` is ignored.
 
 Existing entries with embedded proofs still load when `proofs.json` is absent.
 When present, that file is authoritative; missing evidence never falls back to
@@ -792,7 +793,7 @@ embedded records or another version.
 
 Each `proven` record holds its model, score, kit version, skills shown and, for a repeated check, its counts; never its job or date, which only the machine that ran it could read. `cli list` shows them all.
 
-An agent with ACP and a CLI keeps its CLI's records under `proven.cli`; a run through its CLI fits on those alone.
+An agent with ACP and a CLI keeps its CLI's scores under `proven.cli`.
 
 ## Not in version 1
 

@@ -12,7 +12,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from nullius.standard.contract import definitions, match, proofs
+from nullius.standard.contract import definitions, match, ports, proofs
 from tests import APP
 from .test_standard_definitions import AGENT, BENCH, MODULE
 from .test_standard_versions import FLAT, PROOF, VERSIONED
@@ -95,14 +95,14 @@ class ProofFiles(unittest.TestCase):
         reloaded = self.get("agent", "bot@2.0.0")
         self.assertEqual(reloaded["proven"], current["proven"])
         self.assertEqual(reloaded["summary"], VERSIONED["summary"])
-        self.assertEqual(reloaded["offers"], ["agent.task/v1"])
         written = json.loads(path.with_name("proofs.json").read_text())
+        self.assertEqual(set(written["versions"]["2.0.0"]), {"proven"})           # its scores alone: what it offers is never stored
         self.assertEqual(written["versions"]["1.0.0"]["proven"], old["proven"])
         self.assertEqual(set(written), {"schema", "kind", "key", "versions"})
 
     def test_an_agents_cli_keeps_proofs_of_its_own(self):
-        """A version with ACP and a CLI: each way's proof is its own, the CLI's under proven.cli, and a pair
-        fits on the proofs of the way it runs."""
+        """A version with ACP and a CLI: each way's kit scores are its own, the CLI's under proven.cli, and a pair
+        fits on the ports the way it runs can be given."""
         both = copy.deepcopy(VERSIONED)
         both["start"].update(command=["bot", "--mcp", "{mcp}", "{prompt}"], resume=["bot", "-c", "--mcp", "{mcp}", "{prompt}"])
         path = self.manifest("agent", both)
@@ -110,21 +110,23 @@ class ProofFiles(unittest.TestCase):
         acp = self.get("agent", "bot@1.0.0")
         self.assertEqual(next(iter(acp["options"])), "way")
         cli = definitions.by_way(acp, "cli")
-        self.assertEqual((sorted(cli["start"]), cli["offers"], definitions.job_word(cli)), (["command", "resume"], [], "bot-1.0.0-cli"))
+        every = [p for p in ports.PORTS if ports.family(p) == "agent"]
+        self.assertEqual((sorted(cli["start"]), cli["offers"], cli["proven"], definitions.job_word(cli)),
+                         (["command", "resume"], every, {}, "bot-1.0.0-cli"))
         record = dict(PROOF, version="1.0.0")
-        definitions.save(cli, lambda cur: cur.update(offers=["agent.task/v1"], proven={"agent.task/v1": record}))
+        definitions.save(cli, lambda cur: cur.update(proven={"agent.task/v1": record}))
         definitions.save(definitions.by_way(self.get("agent", "bot@1.0.0")),
                          lambda cur: cur["proven"].update({"agent.task/v1": record}))
         got = self.get("agent", "bot@1.0.0")
         self.assertEqual((match.fit(BENCH, got), match.fit(BENCH, definitions.by_way(got))), ([], []))
-        self.assertIn("needs agent.workspace/v1", match.fit(BENCH, definitions.by_way(got, "cli"))[0])
+        self.assertIsNone(definitions.kit_result(definitions.by_way(got, "cli"), "agent.workspace/v1"))   # not run that way,
+        self.assertEqual(match.fit(BENCH, definitions.by_way(got, "cli")), [])                           # and it still fits
         definitions.save(definitions.by_way(got, "cli"), lambda cur: cur["proven"].update({"agent.workspace/v1": record}))
         self.assertEqual(path.read_bytes(), before)
         got = self.get("agent", "bot@1.0.0")
         self.assertEqual(got["proven"]["cli"], {"agent.task/v1": record, "agent.workspace/v1": record})
-        self.assertEqual((got["offers"], definitions.by_way(got, "cli")["offers"]),
-                         (["agent.task/v1", "agent.workspace/v1"], ["agent.task/v1", "agent.workspace/v1"]))
-        self.assertEqual(match.fit(BENCH, definitions.by_way(got, "cli")), [])
+        self.assertEqual([p for p in every if definitions.kit_result(definitions.by_way(got, "cli"), p)],
+                         ["agent.task/v1", "agent.workspace/v1"])
         self.assertEqual(definitions.problems(definitions.resolve(json.loads(path.read_text()), "1.0.0"), "agent"), [])
         self.assertIn("options.way: Nullius's own, for an agent whose start names both acp and command",
                       definitions.problems(dict(acp, options={"way": {"values": ["acp"], "default": "acp"}}), "agent"))
@@ -136,17 +138,15 @@ class ProofFiles(unittest.TestCase):
         }))
         old = self.get("agent", "bot@1.0.0")
         self.assertEqual(old["proven"], {})
-        self.assertEqual(old["offers"], [])
-        self.assertTrue(match.fit(BENCH, old))
-        self.assertEqual(self.get("agent", "bot@2.0.0")["offers"], ["agent.task/v1"])
+        self.assertIsNone(definitions.kit_result(old, "agent.workspace/v1"))
+        self.assertTrue(definitions.kit_result(self.get("agent", "bot@2.0.0"), "agent.task/v1")["ok"])
 
-    def test_empty_external_evidence_withdraws_flat_legacy_offers(self):
+    def test_empty_external_evidence_withdraws_flat_legacy_proofs(self):
         for kind, value in (("agent", AGENT), ("module", MODULE)):
             with self.subTest(kind=kind):
                 path = self.manifest(kind, value)
                 self.write_proofs(path, self.envelope(kind, value, {}))
                 got = self.get(kind, value["key"])
-                self.assertEqual(got.get("offers") or [], [])
                 self.assertEqual(got.get("proven") or {}, {})
 
     def test_a_user_definition_never_borrows_the_bundled_proof_file(self):
@@ -159,7 +159,6 @@ class ProofFiles(unittest.TestCase):
             got = definitions.get("agent", "flat")
         self.assertIsNotNone(got)
         self.assertEqual(got["_here"], str(path.parent))
-        self.assertEqual(got.get("offers") or [], [])
         self.assertEqual(got.get("proven") or {}, {})
 
     def test_failed_atomic_replacement_preserves_previous_evidence(self):
@@ -225,14 +224,16 @@ class ProofFiles(unittest.TestCase):
         path = self.manifest("agent", bumped)
         before = path.read_bytes()
         loaded = self.get("agent", "flat")
-        reason = match.fit(BENCH, loaded)
-        self.assertTrue(any("passed on version 0.3.0, not 0.4.0" in r for r in reason))
+        recheck = lambda d: definitions.recheck(d, "agent.workspace/v1", definitions.kit_result(d, "agent.workspace/v1"))
+        reason = recheck(loaded)
+        self.assertEqual(reason, "scored on version 0.3.0, not 0.4.0")
+        self.assertEqual(match.fit(BENCH, loaded), [])                    # a score to make again, never a refusal
         definitions.save(loaded, lambda cur: cur.update(proven=dict(
             cur["proven"], fidelity={"verdict": "same", "version": "0.4.0"})))
         reloaded = self.get("agent", "flat")
         self.assertEqual(reloaded["proven"]["fidelity"]["version"], "0.4.0")
         self.assertEqual(reloaded["proven"]["agent.workspace/v1"], FLAT["proven"]["agent.workspace/v1"])
-        self.assertEqual(match.fit(BENCH, reloaded), reason)
+        self.assertEqual(recheck(reloaded), reason)
         self.assertEqual(path.read_bytes(), before)
 
     def test_a_stale_save_cannot_recreate_a_deleted_definition(self):

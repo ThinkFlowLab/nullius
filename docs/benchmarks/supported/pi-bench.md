@@ -12,7 +12,7 @@ Long-horizon personal-assistant work for five role personas: research, marketing
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>100</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2605.14678">$\pi$-Bench: Evaluating Proactive Personal Assistant Agents in Long-Horizon Workflows</a>, arXiv · 2026</td></tr>
-<tr><th>Needs, ports proven</th><td><code>agent.<wbr>tools/<wbr>v1</code>, <code>agent.<wbr>conversation/<wbr>v1</code>, <code>agent.<wbr>workspace/<wbr>v1</code></td></tr>
+<tr><th>Needs</th><td><code>agent.<wbr>tools/<wbr>v1</code>, <code>agent.<wbr>conversation/<wbr>v1</code>, <code>agent.<wbr>workspace/<wbr>v1</code></td></tr>
 </tbody></table>
 
 ## Datasets

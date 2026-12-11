@@ -95,8 +95,8 @@ Keep the whole copied definition, `model.env` and `options` included.
 
 | Rule | |
 | --- | --- |
-| Success | Passing checks write [proofs.json](../standard.md#what-is-proven), never by hand; the kit jobs under `jobs_standard/` |
-| The builder | The same ports and proofs as `fit` |
+| Scores | Each kit's score goes to [proofs.json](../standard.md#what-is-proven), never by hand; the kit jobs under `jobs_standard/`. A failed kit refuses no run |
+| The builder | The same ports and scores as `fit` |
 
 To
 contribute it to the bundled catalogue, copy its whole folder into
@@ -117,13 +117,13 @@ nullius standard new agent another-agent
 2. Set the variables or files **that agent** reads for its model endpoint, and its entry point.
 3. A wheel built here goes in the definition's folder: `"install": {"wheels": [{"path": "dist/my_agent-0.1.0-py3-none-any.whl"}]}` ([install keys](../standard.md#the-drivers-environment)).
 
-| Entry point | Field | Ports it can prove |
+| Entry point | Field | Ports it can be given |
 | --- | --- | --- |
-| ACP, native or an adapter | `start.acp` | Task, workspace, tools, conversation, search, as proven |
+| ACP, native or an adapter | `start.acp` | Every agent port |
 | A CLI that takes a prompt | `start.command` with `{prompt}` | Task, workspace and search |
 | Its MCP servers | `{mcp}` in each command: a JSON file, `{"mcpServers": {name: {command, args, env}}}` | Tools and a desktop too |
 | A later prompt of the session | `start.resume` with `{prompt}` | A conversation too |
-| Both | `start.acp` and `start.command` | Either: `--option way=cli` picks the CLI; a run naming none takes ACP, or the CLI when only it can run the benchmark. Each way proves its own ports, the CLI's under `proven.cli` |
+| Both | `start.acp` and `start.command` | Either: `--option way=cli` picks the CLI, ACP by default. Each way has kit scores of its own, the CLI's under `proven.cli` |
 
 ```json title="agent.json · a command entry point (mini-swe-agent)"
 {
@@ -137,7 +137,7 @@ nullius standard new agent another-agent
 
 A benchmark's own reference agent, made for that benchmark rather than for any
 task, names it in `only_for` (`"only_for": ["terminal-bench"]` for Terminus 2):
-it is offered for those benchmarks alone, whatever ports it has proven.
+it is offered for those benchmarks alone.
 
 A benchmark whose upstream ships its own agent scripts keeps them in its folder's
 `agents.json` instead, each started by the benchmark's driver (`start.driver`):
@@ -149,7 +149,7 @@ see [A benchmark's own agents](../standard.md#a-benchmarks-own-agents).
 | --- | --- |
 | No model calls appear | The trial's `agent/calls.jsonl`; the agent must honour the relay URL, not a vendor endpoint |
 | Conformance fails | The kit's trial; setup or a kit can fail too |
-| Absent from the builder | The version's proofs against the benchmark's needs |
+| Greyed out in the builder | Its entry point against the benchmark's needs: `nullius standard fit BENCHMARK` |
 
 <div class="grid cards" markdown>
 

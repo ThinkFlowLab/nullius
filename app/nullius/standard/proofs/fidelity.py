@@ -165,7 +165,7 @@ def check(agent: dict, *, model: str, provider: str, jobs_root: str = "jobs", pa
     kit = definitions.kit(KIT_PORT)
     name = f"{stamp or time.strftime('%Y-%m-%d__%H-%M-%S')}__fidelity__{definitions.job_word(agent)}"
     r = run.Run(kit, agent, model=model, provider=provider, jobs_root=jobs_root, name=name, concurrency=1,
-                say=say, env=env if env is not None else os.environ, proving=True, unsandboxed=unsandboxed, options=options)
+                say=say, env=env if env is not None else os.environ, unsandboxed=unsandboxed, options=options)
     cli_agent = definitions.by_way(agent, "cli") if "command" in st else dict(r.other, start={"command": cmd})
     os.makedirs(os.path.join(r.job_dir, ".work"), exist_ok=True)
     say(f"fidelity {r.job_dir}")
@@ -205,7 +205,7 @@ def check(agent: dict, *, model: str, provider: str, jobs_root: str = "jobs", pa
     say(table(result))
     if write:
         rec = {"verdict": result["verdict"], "model": model, "provider": provider,
-               "version": result["version"], "passes": passes,
+               "version": result["version"], **definitions.through(agent), "passes": passes,
                "differs": result["differing"]}
         changed = {k: v for k, v in r.options.items() if v != ((agent.get("options") or {}).get(k) or {}).get("default")}
         if changed:

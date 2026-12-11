@@ -8,7 +8,7 @@ servers are a JSON file, ``{mcp}``, written when the session begins: ``mcpServer
 reads another takes them through glue of its own, in its definition's folder.
 
 A prompt past its time ends as an ACP turn does (``acp.Timeout``, the events so far on it), and an
-exit other than 0 is ``acp.AgentFailed``. Nothing runs between two prompts: the session is what the
+exit other than 0 is ``acp.AgentFailed``, with the end of its log, its stdout then added to it. Nothing runs between two prompts: the session is what the
 agent keeps in its own home.
 """
 from __future__ import annotations
@@ -55,7 +55,10 @@ class Client:
         except subprocess.TimeoutExpired:
             raise acp.Timeout(f"the turn did not end in {int(timeout)} s", self.events[start:])
         if p.returncode != 0:
-            raise acp.AgentFailed(f"exit {p.returncode}")
+            if (p.stdout or "").strip():          # where some agents print their error (Hermes): kept in its log
+                with open(self.log, "a") as f:
+                    f.write(p.stdout.rstrip("\n") + "\n")
+            raise acp.AgentFailed(f"exit {p.returncode}" + (f" ({self.tail()})" if self.tail() else ""))
         out = p.stdout or ""
         self.events.append({"t": time.time(), "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": out}}})
         return acp.Turn(text=out.strip(), stop="end_turn", events=self.events[start:], started=t0, ended=time.time())

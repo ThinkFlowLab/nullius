@@ -98,7 +98,7 @@ def _why(suite, benchmarks, runs, bench) -> str:
 
 def row_identity(job):
     identity = job.identity
-    # a run names its agent as the user chose it: "codex", or "codex@2.2.2" for a version of it
+    # a run names its agent as the user chose it: "codex", or "codex@0.160.1" for a version of it
     agent, version = definitions.split(identity.get("agent", job.agent_name))
     setup = identity.get("setup") or {}
     # Older records do not say what answered; they stay outside the board rather than becoming pipelines on upgrade.
@@ -202,9 +202,12 @@ def _rows(jobs, agents, suite=None, never_run="hide"):
     ``never_run`` is ``show``. ``suite``: its board's rows (the module's docstring)."""
     agents = [a for a in agents if not a.get("example") and a["key"] not in ("nop", "oracle")]
     agents_by = {a["key"]: a for a in agents}
+    # a name a version had before (its ``was``) is that version: one row
+    renamed = {(a["key"], w): a.get("_version", "") for a in agents for w in a.get("was") or []}
     grouped, identities = {}, {}
     for job in jobs:
         identity = {k: v for k, v in row_identity(job).items() if not suite or k != "role_providers"}
+        identity["version"] = renamed.get((identity["agent"], identity["version"]), identity["version"])
         if not projection.eligible(job) or (identity["agent"] not in agents_by and not identity["agent"].startswith("setup:")):
             continue
         key = key_for(identity)

@@ -88,7 +88,7 @@ class ScoredCutsTest(unittest.TestCase):
         self.runs = getattr(self, "runs", 0) + 1
         kw = dict({"timeouts": {"agent": 3}, "retries": 0, "name": f"cuts-{self.runs}"}, **kw)
         job_dir = run.run(b, other or definitions.get("agent", "fake", ROOT), model="m-1", provider="custom", jobs_root=self.tmp,
-                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, proving=True, **kw)
+                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, **kw)
         trials = {t.trial_name.split("__")[0]: t for t in parse.parse_job(job_dir).trials}
         records = {}
         for name in os.listdir(job_dir):

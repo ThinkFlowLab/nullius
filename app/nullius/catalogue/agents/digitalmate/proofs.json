@@ -4,10 +4,6 @@
   "key": "digitalmate",
   "versions": {
     "0.1.13": {
-      "offers": [
-        "agent.task/v1",
-        "agent.search/v1"
-      ],
       "proven": {
         "agent.task/v1": {
           "passed": "3/3",
@@ -28,13 +24,6 @@
       }
     },
     "0.1.13-fixes": {
-      "offers": [
-        "agent.task/v1",
-        "agent.workspace/v1",
-        "agent.tools/v1",
-        "agent.conversation/v1",
-        "agent.search/v1"
-      ],
       "proven": {
         "agent.task/v1": {
           "passed": "3/3",

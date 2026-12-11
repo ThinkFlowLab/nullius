@@ -170,10 +170,11 @@ contents):
   `calls.jsonl`.
 - `summary`, the agent's and each option's: one short sentence (a tooltip).
 - A CLI beside ACP: `start.command` (and `start.resume`) as in step 3. A run
-  then takes either way (`--option way=cli`), each proving its own ports;
+  then takes either way (`--option way=cli`), each with kit scores of its own;
   else `fidelity.command`, carrying `{prompt}`, for fidelity alone.
-- Omit `offers` and `proven`: `cli conform` writes the generated evidence in
-  `proofs.json`, beside the definition. Never copy another entry's proof file.
+- Omit `offers` and `proven`: its ports follow from `start`; `cli conform` writes
+  each kit's score in `proofs.json`, beside the definition, a score and never a
+  gate. Never copy another entry's proof file.
 
 Then `cli check` - no problems.
 
@@ -233,7 +234,7 @@ the one a bare key names - ask first.
 agent <key>: <offered | not yet>   route: <ACP itself | adapter pkg@ver | command>
 destination: <personal catalogue folder | bundled contribution folder>
 pins: <install, core>      relay: <n calls seen | empty: why>
-proven: <port passed n/n, ...>      fidelity: <same | differs: fields | no CLI>
+kits: <port passed n/n | failed n/n, ...>      fidelity: <same | differs: fields | no CLI>
 trial: <job name>  <n> units  <result>  <tokens, cost>
 ours: <file: what it does, why the upstream could not>, ...   (or: none beyond agent.json)
 ```

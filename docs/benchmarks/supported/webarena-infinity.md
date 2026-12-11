@@ -12,7 +12,7 @@ Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), 
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>1620</td></tr>
 <tr><th>Paper</th><td><a href="https://webarena.dev/webarena-infinity/">WebArena-Infinity: Generating Browser Environments with Verifiable Tasks at Scale</a>, shuyanzhou.com · 2026</td></tr>
-<tr><th>Needs, ports proven</th><td>nothing</td></tr>
+<tr><th>Needs</th><td>nothing</td></tr>
 </tbody></table>
 
 ## Datasets

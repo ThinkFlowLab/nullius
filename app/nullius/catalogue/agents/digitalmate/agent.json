@@ -172,8 +172,37 @@
           "{here}/acp.py",
           "--install",
           "{install}"
+        ],
+        "command": [
+          "{install}/.venv/bin/python",
+          "{here}/run.py",
+          "--install",
+          "{install}",
+          "--project",
+          ".",
+          "--mcp",
+          "{mcp}",
+          "--keep",
+          "--",
+          "{prompt}"
+        ],
+        "resume": [
+          "{install}/.venv/bin/python",
+          "{here}/run.py",
+          "--install",
+          "{install}",
+          "--project",
+          ".",
+          "--mcp",
+          "{mcp}",
+          "--resume",
+          "--",
+          "{prompt}"
         ]
-      }
+      },
+      "caches": [
+        "{home}/.digitalmate-sessions"
+      ]
     }
   }
 }
