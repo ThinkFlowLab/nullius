@@ -24,7 +24,7 @@ STOP_RULE = ("No new round when the verdict is noise and no group of failing tri
 TAIL_LINES = 12
 #: what read leaves out of the round's search (leftout.py); every later command of the round reads it
 LEFT_OUT = "left-out.json"
-#: whether a round reads the benchmark's check: its verifier output, its rewards and the messages of Verifier errors
+#: whether a round reads the benchmark's check: its verifier output, rewards and messages of exceptions of the check
 EVAL_INFO = ("hidden", "allowed")
 EVAL_INFO_DEFAULT = "hidden"
 

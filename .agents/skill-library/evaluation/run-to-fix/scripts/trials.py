@@ -22,7 +22,7 @@ LOW_LEVEL = re.compile(r"\s*(?:\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:[.,]\d+)
                        r"\s+(?:\|\s*)?)?"
                        r"(?:TRACE|DEBUG|INFO|SUCCESS|WARNING)(?::|\s)")
 SCORE_TEXT_KEYS = ("reason", "error")
-#: the exception types of the benchmark's check, whose messages a round with eval info hidden does not read
+#: exception types of the benchmark's check by their name; `_in_check` finds the other exceptions of the check
 VERIFIER_TYPE_PREFIX = "Verifier"
 DETAIL_CHARS = 200
 EXAMPLE_CHARS = 500
