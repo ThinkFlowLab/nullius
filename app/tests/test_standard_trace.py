@@ -100,6 +100,40 @@ class AgentTrace(unittest.TestCase):
         self.assertEqual(doc["totals"]["wall_ns"], 10**9)
 
 
+class StepOfSeveralTools(unittest.TestCase):
+    """A step that announced several tool calls: one span each, each with its own result."""
+
+    def step(self, results):
+        return {"step_id": 1, "timestamp": job.iso(T + 1), "source": "agent", "message": "",
+                "tool_calls": [{"tool_call_id": "a", "function_name": "bash", "arguments": {"command": "ls"}},
+                               {"tool_call_id": "b", "function_name": "read", "arguments": {"path": "f"}}],
+                "extra": {"ended_at": job.iso(T + 3)},
+                "observation": {"results": results}}
+
+    def said(self, spans):
+        return [s["content"]["result"] for s in spans]
+
+    def test_each_call_takes_the_result_that_names_it(self):
+        spans = job._step_spans(1, self.step([{"source_call_id": "b", "content": "second"},
+                                              {"source_call_id": "a", "content": "first"}]), "acp")
+        self.assertEqual([s["span_id"] for s in spans], ["tool-1", "tool-1-2"])
+        self.assertEqual([s["attributes"]["tool_name"] for s in spans], ["bash", "read"])
+        self.assertEqual(self.said(spans), ["first", "second"])
+
+    def test_calls_a_producer_leaves_unkeyed_take_their_results_in_order(self):
+        spans = job._step_spans(1, self.step([{"content": "first"}, {"content": "second"}]), "acp")
+        self.assertEqual(self.said(spans), ["first", "second"])
+
+    def test_a_call_no_result_names_shows_none(self):
+        spans = job._step_spans(1, self.step([{"source_call_id": "a", "content": "first"}]), "acp")
+        self.assertEqual(self.said(spans), ["first", None])
+
+    def test_a_lone_call_shows_its_result_whatever_the_ids_say(self):
+        step = self.step([{"source_call_id": "elsewhere", "content": "out"}])
+        step["tool_calls"] = step["tool_calls"][:1]
+        self.assertEqual(self.said(job._step_spans(1, step, "acp")), ["out"])
+
+
 class OtherTrace(unittest.TestCase):
     def test_a_modules_requests_are_tools_and_its_model_calls_are_not_turns(self):
         other = {"key": "mem0", "_kind": "module"}

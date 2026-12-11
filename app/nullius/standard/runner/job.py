@@ -317,13 +317,17 @@ def _step_spans(n: int, st: dict, source: str) -> List[dict]:
     extra = st.get("extra") or {}
     if st.get("tool_calls"):
         results = (st.get("observation") or {}).get("results") or []
-        by_call = {r.get("source_call_id"): r.get("content") for r in results}
+        by_call = {r.get("source_call_id"): r.get("content") for r in results if r.get("source_call_id") is not None}
+        in_order = bool(results) and not by_call        # a producer that leaves the ids out: its results in their order
         spans = []
         for i, call in enumerate(st["tool_calls"]):
             name = str(call.get("function_name") or "tool")
             said = by_call.get(call.get("tool_call_id"))
-            if len(st["tool_calls"]) == 1 and results:
-                said = results[0].get("content")
+            if said is None and results:
+                if len(st["tool_calls"]) == 1:
+                    said = results[0].get("content")      # a lone call shows its result, whatever the ids say
+                elif in_order and i < len(results):
+                    said = results[i].get("content")
             span_id = f"tool-{n}" if i == 0 else f"tool-{n}-{i + 1}"
             spans.append(_span(span_id, name, "tool", source, _ns(extra.get("running_at")) or at, _ns(extra.get("ended_at")),
                                content={"arguments": call.get("arguments"), "result": said},
