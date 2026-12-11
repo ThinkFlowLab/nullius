@@ -158,19 +158,31 @@ def run_names(rows: List[TrialRow], tasks: List[str], standard: bool) -> List[st
     return names
 
 
-def _in_check(result: dict, exc: dict) -> bool:
+def _check_time(path: str, block: dict, key: str, field: str) -> Optional[dt.datetime]:
+    """A time of `block`; one that is not ISO 8601 raises with the file and the field."""
+    try:
+        return _time(block.get(key))
+    except ValueError as exc:
+        raise TrialError(f"{path}: {field} is {block.get(key)!r}, which is not an ISO 8601 time; the loop reads it to "
+                         "tell an exception of the check from an earlier one") from exc
+
+
+def _in_check(path: str, result: dict, exc: dict) -> bool:
     """Whether an exception may come from the benchmark's check: `verifier.started_at` is set, and `occurred_at` is
     absent or not before it."""
     verifier = result.get("verifier")
-    began = _time(verifier.get("started_at")) if isinstance(verifier, dict) else None
-    if not exc or began is None:
+    if not exc or not isinstance(verifier, dict):
         return False
-    occurred = _time(exc.get("occurred_at"))
+    began = _check_time(path, verifier, "started_at", "verifier.started_at")
+    if began is None:
+        return False
+    occurred = _check_time(path, exc, "occurred_at", "exception_info.occurred_at")
     return occurred is None or occurred >= began
 
 
 def read_trial(trial_dir: str, pass_threshold: float) -> TrialRow:
-    result = read_json(os.path.join(trial_dir, "result.json"))
+    path = os.path.join(trial_dir, "result.json")
+    result = read_json(path)
     if not isinstance(result, dict) or "task_name" not in result:
         raise TrialError(f"{trial_dir}/result.json has no task_name")
     reward = primary_reward(result)
@@ -194,7 +206,7 @@ def read_trial(trial_dir: str, pass_threshold: float) -> TrialRow:
         exception_message=str(exc.get("exception_message") or "") if exc else None,
         agent_s=_span(result.get("agent_execution")), model_calls=calls, max_completion_tokens=max_out,
         cost_usd=float(cost) if cost is not None else None, agent=info.get("name"),
-        verifier_ran=reward is not None, unit=unit_of(result), exception_in_check=_in_check(result, exc))
+        verifier_ran=reward is not None, unit=unit_of(result), exception_in_check=_in_check(path, result, exc))
 
 
 def classify(row: TrialRow, limits: Limits) -> str:

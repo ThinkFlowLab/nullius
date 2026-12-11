@@ -183,6 +183,53 @@ class ExceptionsOfTheCheck(LoopCase):
         self.assertIn(MARKER, self.by_trial()["e__x"]["signature"])
 
 
+#: a time that is not ISO 8601
+BAD_TIME = "2026-11-01 12:04:10 UTC"
+
+
+class TimesOfTheCheck(LoopCase):
+    """A time of the check that cannot be read stops read with a message, on a trial with an exception only."""
+
+    def job(self, failing: Optional[Trial]) -> str:
+        trials = [trial(f"p{i}__x", f"bench/p{i}", 1.0) for i in range(4)]
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        return write_job(self.jobs, "run", "alpha", "standard", trials + ([failing] if failing else []))
+
+    def passing_read(self, eval_info: str) -> None:
+        run_dir = self.job(None)
+        set_times(run_dir, "p0__x", BAD_TIME, None)
+        for r in (self.read_in(run_dir, None, eval_info), run(["classify", "--loop", self.loop])):
+            self.assertEqual(r.code, 0, r.out + r.err)
+
+    def bad_read(self, check_began: str, occurred: Optional[str], field: str, eval_info: str) -> None:
+        failing = trial("e__x", "bench/e", None)
+        failing.exception = ("EnvironmentSetupError", f"score: EnvironmentSetupError: the scorer said {MARKER}")
+        run_dir = self.job(failing)
+        set_times(run_dir, failing.name, check_began, occurred)
+        r = self.read_in(run_dir, None, eval_info)
+        self.assertNotEqual(r.code, 0, r.out + r.err)
+        self.assertIn(f"{os.path.join(run_dir, failing.name, 'result.json')}: {field}", r.err)
+        self.assertNotIn("Traceback", r.out + r.err)
+
+    def test_a_passing_trial_with_a_bad_check_start_is_read_hidden(self) -> None:
+        self.passing_read("hidden")
+
+    def test_a_passing_trial_with_a_bad_check_start_is_read_allowed(self) -> None:
+        self.passing_read("allowed")
+
+    def test_an_exception_with_a_bad_check_start_stops_read_hidden(self) -> None:
+        self.bad_read(BAD_TIME, None, "verifier.started_at", "hidden")
+
+    def test_an_exception_with_a_bad_check_start_stops_read_allowed(self) -> None:
+        self.bad_read(BAD_TIME, None, "verifier.started_at", "allowed")
+
+    def test_an_exception_with_a_bad_time_of_its_own_stops_read_hidden(self) -> None:
+        self.bad_read(CHECK_BEGAN, BAD_TIME, "exception_info.occurred_at", "hidden")
+
+    def test_an_exception_with_a_bad_time_of_its_own_stops_read_allowed(self) -> None:
+        self.bad_read(CHECK_BEGAN, BAD_TIME, "exception_info.occurred_at", "allowed")
+
+
 class SystemicFailure(LoopCase):
     """A refusal of a systemic failure keeps its counts and leaves out the shared message with eval info hidden."""
 
