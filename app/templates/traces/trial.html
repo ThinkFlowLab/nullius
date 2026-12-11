@@ -70,7 +70,7 @@
 <section class="trial-tab" id="trial-overview" role="tabpanel" aria-labelledby="tab-overview">
 {% if trial.exception_type %}
 <div class="panel err">
-  <h3 style="margin-top:0">{{ trial.exception_type }}</h3>
+  <h3 aria-level="2" style="margin-top:0">{{ trial.exception_type }}</h3>
   <pre>{{ trial.exception_message }}</pre>
 </div>
 {% endif %}
@@ -82,7 +82,7 @@
 <div class="task-activity-left">
 {% if total %}
 <div class="panel">
-  <h3 style="margin-top:0">Where the time went{% if trial.dur_total is not none %} <b class="total">{{ trial.dur_total|secs }}</b>{% endif %}</h3>
+  <h3 aria-level="2" style="margin-top:0">Where the time went{% if trial.dur_total is not none %} <b class="total">{{ trial.dur_total|secs }}</b>{% endif %}</h3>
   {# The phases the trial recorded, Harbor's four names for them. On a runner's trial Env is the
      unit's environment, Setup (when it has one) the agent's start and session, Verify its check and
      score, a model judge included. A recorded phase has its chip however short it was: a check that
@@ -107,7 +107,7 @@
 {% endif %}
   {% if traj and not traj.error and traj.calls %}
   <div class="panel" id="task-tools">
-    <h3 style="margin-top:0">Tool calls</h3>
+    <h3 aria-level="2" style="margin-top:0">Tool calls</h3>
     {# One call is its table row: the strip and the chips would only repeat it. #}
     {% set several = traj.calls|length > 1 or not traj.name_freq %}
     {% if several %}
@@ -154,7 +154,7 @@
      refused, by phase and destination. A trial with neither has no panel. #}
   {% if trial.network_tier or traffic.rows or traffic.notes %}
   <div class="panel" id="trial-network">
-    <h3 style="margin-top:0">Network</h3>
+    <h3 aria-level="2" style="margin-top:0">Network</h3>
     {% if trial.network_tier %}<table class="grid compact"><tbody>
       <tr><td class="muted">Tier</td><td>{{ trial.network_tier }}</td></tr>
       {% if trial.narrowed %}<tr><td class="muted">Narrowed</td><td>{{ trial.narrowed|join(', ') }}</td></tr>{% endif %}
@@ -178,11 +178,11 @@
 </div>
 
 {% if traj and traj.error %}
-  <div class="panel err"><h3 style="margin-top:0">Trajectory unreadable</h3><pre>{{ traj.error }}</pre></div>
+  <div class="panel err"><h3 aria-level="2" style="margin-top:0">Trajectory unreadable</h3><pre>{{ traj.error }}</pre></div>
 {% elif traj %}
   {% if loc %}
   <div class="panel">
-    <h3 style="margin-top:0" title="The gold patch is one correct answer, not the only one.">Against the gold patch</h3>
+    <h3 aria-level="2" style="margin-top:0" title="The gold patch is one correct answer, not the only one.">Against the gold patch</h3>
     <ul class="files">
       {% for f in loc.hit %}<li class="mono"><span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> {{ f }}</li>{% endfor %}
       {% for f in loc.missed %}<li class="mono"><span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span> {{ f }} <span class="faint">in the gold patch, never edited</span></li>{% endfor %}
@@ -193,7 +193,7 @@
 
   {% if traj.files_touched %}
   <div class="panel">
-    <h3 style="margin-top:0">Files changed</h3>
+    <h3 aria-level="2" style="margin-top:0">Files changed</h3>
     <ul class="files">
       {% for f in traj.files_touched %}<li class="mono">{{ f }}</li>{% endfor %}
     </ul>
@@ -209,7 +209,7 @@
 {% if job.runner and bench_parts %}
 {#- scored part by part by the benchmark's own script: the score is the mean of these, each as the script wrote it #}
 <div class="panel" id="runner-verdict">
-  <h3 style="margin-top:0">{{ job.runner }}'s score <span class="badge">gives the outcome</span></h3>
+  <h3 aria-level="2" style="margin-top:0">{{ job.runner }}'s score <span class="badge">gives the outcome</span></h3>
   <p class="small muted">{% if bench_parts.says %}{{ bench_parts.says }}. {% endif %}{% if trial.score is not none %}Mean score <b class="mono">{{ '%.3f'|format(trial.score) }}</b> across {{ bench_parts.parts|length }} {{ bench_parts.nouns }}; unscored parts count nothing.{% endif %}</p>
   <details class="tc" open><summary class="small">Its {{ bench_parts.parts|length }} {{ bench_parts.nouns }}</summary>
   <table class="grid compact" id="runner-parts" style="margin-top:.4rem">
@@ -239,7 +239,7 @@
 {% if fell_short %}<section class="trial-tab" id="trial-evidence" role="tabpanel" aria-labelledby="tab-evidence">
 {% if trial.is_regression %}
 <div class="panel danger-panel">
-  <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> This patch broke {{ trial.p2p_fail }} previously-passing test{{ '' if trial.p2p_fail == 1 else 's' }}</h3>
+  <h3 aria-level="2" style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> This patch broke {{ trial.p2p_fail }} previously-passing test{{ '' if trial.p2p_fail == 1 else 's' }}</h3>
   <ul class="test-list">
     {% for name in trial.p2p_failures %}<li class="mono bad">{{ name }}</li>{% endfor %}
   </ul>
@@ -248,7 +248,7 @@
 
 {% if trial.f2p_failures %}
 <div class="panel">
-  <h3 style="margin-top:0">Tests that had to pass, still failing</h3>
+  <h3 aria-level="2" style="margin-top:0">Tests that had to pass, still failing</h3>
   <ul class="test-list">
     {% for name in trial.f2p_failures %}<li class="mono faint">{{ name }}</li>{% endfor %}
   </ul>
@@ -262,7 +262,7 @@
   {% endfor %}
 </tbody></table>{% endif %}
 {% if detail %}{% for g in detail.groups %}
-<h3>{{ g.name|replace("_", " ")|replace(".", " / ") }}</h3>
+<h3 aria-level="2">{{ g.name|replace("_", " ")|replace(".", " / ") }}</h3>
 <ul class="files" style="list-style:none;padding-left:0">
   {% for x in g.flags %}<li style="overflow-wrap:anywhere">{% if x.held is sameas true %}<span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% elif x.held is sameas false %}<span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span>{% else %}<span class="faint">·</span>{% endif %} {{ x.name|replace("_", " ") }}{% if x.text %}: {% if x.cut %}<details class="faint"><summary>{{ x.cut }}…</summary>{{ x.text }}</details>{% else %}<span class="faint">{{ x.text }}</span>{% endif %}{% endif %}</li>
   {% endfor %}
@@ -308,7 +308,7 @@
 <section class="trial-tab" id="trial-trace" role="tabpanel" aria-labelledby="tab-trace">
 {% if trace and trace.error %}
 <div class="panel err">
-  <h3 style="margin-top:0">Trace unreadable</h3>
+  <h3 aria-level="2" style="margin-top:0">Trace unreadable</h3>
   <pre>{{ trace.error }}</pre>
 </div>
 {# `visible`, not `has_spans`: a filter may legitimately hide every span, and the
@@ -323,7 +323,7 @@
 
 {% if trace.zero_measured %}
 <div class="panel warn-panel">
-  <h3 style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Nothing was measured</h3>
+  <h3 aria-level="2" style="margin-top:0"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Nothing was measured</h3>
   <p class="muted small" style="margin:0">All {{ trace.totals.span_count }} timings are inferred from logs, not measured; parallel calls can make them wrong.</p>
 </div>
 {% endif %}
@@ -349,7 +349,7 @@
 </div>
 {% endif %}
 <div class="panel">
-  <h3 style="margin-top:0">Time breakdown
+  <h3 aria-level="2" style="margin-top:0">Time breakdown
     {% if trace.zero_measured %}<span class="muted">· inferred, not measured</span>{% endif %}</h3>
   {% if trace.totals.segments %}
   <div class="bar strip tb-strip">
@@ -379,7 +379,7 @@
 </div>
 
 <div class="panel">
-  <h3 style="margin-top:0" title="Hiding a span also hides its children.">Filter</h3>
+  <h3 aria-level="2" style="margin-top:0" title="Hiding a span also hides its children.">Filter</h3>
   {{ ui.facet_chips(trace.facet_groups, trace.facets, filt, chart_filter, view_url) }}
   {# What the filter hides, one chip a kind, fold or label, and the calls hidden one
      at a time, which no chip above represents. Each brings its spans back. #}
@@ -412,7 +412,7 @@
 
 <div class="panel wf-panel">
   {% if trace.has_spans %}
-  <h3 style="margin-top:0">Waterfall</h3>
+  <h3 aria-level="2" style="margin-top:0">Waterfall</h3>
   <style>
     /* The zoom control mirrors `.wf-hide` (style.css): present in the DOM at
        all times so the keyboard path exists, visible on hover or focus. */
@@ -536,7 +536,7 @@
   </div>
   {% endif %}
   {%- else %}
-  <h3 style="margin-top:0">Waterfall</h3>
+  <h3 aria-level="2" style="margin-top:0">Waterfall</h3>
   <p class="muted" style="margin:0">Every span is filtered out; nothing to draw.</p>
   {% endif %}
 </div>

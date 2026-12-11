@@ -36,7 +36,7 @@
 {%- if layout == 'table' %}{{ rows(id, cols, items, search, choices, only, empty, noun, sort, default) }}{% else %}
 {{ controls(id, cols, search, choices=choices, only=only, sort=sort, layout=layout, default=default) }}
 <div id="{{ id }}" data-cards>{% set gs = items|map(attribute='group')|select|unique|list %}{% if gs|length > 1 %}{% for g in gs %}
-<section data-group><h3>{{ g }}</h3>{{ grid(cols, items|selectattr('group', 'equalto', g)|list, every=items, choices=choices, sort=sort) }}</section>{% endfor %}
+<section data-group><h3 aria-level="2">{{ g }}</h3>{{ grid(cols, items|selectattr('group', 'equalto', g)|list, every=items, choices=choices, sort=sort) }}</section>{% endfor %}
 {%- else %}{{ grid(cols, items, choices=choices, sort=sort) }}{% endif %}</div>
 {{ empty_note(id, empty) }}
 <span class="sr" data-live="{{ id }}" data-noun="{{ noun }}" aria-live="polite"></span>
