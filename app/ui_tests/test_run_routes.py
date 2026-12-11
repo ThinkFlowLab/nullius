@@ -1606,10 +1606,10 @@ class RunDelete(unittest.TestCase):
 
     def test_the_job_page_links_to_its_launch_and_the_link_opens_the_question(self):
         html = self.get("/job/r1-a").get_data(as_text=True)
-        link = f"/runs?view=launch&amp;delete=run:{self.ex.id}#run-{self.ex.id}"
+        link = f"/runs?view=launch&amp;delete=run:{self.ex.id}"                            # no #anchor: its scroll would take focus from the dialog
         self.assertIn(f'href="{link}">Delete its launch…</a>', html)
         self.assertNotIn("/delete\"", html)                                                # never this job alone
-        runs = self.get(link.replace("&amp;", "&").split("#")[0]).get_data(as_text=True)
+        runs = self.get(link.replace("&amp;", "&")).get_data(as_text=True)
         self.assertIn(f'id="run-{self.ex.id}"', runs)
         self.assertIn("launch-delete-btn", runs.split(f'id="run-{self.ex.id}"')[1].split("</section>")[0])   # the button ?delete= opens the dialog from
 
