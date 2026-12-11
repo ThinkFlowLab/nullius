@@ -8,7 +8,7 @@
 <div class="judgement" id="{{ 'llm-judgement' if llm else 'judgement' }}">
   <div class="judgement-head">
     <div>
-      <span class="badge" title="{% if j.record %}{{ j.record.judge.model }}{% if j.record.judge.provider not in ('typesafe.ai', 'typesafe') %} via {{ j.record.judge.provider|provider }}{% endif %} · {{ j.record.questions }} · asked {{ j.record.asked_at[:16]|replace('T', ' ') }}Z{% if j.record.usage and j.record.usage.input_tokens %} · {{ j.record.usage.input_tokens }} input tokens{% endif %}{% elif j.keyed %}Asks {{ j.judge.label }}{% else %}A judge model's answers, beside the recorded reward and outcome, which they never change{% endif %}">experimental</span>
+      <span class="badge" title="{% if j.record %}{{ j.record.judge.model }}{% if j.record.judge.provider not in ('typesafe.ai', 'typesafe') %} via {{ j.record.judge.provider|provider }}{% endif %} · {{ j.record.questions }} · asked {{ j.record.asked_at|when }}Z{% if j.record.usage and j.record.usage.input_tokens %} · {{ j.record.usage.input_tokens }} input tokens{% endif %}{% elif j.keyed %}Asks {{ j.judge.label }}{% else %}A judge model's answers, beside the recorded reward and outcome, which they never change{% endif %}">experimental</span>
     </div>
   </div>
   <div class="judge-actions">

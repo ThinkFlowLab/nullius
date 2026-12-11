@@ -309,6 +309,19 @@ def lasted(seconds: float) -> str:
             else f"{ns / 1e9:.2f}s" if ns < 59.995e9 else took(ns / 1e9))
 
 
+def when(value) -> str:
+    """A date and time as pages and commands print it, to the minute: "2026-12-10 16:58", in the zone it was written
+    in; a stamp that is a date alone stays one. The scripts' twin is ``nulliusWhen`` in ``static/when.js``."""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d %H:%M")
+    return str(value or "")[:16].replace("T", " ")
+
+
+def day(value) -> str:
+    """A date alone as pages and commands print it: "2026-12-10"."""
+    return when(value)[:10]
+
+
 def _latency(said) -> dict:
     """A trial's recorded latency (`Trial.latency`), kept only as far as it reads: a statistic that is no time (not
     a number, not finite, below 0, beyond what a float holds exactly), or one over no whole number of calls, drops its

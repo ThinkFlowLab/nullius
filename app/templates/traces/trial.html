@@ -289,7 +289,7 @@
       {% if tq %}
       <div class="jcard-value"><span class="jnum"><strong>{{ '%.1f'|format(tq.score) }}</strong></span><span class="junit">/ {{ tq.top }}</span></div>
       <div class="jcard-blurb muted small">{{ tq.label }}</div>
-      <div class="jcard-foot small">{% if tq.confidence is not none %}<span class="muted">Confidence</span><span class="mono">{{ '%.0f'|format(tq.confidence * 100) }}%</span>{% endif %}<span class="muted">{{ tq.model }} · asked {{ tq.asked_at[:16]|replace('T', ' ') }}Z</span></div>
+      <div class="jcard-foot small">{% if tq.confidence is not none %}<span class="muted">Confidence</span><span class="mono">{{ '%.0f'|format(tq.confidence * 100) }}%</span>{% endif %}<span class="muted">{{ tq.model }} · asked {{ tq.asked_at|when }}Z</span></div>
       {% else %}
       <div class="jcard-value"><span class="faint">not scored</span></div>
       <div class="jcard-blurb muted small"><em>Score instructions</em> on the <a href="{{ url_for('job', job_id=job.job_id) }}#task-quality">run page</a>.</div>

@@ -180,7 +180,7 @@
       const header = el('div', 'reader-step-nav'), info = el('div');
       info.append(el('h3', '', [chosen.label, chosen.model, chosen.side ? 'side call' : ''].filter(Boolean).join(' · ')));
       const facts = [`${chosen.match_number} of ${data.matches} calls`];
-      if (chosen.time) facts.push(chosen.time);
+      if (chosen.time) facts.push(nulliusWhen(chosen.time));
       if (chosen.seconds !== null) facts.push(`${chosen.seconds.toFixed(2)}s`);
       const t = chosen.tokens || {};
       if (t.input !== undefined) facts.push(`input ${number(t.input)}${t.cached ? ` (cached ${number(t.cached)})` : ''} · output ${number(t.output || 0)}${t.reasoning ? ` (reasoning ${number(t.reasoning)})` : ''}`);
@@ -286,7 +286,7 @@
         const header = el('div', 'reader-step-nav');
         const info = el('div'); info.append(el('h3', '', `Step ${chosen.step_id} · ${chosen.source_label || chosen.source || 'Unspecified source'}`));
         const facts = [`${chosen.match_number} of ${data.matches} matching steps`];
-        if (chosen.timestamp) facts.push(chosen.timestamp);
+        if (chosen.timestamp) facts.push(nulliusWhen(chosen.timestamp));
         if (chosen.duration !== null) facts.push(`${chosen.duration.toFixed(2)}s until the next source step`);
         info.append(el('p', '', facts.join(' · ')));
         const actions = el('div', 'reader-step-actions');
