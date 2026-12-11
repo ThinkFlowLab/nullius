@@ -1064,6 +1064,13 @@ class RunTest(unittest.TestCase):
         # only its CLI has passed the kits: a run naming no way still drives it over ACP, the scores choose nothing
         cli_only = dict(both, proven={"cli": dict(fake["proven"])})
         self.assertNotIn("way", run.Run(bench, cli_only, name="auto", unsandboxed=True, **kw).options)
+        # its ACP drops a port the benchmark needs (`lacks`): a run naming no way takes its CLI, the job says so; one
+        # naming ACP is refused, pointing to its CLI, never switched
+        lacking = dict(both, lacks={"acp": ["agent.workspace/v1"]})
+        lacking["offers"] = definitions.offers_of(lacking)
+        self.assertEqual(run.Run(bench, lacking, name="auto-cli", unsandboxed=True, **kw).options["way"], "cli")
+        with self.assertRaisesRegex(run.Refused, r"agent\.workspace/v1.*; its CLI can: --option way=cli$"):
+            run.Run(bench, lacking, name="named-acp", unsandboxed=True, options={"way": "acp"}, **kw)
 
     def test_an_agents_cli_that_fails_keeps_what_it_printed(self):
         """Hermes prints its error on stdout: a run that fails keeps it in the log, and its end is the trial's error."""

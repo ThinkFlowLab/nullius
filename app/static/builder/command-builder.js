@@ -197,7 +197,10 @@
     const accept = (ticket, choices) => {
       if (!ticket || ticket !== pending() || !C.datasetsOf(r()).length) return null;
       edited = null;
-      const rec = r(), allowed = new Set(choices.concat((C.standardBench(rec).controls || []).map(c => c.key)));
+      const rec = r(), allowed = new Set(Object.keys(choices).filter(k => {
+        const way = rec.options?.[k]?.way;
+        return way === undefined || !choices[k] || choices[k].includes(way);
+      }).concat((C.standardBench(rec).controls || []).map(c => c.key)));
       const removed = C.chosenOf(rec).filter(k => !allowed.has(k));
       if (removed.length) {
         rec.others = C.chosenOf(rec).filter(k => allowed.has(k));
@@ -825,6 +828,14 @@
       ...((C.standardBench(rec) || {}).suite ? {members: JSON.stringify(C.datasetsOf(rec))} : {})}) + '&', chosen: rec => C.chosenOf(rec)},
   ];
   const memberEdits = memberChoices({C, r});
+  const gridChoices = node => Object.fromEntries([...node.querySelectorAll('[data-pick]:not([disabled])')].map(e => {
+    const ways = e.closest('[data-ways]')?.dataset.ways;
+    return [e.dataset.pick, ways ? JSON.parse(ways) : null];
+  }));
+  const participantWays = (rec, o) => {
+    const g = grids[1], ref = g.url(rec) + (g.view === 'table' ? 'view=table' : '');
+    return g.node && g.ref === ref ? g.choices[o.key] : o.ways;
+  };
   function membersChanged(before) {
     if (!memberEdits.mark(before)) return;
     const g = grids[1];
@@ -890,11 +901,13 @@
       return;
     }
     g.node = Object.assign(document.createElement('div'), {id: g.slot, innerHTML: html});
-    const removed = memberEdits.accept(edit, [...g.node.querySelectorAll('[data-pick]:not([disabled])')].map(e => e.dataset.pick));
+    g.choices = gridChoices(g.node);
+    const removed = memberEdits.accept(edit, g.choices);
     if (removed) {
       if (removed.length) status('Removed setups that cannot run every selected member: ' + removed.map(k => C.standardOthers(r()).find(o => o.key === k)?.label || k).join(', ') + '.');
-      renderForm(); refreshPlan();
+      refreshPlan();
     }
+    if (g === grids[1]) renderForm();
     placeGrid(g);
   }
   function modelChoiceCards(rec) {
@@ -939,9 +952,11 @@
           // one a network tier sets the same way (network_requirements.AGENT_OPTIONS): no proxy holds a provider's own search
           const held = rec.network ? (schema.standardHere || {}).networkAgentOptions || {} : {};
           if (held[n] !== undefined) return fixed(label, (x.names || {})[held[n]] || held[n], 'Network');
-          const cur = mine[n] ?? x.default;
+          const ways = n === 'way' ? participantWays(rec, o) : null;
+          const cur = mine[n] ?? ways?.[0] ?? x.default;
+          const values = ways ? x.values.filter(v => ways.includes(v) || v === cur) : x.values;
           return x.values
-            ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(label)}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${x.values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc((x.names || {})[v] ? x.names[v] + (v === x.default ? ' (default)' : '') : v === 'default' ? 'Default' : v + (v === x.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
+            ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(label)}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''} ${ways && !ways.includes(v) ? 'disabled' : ''}>${esc((x.names || {})[v] ? x.names[v] + (v === x.default ? ' (default)' : '') : v === 'default' ? 'Default' : v + (v === x.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
             : `<label class="nb-field std-optselect" title="${esc(x.summary)}${x.example ? esc(' e.g. ' + x.example) : ''}">${esc(label)}<input data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}" value="${esc(mine[n] ?? '')}" placeholder="${esc(x.default ?? '')} (its default)" spellcheck="false" autocomplete="off"></label>`;
         }).join('') + '</div>'; };
       // the chosen ones' settings, one tab each: the benchmark's own way, the benchmark's settings every agent takes, each one's own
@@ -1560,7 +1575,7 @@
   });
   // a benchmark chosen on the Benchmark step's grid, or an agent or Module picked or let go on the
   // Setup step's; the page stays where it is and the focus on its card
-  root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k);}inPlace(()=>render());event.target.focus({preventScroll:true});});
+  root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k,participantWays(r(),C.standardOthers(r()).find(o=>o.key===k)||{}));}inPlace(()=>render());event.target.focus({preventScroll:true});});
   root.addEventListener('input',event=>{
     const el=event.target,d=el.dataset,rec=r();
     if(el.id==='nb-recipe-title'){updateSavePreview();return;}
@@ -1611,7 +1626,7 @@
     // the options that apply under it (`when`): the step is drawn again; a typed value is left as it is
     else if(d.benchOptSelect!==undefined){const rec=r(),n=d.benchOptSelect,o=((C.standardBench(rec)||{}).options||{})[n]||{};rec.bench_options={...(rec.bench_options||{})};const v=el.value.trim();if(!v||v===o.default)delete rec.bench_options[n];else rec.bench_options[n]=v;
       if(el.tagName==='SELECT')renderForm();refreshPlan();}
-    else if(d.stdOption!==undefined){const rec=r(),k=d.stdOptionOf,o=(C.standardOthers(rec).find(x=>x.key===k)||{}).options||{},x=o[d.stdOption]||{},v=el.value.trim();rec.options={...(rec.options||{})};const mine={...(rec.options[k]||{})};if(v===''||v===x.default)delete mine[d.stdOption];else mine[d.stdOption]=v;if(Object.keys(mine).length)rec.options[k]=mine;else delete rec.options[k];refreshPlan();}
+    else if(d.stdOption!==undefined){const rec=r(),k=d.stdOptionOf,o=(C.standardOthers(rec).find(x=>x.key===k)||{}).options||{},x=o[d.stdOption]||{},v=el.value.trim();rec.options={...(rec.options||{})};const mine={...(rec.options[k]||{})};if(v===''||v===x.default&&d.stdOption!=='way')delete mine[d.stdOption];else mine[d.stdOption]=v;if(Object.keys(mine).length)rec.options[k]=mine;else delete rec.options[k];refreshPlan();}
     // a release or a ref picked, a commit typed: an explicit choice, so its agents are asked for (built here the first time)
     else if(d.harborVersion!==undefined){r().harbor.version=el.value.trim();applyScan();renderForm();refreshPlan();askScan(true);}
     else if(d.harborRef!==undefined){const h=r().harbor,got=harbor.refs[C.harborRepoUrl(h.repo)]||{},x=((h.revisionKind==='tag'?got.tags:got.branches)||[]).find(y=>y.name===el.value);h.revision=el.value;h.commit=x?x.commit:'';applyScan();renderForm();refreshPlan();askScan(true);}

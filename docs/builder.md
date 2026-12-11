@@ -35,6 +35,9 @@ Then [read its results](results.md).
 A Models benchmark can still offer compatible agents in **Setup**.
 Setup hides incompatible agents and Modules. Kit scores, including zero or not
 run, do not hide compatible choices.
+For agents with both interfaces, a new choice uses ACP when it fits, otherwise
+CLI. Interface offers only compatible ways; an explicit saved choice stays for
+Review to validate. One interface must fit every selected suite member.
 
 Original setups run on local processes or in Docker; Docker changes isolation only.
 A unit whose credential is unset is **not run**; an unset credential the driver

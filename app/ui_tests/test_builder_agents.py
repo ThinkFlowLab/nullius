@@ -102,6 +102,28 @@ class AgentGrid(unittest.TestCase):
                 else:
                     self.assertNotIn("original", cards)
 
+    def test_grid_interfaces_are_structural_and_kit_notes_are_for_the_preferred_one(self):
+        st = self.schema()
+        def record(d, port):
+            return {"ok": False, "passed": "0/2" if d.get("_way") == "cli" else "0/9"}
+        with patch.object(definitions, "kit_result", side_effect=record):
+            for bench, expected in (("gsm8k", ["acp", "cli"]), ("webvoyager", ["cli"]), ("osworld2", ["cli"]), ("coverage", ["cli"])):
+                for view in ("cards", "table"):
+                    with self.subTest(bench=bench, view=view):
+                        html, cards = self.grid(bench + "&view=" + view)
+                        container = next(attrs for tag, attrs in Elements(html).elements
+                                         if attrs.get("id") == "pick-pi")
+                        self.assertEqual(json.loads(container["data-ways"]), expected)
+                        self.assertEqual(st["ways"][bench]["pi"], expected)
+                        if view == "cards":
+                            self.assertIn("0/9" if bench == "gsm8k" else "0/2", cards["pi"])
+                            self.assertNotIn("0/2" if bench == "gsm8k" else "0/9", cards["pi"])
+                            if bench == "osworld2":
+                                self.assertNotIn("jiuwenswarm@0.2.7", cards)  # computer is genuinely absent
+                                self.assertNotIn("jiuwenswarm@0.2.8", cards)
+        _, cards = self.grid('coverage&members=["swe-bench-verified.verified"]')
+        self.assertNotIn("data-ways", cards["mini-swe-agent"])   # its CLI is not an Interface option
+
     def test_benchmark_agents_identify_their_source_on_the_card(self):
         _, cards = self.grid("mypcbench")
         for key in ("mypcbench:claude-cuabash", "mypcbench:openai-cuabash", "mypcbench:qwen-cuabash", "mypcbench:qwen-cua"):

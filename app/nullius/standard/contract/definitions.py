@@ -226,7 +226,7 @@ _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 # What a version may say for itself; the rest of the file is shared.
-VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches", "fidelity", "proven", "was")
+VERSIONED = ("upstream", "install", "start", "lacks", "model", "env", "options", "caches", "fidelity", "proven", "was")
 MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
 BENCH_VERSIONED = ("upstream", "datasets", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
@@ -341,20 +341,38 @@ def by_way(d: dict, way: Optional[str] = None) -> dict:
     if (way or "acp") != "cli":
         return dict(d, start={"acp": st["acp"]})
     cli = {k: v for k, v in st.items() if k != "acp"}
-    return dict(d, start=cli, proven=dict((d.get("proven") or {}).get("cli") or {}), offers=cli_ports(cli), _way="cli")
+    return dict(d, start=cli, proven=dict((d.get("proven") or {}).get("cli") or {}), offers=offers_of(dict(d, start=cli)), _way="cli")
 
 
 def offers_of(d: dict) -> List[str]:
     """The ports ``d`` can be given, from how Nullius talks to it, whatever its kits scored: over ACP every port of
     the agent family (a session's directory, its MCP servers and as many prompts as it takes carry them all);
-    through its CLI alone, those :func:`cli_ports` lists; a benchmark's own agent none, its driver runs it. A
-    Module, the ports of its kind."""
+    through its CLI alone, those :func:`cli_ports` lists; either way, less those its ``lacks`` names for that way,
+    which its own code drops (an adapter that never passes MCP servers on); a benchmark's own agent none, its driver
+    runs it. A Module, the ports of its kind."""
     if d.get("_kind") == "module" or str(d.get("schema", "")) == KINDS["module"]["schema"]:
         return [p for p in ports.PORTS if ports.family(p) == "module" and p.split(".", 1)[1].split("/")[0] == d.get("kind")]
     st = d.get("start") or {}
-    if "acp" in st:
-        return [p for p in ports.PORTS if ports.family(p) == "agent"]
-    return cli_ports(st) if "command" in st else []
+    way = "acp" if "acp" in st else "cli" if "command" in st else None
+    if way is None:
+        return []
+    can = [p for p in ports.PORTS if ports.family(p) == "agent"] if way == "acp" else cli_ports(st)
+    lacks = d.get("lacks") if isinstance(d.get("lacks"), dict) else {}
+    gone = lacks.get(way) if isinstance(lacks.get(way), list) else []
+    return [p for p in can if p not in gone]
+
+
+def _lacks(d: dict) -> List[str]:
+    """``lacks``: for a way its start names, the agent ports that way cannot be given, as its own code shows."""
+    lacks, st = d.get("lacks"), d.get("start") or {}
+    if lacks is None:
+        return []
+    has = {"acp": "acp" in st, "cli": "command" in st}
+    ok = isinstance(lacks, dict) and all(                 # {} or an empty list: a version that clears a shared one
+        has.get(w) and isinstance(ps, list) and len(set(map(str, ps))) == len(ps)
+        and all(isinstance(p, str) and ports.known(p) and ports.family(p) == "agent" for p in ps) for w, ps in lacks.items())
+    return [] if ok else ["lacks: {way: the agent ports that way cannot be given, each once}, for a way its start names "
+                          "(acp, cli); {} clears a shared one"]
 
 
 def through(d: dict) -> dict:
@@ -2100,6 +2118,7 @@ def problems(d: dict, kind: str) -> List[str]:
         if only is not None and (not isinstance(only, list) or not only or len(set(map(str, only))) != len(only)
                                  or not all(isinstance(k, str) and _KEY.match(k) for k in only)):
             bad.append("only_for: the keys of the benchmarks it is the reference agent of, each once")
+        bad += _lacks(d)
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))

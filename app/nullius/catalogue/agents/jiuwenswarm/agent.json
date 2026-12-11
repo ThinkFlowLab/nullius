@@ -107,6 +107,7 @@
       }
     },
     "0.2.9": {
+      "lacks": {"acp": ["agent.computer/v1"], "cli": ["agent.computer/v1"]},
       "upstream": {
         "repository": "https://github.com/openJiuwen-ai/jiuwenswarm",
         "tag": "v0.2.9",
@@ -147,6 +148,7 @@
       }
     },
     "0.2.8": {
+      "lacks": {"acp": ["agent.computer/v1"], "cli": ["agent.computer/v1"]},
       "upstream": {
         "repository": "https://github.com/openJiuwen-ai/jiuwenswarm",
         "tag": "v0.2.8",
@@ -165,6 +167,7 @@
       }
     },
     "0.2.7": {
+      "lacks": {"acp": ["agent.computer/v1"], "cli": ["agent.computer/v1"]},
       "upstream": {
         "repository": "https://github.com/openJiuwen-ai/jiuwenswarm",
         "tested": "2aa7fea7e55fbe1edaae0d468ef666b088c76fa9",

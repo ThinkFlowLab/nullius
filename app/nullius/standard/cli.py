@@ -675,7 +675,9 @@ def _run_suite(a, s) -> int:
     d = _all()[0]
     try:
         s = suites.select(s, a.member)
-        p = suites.plan(s, d, a.other, model=a.model or "", provider=a.provider, backend=a.backend, judge_model=a.judge_model or "")
+        named = options(a.option).get("way")
+        p = suites.plan(s, d, a.other, model=a.model or "", provider=a.provider, backend=a.backend, judge_model=a.judge_model or "",
+                        way=named)
         if a.other not in definitions.CONTROLS and not a.model:
             raise run.Refused("--model: the model the agent or the Module is run with")
     except (run.Refused, suites.Refused) as e:
@@ -713,7 +715,11 @@ def _run_suite(a, s) -> int:
             else:
                 print(f"run {i} of {len(runs)}: {name}", flush=True)
                 listed = {"name": ref, "sha256": hashlib.sha256("\n".join(r["units"]).encode()).hexdigest(), "units": r["units"]}
+                # one way for all its members: the one named, else the plan's; a member's own procedure has none
+                way = ["way=cli"] if p.get("way") == "cli" and not named and r["who"] == a.other else []
+                given = [o for o in a.option or [] if r["who"] == a.other or o.split("=", 1)[0].strip() != "way"]
                 code = cmd_run(argparse.Namespace(**dict(vars(a), benchmark=r["benchmark"], other=r["who"], dataset=r["dataset"], model=r.get("model") or a.model,
+                                                         option=given + way or None,
                                                          bench_option=[f"{k}={v}" for k, v in r["bench_options"].items()] or None,
                                                          name=name, launch=launch, suite_record=mine, suite_units=listed, member=None,
                                                          # a judge's or simulator's options reach the members that call one alone

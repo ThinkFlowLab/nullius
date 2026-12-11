@@ -142,6 +142,24 @@ class Compile(unittest.TestCase):
             state = lambda **k: {r["port"]: r["state"] for r in entry(**k)["ports"]}
             self.assertEqual(state()["agent.conversation/v1"], "proven")                 # its ports: a port either way proves
             self.assertEqual(state(way="acp")["agent.conversation/v1"], "not run")
+        # its ACP drops the workspace (`lacks`): a recipe naming no way takes its CLI and says so; one naming ACP is
+        # refused, pointing to its CLI, never switched; the page and the entry say which ways can run it
+        lacking = dict(d["agent"][0], lacks={"acp": ["agent.workspace/v1"]})
+        o = d["agent"][0] = dict(lacking, offers=definitions.offers_of(lacking))
+        self.assertEqual((match.ways(bench, o), match.way(bench, o), match.other_way(bench, o, "acp"), match.other_way(bench, o, None),
+                          match.other_way(bench, o, "cli")), (["cli"], "cli", "cli", "cli", None))
+        self.assertEqual((match.table(d["benchmark"], d["agent"], [])["fakebench"]["fake@1.0"],
+                          match.way_table(d["benchmark"], d["agent"])["fakebench"]), ([], {"fake@1.0": ["cli"]}))
+        out = recipe.compile(a_recipe(), d)
+        self.assertEqual(out["errors"], [])
+        self.assertIn("--option way=cli ", out["script"])
+        self.assertIn(" · CLI · kits ", dict((r[1], r[2]) for r in out["review"])["Setup"])
+        said = [e["message"] for e in recipe.compile(a_recipe(options={"way": "acp"}), d)["errors"]]
+        self.assertRegex(" ".join(said), r"cannot run .*agent\.workspace/v1.*\. Its CLI can: set Interface to CLI\.")
+        with patch.object(definitions, "load", lambda kind, *a, **k: (d["agent"], [])):
+            fit = lambda **k: {x: recipe.entries("agent", benches=[bench], **k)["entries"][0]["fits"][0][x] for x in ("why", "way", "ways")}
+            self.assertEqual(fit(), {"why": [], "way": "cli", "ways": ["cli"]})
+            self.assertEqual((bool(fit(way="acp")["why"]), fit(way="acp")["way"]), (True, "acp"))
 
     def test_several_agents_are_one_run_a_job_each(self):
         twin = dict(definitions.load("agent", ROOT)[0][0], key="twin", label="Twin agent")

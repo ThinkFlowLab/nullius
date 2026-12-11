@@ -100,7 +100,7 @@ def new_run_agents():
     """The Setup step's grid for one benchmark of the standard (?benchmark=key or key@version), as a fragment the
     builder puts in its page: its agents or Modules as pick cards (templates/builder/agents.html), or rows with
     ?view=table, from the entries the Agents page lists (``recipe.entries``), keeping only structurally fitting pairs;
-    an agent with ACP and a CLI as a run naming no way drives it, over ACP."""
+    an agent with ACP and a CLI as a run naming no way drives it."""
     benches = definitions.load("benchmark", every=True)[0]
     suite = suites.find(request.args.get("benchmark", ""))
     if suite:
@@ -115,13 +115,14 @@ def new_run_agents():
     procedure = standard_recipe.procedure_label(b)
     name, b = b["label"], dict(b, label=definitions.title(b))     # its own agents keep its plain name, whatever its version
     kind = b["family"]
-    found = [e for e in standard_recipe.entries(kind, benches=[b], every=True, own=True, way="acp")["entries"]
+    found = [e for e in standard_recipe.entries(kind, benches=[b], every=True, own=True)["entries"]
              if not e["d"].get("example") and not e["fits"][0]["why"]]
     found.sort(key=lambda e: 0 if e["d"].get("benchmark") == b["key"] else 2 if e["d"].get("benchmark") else 1)   # its own, the catalogue's, others' own
     # a benchmark with agents of its own runs them as its procedure; another offers its procedure as one more card
     setups = [] if any(e["d"].get("benchmark") == b["key"] for e in found) else [k for k in (b.get("setups") or {}) if k == "original"]
     setup_items = [_setup_card(b, k, procedure) for k in setups]
-    items = [_pick_card(b, e) for e in found]
+    by_way = _picker_ways(kind, [b], own=True)
+    items = [_pick_card(b, by_way(e, e["fits"][0]["way"]), e["fits"][0]["ways"]) for e in found]
     names = dict(definitions.FROM, benchmark=f"{name}'s own", elsewhere="Other benchmarks' agents")
     choices = {"protocol": [(p, p) for p in standard_recipe.PROTOCOLS if any(p in i["protocol"] for i in items)],
                "fit": [(v, t) for v, t in (("fit", "Can run it"), ("unfit", "Cannot")) if any(i["fit"]["value"] == v for i in items)],
@@ -142,15 +143,17 @@ def _suite_agents(s: dict, benches: list):
     for kind in ("agent", "module"):
         own = [g["bench"] for g in rows if g["bench"] and g["bench"]["family"] == kind and not g["settings"].get("setup")]
         b = {"key": s["key"], "label": s["label"], "family": kind, "needs": sorted({p for m in own for p in m.get("needs") or []})}
-        for e in standard_recipe.entries(kind, benches=own, every=True, way="acp")["entries"]:
+        by_way = _picker_ways(kind, own)
+        for e in standard_recipe.entries(kind, benches=own, every=True)["entries"]:
             if e["d"].get("example"):
                 continue
             try:
-                if suites.plan(s, defs, e["d"]["_ref"])["unsupported"]:
+                plan = suites.plan(s, defs, e["d"]["_ref"])
+                if plan["unsupported"]:
                     continue
             except suites.Refused:
                 continue
-            items.append(_pick_card(b, e))
+            items.append(_pick_card(b, by_way(e, plan.get("way")), plan.get("ways", [])))
     choices = {"fit": [(v, t) for v, t in (("fit", "Can run it"), ("unfit", "Cannot")) if any(i["fit"]["value"] == v for i in items)]}
     return render_template("builder/agents.html", items=items, kind="agent", choices={k: v for k, v in choices.items() if len(v) > 1},
                            layout="table" if request.args.get("view") == "table" else "cards")
@@ -166,7 +169,21 @@ def _setup_card(b: dict, key: str, procedure: str) -> dict:
             "proves": [], "default": "Default", "ticks": [], "alert": None}
 
 
-def _pick_card(b: dict, e: dict) -> dict:
+def _picker_ways(kind: str, benches: list, *, own: bool = False):
+    """Read the selected interface's kit notes once per grid, rather than the catalogue's best score of either."""
+    cached = {}
+
+    def entry(e, way):
+        if not way:
+            return e
+        if way not in cached:
+            cached[way] = {x["d"]["_ref"]: x for x in standard_recipe.entries(kind, benches=benches, every=True, own=own, way=way)["entries"]}
+        return cached[way][e["d"]["_ref"]]
+
+    return entry
+
+
+def _pick_card(b: dict, e: dict, ways: list) -> dict:
     """An agent's or a Module's pick card for the benchmark ``b``: its name and mark, its protocol, where it comes
     from, and a tick for each doubt about a port ``b`` needs - its kit failed or has not run, a skill not shown, a
     score worth running again - none of which keeps it from running ``b``. The caller filters structural mismatches."""
@@ -189,6 +206,7 @@ def _pick_card(b: dict, e: dict) -> dict:
     there = {"text": d["benchmark_label"], "value": "benchmark" if d["benchmark"] == b["key"] else "elsewhere"} \
         if d.get("benchmark") else {"text": definitions.FROM[origin], "value": origin}
     return {"pick": {"value": d["_ref"]}, "id": "pick-" + d["_ref"].replace(":", "-").replace("@", "-"),
+            "data": {"ways": json.dumps(ways)} if "way" in (d.get("options") or {}) else {},
             "icon": agent_mark_url(d["key"]) if b["family"] == "agent" else module_mark_url(d["key"]), "title": {"text": title, "title": d.get("summary", "")},
             "search": " ".join([title, d["key"], version, *e["protocol"], d.get("summary", "")]),
             "protocol": e["protocol"],

@@ -197,7 +197,9 @@ class Tabs(unittest.TestCase):
         self.assertIn('data-value="gsm8k" checked> GSM8K', menu)
         cards = re.findall(r'<article class="bench-card" data-card id="([^"]+)"[^>]*?data-f-runs_on="([^"]*)"', html)
         on = sorted(i for i, runs in cards if "osworld1" in runs.split("&#10;"))
-        self.assertEqual(on, sorted(["claude-code", "codex", "goose", "hermes", "jiuwenswarm", "kilo-code", "openclaw", "opencode", "pi"]   # over ACP, all
+        # the way a run naming none takes: all but JiuwenSwarm 0.2.8, whose code drops the computer port either way (lacks);
+        # Pi through its CLI, its ACP adapter drops it
+        self.assertEqual(on, sorted(["claude-code", "codex", "goose", "hermes", "kilo-code", "openclaw", "opencode", "pi"]
                                     + ["osworld1-" + k for k in ("m3", "prompt", "claude", "gpt54", "openai-cua", "qwen", "os-symphony",
                                                                           "evocua", "autoglm", "autoglm-v", "mano", "muse-spark")]))
         self.assertNotIn("osworld1", dict(cards)["osworld2-m3"].split("&#10;"))         # another benchmark's own runs it alone

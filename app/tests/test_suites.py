@@ -195,6 +195,34 @@ class ThePlan(Scratch):
                          ([("fakebench.all", "fakebench", "fake"), ("fakebench.more", "fakebench", "fake")], "fake", "fake"))
         self.assertEqual(p["unsupported"], [{"member": "fakememo.all", "why": "Fake memory bench takes a Module, and Fake agent is an agent"}])
 
+    def both(self, **lacks):
+        """``fake`` with a CLI beside its ACP that takes no MCP server, ``lacks`` as given; the judged member needs MCP
+        tools and no workspace."""
+        fake = self.defs["agent"][0]
+        both = definitions.resolve(dict(fake, start=dict(fake["start"], command=["x", "{prompt}"]), **lacks))
+        self.defs["agent"].append({**both, **{k: v for k, v in fake.items() if k.startswith("_")}, "key": "both", "_ref": "both", "label": "Both"})
+        self.defs["benchmark"][2] = dict(self.defs["benchmark"][2], needs=["agent.task/v1", "agent.tools/v1"])
+
+    def test_an_agent_with_acp_and_a_cli_takes_one_way_for_the_suite_the_one_named_else_one_that_loses_no_member(self):
+        self.both()
+        s = self.suite(MEMBERS)
+        ran = lambda p: (p["way"], p["ways"], [r["member"] for r in p["runs"]])
+        every = ["fakebench.all", "fakebench.more", "fakejudged.all"]
+        self.assertEqual(ran(suites.plan(s, self.defs, "both")), ("acp", ["acp"], every))
+        p = suites.plan(s, self.defs, "both", way="cli")                     # a way named stays: its members alone
+        self.assertEqual(ran(p), ("cli", ["acp"], every[:2]))
+        self.assertIn("agent.tools/v1", p["unsupported"][0]["why"])
+        self.assertNotIn("way", suites.plan(s, self.defs, "fake"))            # an agent of one way has none to say
+        # its ACP drops the workspace: each way runs a member the other does not, the one that runs more is taken
+        self.defs["agent"].pop()
+        self.both(lacks={"acp": ["agent.workspace/v1"]})
+        self.assertEqual(ran(suites.plan(s, self.defs, "both")), ("cli", [], every[:2]))
+        self.assertEqual(ran(suites.plan(s, self.defs, "both", way="acp")), ("acp", [], every[2:]))
+        # every member runs its own procedure: either way runs them all, ACP first
+        own = {k: {"setup": "model"} for k in ("fakebench", "fakejudged")}
+        self.defs["benchmark"] = [dict(b, setups={"model": {}}) for b in self.defs["benchmark"]]
+        self.assertEqual(ran(suites.plan(self.suite(MEMBERS, settings=own), self.defs, "both")), ("acp", ["acp", "cli"], every))
+
     def test_a_check_runs_the_members_that_declare_it(self):
         p = suites.plan(self.suite(MEMBERS + [TASKS[3]]), self.defs, "nop")
         self.assertEqual([(r["member"], r["who"]) for r in p["runs"]], [("fakebench.all", "nop"), ("fakebench.more", "nop"), ("fakejudged.all", "nop")])
@@ -445,6 +473,33 @@ class TheSuiteRun(Scratch):
         self.assertEqual(code, 0, said)
         self.assertEqual([(x["bench"], x.get("reasoning"), x.get("served_by")) for x in seen],
                          [("fakebench", {"m-1": "low"}, None)] * 2 + [("fakejudged", {"j-1": "high", "m-1": "low"}, {"j-1": ["deepinfra"]})])
+
+    def test_the_way_the_plan_takes_reaches_each_member_and_the_builder_s_command_and_page_say_it(self):
+        ThePlan.both(self, lacks={"acp": ["agent.workspace/v1"]})
+        s = self.suite(MEMBERS)
+        seen = self.faked(False, False)
+        code, said = self.go("both", "--model", "m-1", "--unsandboxed")
+        self.assertEqual(code, 0, said)
+        self.assertEqual([(x["bench"], x["options"]) for x in seen], [("fakebench", {"way": "cli"})] * 2)
+        seen = self.faked(False)
+        code, said = self.go("both", "--model", "m-1", "--unsandboxed", "--option", "way=acp")    # named: never switched
+        self.assertEqual(code, 0, said)
+        self.assertEqual([(x["bench"], x["options"]) for x in seen], [("fakejudged", {"way": "acp"})])
+        out = recipe.compile(self.recipe(others=["both"]), self.defs)
+        self.assertEqual(out["errors"], [])
+        self.assertIn(" --option way=cli ", out["script"])
+        self.assertEqual(dict((r[1], r[2]) for r in out["review"])["Setup"], "Both · CLI")
+        self.assertEqual(recipe.suite_ways(self.defs, [s["ref"]]), {s["ref"]: {"both": []}})
+        # a member run by its own procedure has no interface: the way reaches the participant's members alone
+        self.suite(MEMBERS, settings={"fakejudged": {"setup": "model"}})
+        self.defs["benchmark"][2] = dict(self.defs["benchmark"][2], setups={"model": {}})
+        with mock.patch.object(definitions, "setup", lambda b, which, *a: ({"key": which}, "")):
+            for named in ([], ["--option", "way=cli"]):                     # as the builder's command names it, or not
+                seen = self.faked(False, False, False)
+                code, said = self.go("both", "--model", "m-1", "--unsandboxed", *named)
+                self.assertEqual(code, 0, said)
+                self.assertEqual([(x["other"], x["options"] or {}) for x in seen],
+                                 [("both", {"way": "cli"})] * 2 + [("model", {})])
 
     def test_on_a_host_each_member_takes_its_own_of_the_licences_handed_to_the_suite(self):
         from nullius import secrets

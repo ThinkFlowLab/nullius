@@ -8,7 +8,7 @@ A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a
 
 | Idea | Rule |
 | --- | --- |
-| Ports, not tags | A port is a named, versioned contract (`agent.workspace/v1`); its contract never changes. A benchmark lists the ports it **needs**; an agent or Module **offers** those Nullius can give it: over ACP every agent port, through a CLI [fewer](agents/add-manually.md#another-agent), a Module its kind's. A pair fits when every needed port is offered |
+| Ports, not tags | A port is a named, versioned contract (`agent.workspace/v1`); its contract never changes. A benchmark lists the ports it **needs**; an agent or Module **offers** those Nullius can give it: over ACP every agent port, through a CLI [fewer](agents/add-manually.md#another-agent), either way less what its own code drops (`lacks`), a Module its kind's. A pair fits when every needed port is offered |
 | A kit is a score, not a gate | Each port's **conformance kit**, `cli conform`, scores it: passed, failed or not run, shown beside the agent. It never refuses a run |
 | Nullius stands in the middle | It starts the agent, hands it the environment, and is its model endpoint: the **relay** holds the key and records every call |
 

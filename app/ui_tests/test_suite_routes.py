@@ -204,12 +204,16 @@ class SuiteRoutes(unittest.TestCase):
 let current; const r=()=>current, memberEdits=memberChoices({C,r}), grids=[{}, {slot:'nb-agent-grid',view:'cards',url:rec=>JSON.stringify(rec.datasets)}];
 const requests=[], nulliusFetch=()=>new Promise(resolve=>requests.push(resolve)), slot={removeAttribute(){}};
 const $=()=>slot, placeGrid=()=>{}, renderForm=()=>{}, refreshPlan=()=>{}, status=()=>{};
-const document={createElement:()=>({querySelectorAll(){return [...this.innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m=>({dataset:{pick:m[1]}}));}})};
-''' + cut("  function membersChanged(", "  grids.forEach(") + cut("  async function loadGrid(", "  function modelChoiceCards(")
+const document={createElement:()=>({querySelectorAll(){return [...this.innerHTML.matchAll(/data-pick="([^"]+)"/g)].map(m=>{
+  const tag=this.innerHTML.slice(this.innerHTML.lastIndexOf('<article',m.index),m.index).split('>')[0];
+  const ways=tag.match(/data-ways="([^"]+)"/);
+  return {dataset:{pick:m[1]},closest:()=>ways?{dataset:{ways:ways[1].replace(/&#34;|&quot;/g,'"')}}:null};
+});}})};
+''' + cut("  const gridChoices =", "  grids.forEach(") + cut("  async function loadGrid(", "  function modelChoiceCards(")
                    + "const handlers=" + json.dumps(handlers) + ";"
                    + r'''
 const click=d=>new Function('C','r','d','membersChanged',handlers[d.stdMembers?0:1])(C,r,d,membersChanged);
-const fresh=()=>{current=C.createStandard('smoke');current.datasets=['gsm8k.test'];current.others=['digitalmate@0.1.13','opencode','nop'];current.options={'digitalmate@0.1.13':{keep:'no'},opencode:{keep:'yes'}};};
+const fresh=()=>{current=C.createStandard('smoke');current.datasets=['gsm8k.test'];current.others=['digitalmate@0.1.13','opencode','nop','pi'];current.options={'digitalmate@0.1.13':{keep:'no'},opencode:{keep:'yes'},pi:{way:'acp'}};};
 const answer=async(index,html,ok=true)=>{requests[index]({ok,text:async()=>html});await new Promise(setImmediate);};
 const picks=()=>[...current.others], out={};
 (async()=>{
@@ -222,17 +226,20 @@ const picks=()=>[...current.others], out={};
   click({stdMembers:'all'});await answer(4,full);out.all=picks();
   fresh();click({stdMembers:'all'});current=C.fromJSON(JSON.stringify(current));await answer(5,full);out.loaded=picks();
   g.ref=g.url(current);loadGrid(g,g.ref);await answer(6,full);out.rendered=picks();
+  fresh();current.options.pi.way='cli';click({stdMembers:'all'});await answer(7,full);out.cli=picks();out.cliOptions=current.options;
   process.stdout.write(JSON.stringify(out));
 })();
 ''')
         got = json.loads(subprocess.run([node, "-"], input=program, check=True, capture_output=True, text=True, timeout=15).stdout)
-        original = ["digitalmate@0.1.13", "opencode", "nop"]
+        original = ["digitalmate@0.1.13", "opencode", "nop", "pi"]
         for state in ("stale", "current", "failed", "loaded", "rendered"):
             self.assertEqual(got[state], original, state)
         self.assertEqual(got["repaired"], ["opencode", "nop"])
         self.assertEqual(got["options"], {"opencode": {"keep": "yes"}})
         self.assertEqual(got["none"], [[], ["opencode", "nop"], 4])
         self.assertEqual(got["all"], ["opencode", "nop"])
+        self.assertEqual(got["cli"], ["opencode", "nop", "pi"])
+        self.assertEqual(got["cliOptions"], {"opencode": {"keep": "yes"}, "pi": {"way": "cli"}})
 
     def test_each_model_is_sent_as_the_provider_serves_it_and_one_it_cannot_list_is_refused_at_review(self):
         recipe = dict(AGENT, provider="openrouter", model="gpt-5-mini")
