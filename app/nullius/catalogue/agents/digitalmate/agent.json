@@ -95,6 +95,7 @@
       }
     },
     "0.1.13-fixes": {
+      "lacks": {"acp": ["agent.computer/v1"], "cli": ["agent.computer/v1"]},
       "upstream": {
         "repository": "https://github.com/aitianshi/DigitalMate",
         "branch": "nullius/v0.1.13",
