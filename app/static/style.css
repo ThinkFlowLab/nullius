@@ -1262,7 +1262,7 @@ tr.control-row td { color: var(--text-dim); }
 .tag:is(.oc-resolved, .oc-scored, .oc-patch_failed_tests, .oc-failed_verification, .oc-patch_not_applied, .oc-no_patch, .oc-agent_error, .oc-rate_limited, .oc-api_error, .oc-setup_error, .oc-spending_cap, .oc-cancelled, .oc-unknown)::before { width: 7px; height: 7px; flex: none; }
 .tag.oc-unknown { color: var(--text-dim); }
 .tag.oc-unknown::before { background: var(--text-dim); }
-.tag.oc-agent_error { color: color-mix(in srgb, var(--outcome-color) 55%, var(--text)); }   /* its deep red is too dark for words at 75% on a dark surface */
+.tag.oc-agent_error { color: color-mix(in srgb, var(--outcome-color) 40%, var(--text)); }   /* its deep red is too dark for words at 75% on a dark surface, and at 40% they are 20 ΔE (CIE76) or more from .tag.oc-failed_verification's */
 
 table.grid { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .95rem; }
 .grid th, .grid td { text-align: left; padding: 1rem .9rem; border-bottom: 1px solid var(--border-soft); }
