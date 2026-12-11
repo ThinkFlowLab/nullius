@@ -191,6 +191,8 @@ class ScoredCutsTest(unittest.TestCase):
             for block in ("environment_setup", "agent_setup", "agent_execution", "verifier"):
                 if isinstance(out.get(block), dict):
                     out[block] = sorted(out[block])
+            for k in ("wallMs", "llmMs", "toolMs", "otherMs"):     # what a clock measured, as the times above
+                (out.get("agent_result") or {}).pop(k, None)
             out["standard"].pop("job")
             return out
         trials, cut_records = self.go(self.bench(["quick"], cuts=["time", "calls", "end"]), max_calls=5)

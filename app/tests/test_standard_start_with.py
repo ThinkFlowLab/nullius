@@ -30,9 +30,11 @@ VOLATILE = {"started_at", "finished_at", "at", "found_at", "id", "job_name", "jo
 
 
 def steady(doc):
-    """A record with what a clock, a job's name or its identity puts in it left out."""
+    """A record with what a clock, a job's name or its identity puts in it left out: the performance
+    report's milliseconds (``wallMs``, ``llmMs``) end in ``Ms`` where the older ones end in ``_ms``."""
     if isinstance(doc, dict):
-        return {k: steady(v) for k, v in doc.items() if k not in VOLATILE and not k.endswith("_sec") and not k.endswith("_ms")}
+        return {k: steady(v) for k, v in doc.items()
+                if k not in VOLATILE and not k.endswith(("_sec", "_ms", "Ms"))}
     if isinstance(doc, list):
         return [steady(v) for v in doc]
     return doc
@@ -42,6 +44,10 @@ class RecordComparison(unittest.TestCase):
     def test_cost_changes_are_not_discarded(self):
         self.assertNotEqual(steady({"agent_result": {"cost_usd": base.CALL}}),
                             steady({"agent_result": {"cost_usd": 42}}))
+
+    def test_a_measured_duration_is_left_out_but_a_count_is_kept(self):
+        self.assertEqual(steady({"agent_result": {"wallMs": 1.5, "modelCalls": 1}}), {"agent_result": {"modelCalls": 1}})
+        self.assertNotEqual(steady({"agent_result": {"modelCalls": 1}}), steady({"agent_result": {"modelCalls": 2}}))
 
 
 class StartWithTest(unittest.TestCase):

@@ -31,7 +31,10 @@
     "n_cache_tokens": 0,
     "cost_usd": null,
     "cost_from": null,
-    "n_model_calls": 1
+    "n_model_calls": 1,
+    "modelCalls": 1,
+    "inputTokens": 11,
+    "outputTokens": 3
   },
   "standard": {
     "benchmark": "fakebench",
