@@ -211,7 +211,7 @@
     if (v == null) { td.append(element('span','–',{class:'lb-none',tabindex:'0','data-axis':axis})); return; }
     /* lightness runs .30 to .80 in the dark theme and .90 to .42 in the light one; past .62 dark text reads best */
     const t=heat(v), ink=v>=.6?' lb-top':'';
-    const span=element('span',percent(v),{class:`lb-chip${ink}`,tabindex:'0','data-axis':axis});
+    const span=element('span',percent(v),{class:`lb-chip${ink}`,tabindex:'0',role:'button','aria-label':`${label(r)}, ${axis} ${percent(v)}`,'data-axis':axis});
     span.style.setProperty('--lb-t',t.toFixed(3));span.style.setProperty('--lb-t2',Math.max(0,(v-.6)/.4).toFixed(3));td.append(span);own(td,c);
   }
   /* Overall is always Resolved, the rank's key; Mean score has its own column. A suite's board ranks by its Suite
@@ -249,6 +249,8 @@
     const none=!data.rows.some(shown);['lb-card','leaderboard-strips','leaderboard-radars'].forEach(id=>{const at=document.getElementById(id);if(at)at.hidden=none;});
     if(row(selected)&&!shown(row(selected))&&first)choose(first.key);else draw();
   }
+  /* the chosen row is pressed: a class shows it, aria-pressed says it */
+  const pick = (tr, on) => { tr.classList.toggle('lb-sel', on); tr.querySelector('.lb-agent')?.setAttribute('aria-pressed', String(on)); };
   function updateTable() {
     tableMotion?.capture();
     const focused=document.activeElement, focusAxis=focused?.dataset?.axis, focusRow=focused?.closest?.('tr')?.dataset.key;
@@ -257,7 +259,7 @@
       tr.dataset.sortTie = r.name + ' ' + r.version_label + ' ' + r.key;
       tr.dataset.sortGroup = rankOf(r) ? 0 : overall(r) != null ? 1 : 2;
       tr.dataset.fStatus = `${rankOf(r) ? 'ranked' : 'not-ranked'}${!r.has_runs?'\nno-run':''}`;
-      tr.classList.toggle('lb-sel', r.key === selected);
+      pick(tr, r.key === selected);
       tr.querySelector('[data-col="rank"]').replaceChildren(medal(rankOf(r)));
       tr.querySelector('[data-col="rank"]').dataset.sort=rankOf(r) || '';
       tr.querySelector('[data-name]').textContent = [r.name,differs(r)].filter(Boolean).join(' · ');
@@ -353,14 +355,14 @@
   function choose(key) {
     if(!row(key)) return; selected=key;
     document.querySelectorAll('[data-agent-select]').forEach(s=>setSelect(s,key));
-    table.querySelectorAll('tbody tr').forEach(tr=>tr.classList.toggle('lb-sel',tr.dataset.key===selected));
+    table.querySelectorAll('tbody tr').forEach(tr=>pick(tr,tr.dataset.key===selected));
     /* chosen in a chart or a picker, an agent's row may be on another page: the table turns to it */
     const chosen=[...table.tBodies[0].rows].find(tr=>tr.dataset.key===key);
     if(chosen?.hidden)table.dispatchEvent(new CustomEvent('table:show',{detail:{row:chosen}}));
     draw();
   }
   document.addEventListener('click',e=>{const target=e.target.closest('[data-select]');if(target){choose(target.dataset.select);return;}const tr=e.target.closest('#leaderboard-table tbody tr');if(tr&&!e.target.closest('a'))choose(tr.dataset.key);});
-  function selectable(node,key,x,y) { node.setAttribute('tabindex','0');node.setAttribute('role','button');node.dataset.select=key;node.dataset.cx=x;node.dataset.cy=y;node.classList.add('lb-point');node.setAttribute('aria-label',label(row(key)));node.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(key);}});return node; }
+  function selectable(node,key,x,y) { node.setAttribute('tabindex','0');node.setAttribute('role','button');node.dataset.select=key;node.dataset.cx=x;node.dataset.cy=y;node.classList.add('lb-point');node.setAttribute('aria-label',label(row(key)));node.setAttribute('aria-pressed',String(key===selected));node.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose(key);}});return node; }
 
   /* the efficiency scatter, on the mockup's 640 by 426 grid: Overall up, time or cost per attempt across */
   const PL={l:46,r:618,t:30,b:380};
@@ -442,8 +444,8 @@
       const put=(id,tag,cls,left,attrs={})=>{let n=keep.get(id);if(!n||n.tagName.toLowerCase()!==tag){n=element(tag,null,{'data-node':id});n.style.left=`${left}%`;}keep.delete(id);n.className=cls;Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));requestAnimationFrame(()=>{n.style.left=`${left}%`;});want.push(n);};
       /* each over its own tasks, the others are no comparison: the chosen agent stands alone */
       const mine=value(current,name);
-      if(shared)data.rows.filter(r=>value(r,name)!=null&&r.key!==selected&&shown(r)).forEach(r=>put('r:'+r.key,'i','',value(r,name)*100,{role:'button',tabindex:'0','data-select':r.key,'aria-label':`${label(r)} ${percent(value(r,name))}`,title:`${label(r)} ${percent(value(r,name))}`}));
-      if(mine!=null)put('r:'+selected,'i','lb-me',mine*100,{role:'button',tabindex:'0','data-select':selected,'aria-label':`${label(current)} ${percent(mine)}`,title:`${label(current)} ${percent(mine)}`});
+      if(shared)data.rows.filter(r=>value(r,name)!=null&&r.key!==selected&&shown(r)).forEach(r=>put('r:'+r.key,'i','',value(r,name)*100,{role:'button',tabindex:'0','aria-pressed':'false','data-select':r.key,'aria-label':`${label(r)} ${percent(value(r,name))}`,title:`${label(r)} ${percent(value(r,name))}`}));
+      if(mine!=null)put('r:'+selected,'i','lb-me',mine*100,{role:'button',tabindex:'0','aria-pressed':'true','data-select':selected,'aria-label':`${label(current)} ${percent(mine)}`,title:`${label(current)} ${percent(mine)}`});
       const versusScore=compared(name);
       if(other&&versusScore!=null)put('versus','em','',versusScore*100,{title:`${comparedName()||'Average'} ${percent(versusScore)}`});
       keep.forEach(n=>n.remove());want.forEach(n=>track.append(n));
@@ -511,7 +513,7 @@
     const url=marks[current.key];
     if(url&&!url.includes('#'))mark.append(element('img',null,{src:url,alt:''}));
     else if(url){const icon=svg('svg',{viewBox:'0 0 24 24','aria-hidden':'true'});icon.append(svg('use',{href:url}));mark.append(icon);}
-    name.append(element('h2',current.name),element('small',[current.company,current.version_label,differs(current)].filter(Boolean).join(' · ')));who.append(mark,name);
+    name.append(element('h2',current.name,{id:'lb-card-name'}),element('small',[current.company,current.version_label,differs(current)].filter(Boolean).join(' · ')));who.append(mark,name);
     /* the server's rank, of the ranked rows of the cohort it scored; a suite's board leads with the Suite line, which its rank is of */
     const suiteOf=current.suite, rank=rankOf(current), ranked=data.ranked[family];
     const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});

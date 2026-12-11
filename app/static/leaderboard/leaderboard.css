@@ -126,7 +126,10 @@
 .lb-track > * { position: absolute; top: 50%; transition: left .32s cubic-bezier(.2,.7,.2,1), transform .18s ease-out; }
 .lb-track i { width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--lb-grey); cursor: pointer; }
 .lb-track i.lb-me { width: 13px; height: 13px; margin: -6.5px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); z-index: 2; }
-.lb-track i:is(:hover, :focus-visible) { transform: scale(1.5); outline: none; }
+.lb-track i:is(:hover, :focus-visible) { transform: scale(1.5); }
+/* a dot is drawn small and hit at 24 px; where dots crowd, the table's Setup button chooses the same agent */
+.lb-track i::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
+.lb-track i.lb-me::before { inset: -5.5px; }
 .lb-track em { width: 11px; height: 11px; margin: -5.5px; transform: rotate(45deg); background: var(--series-2); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; z-index: 3; }
 
 /* radars */
