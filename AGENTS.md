@@ -176,6 +176,7 @@ Short and plain: issues, pull requests, their comments, docs.
 | A run that looks wrong, comparing runs | `/run-analysis` |
 | Tasks that may be flawed or ambiguous | `/find-flawed-tasks` |
 | Fixing flagged tasks into a new dataset version | `/fix-flawed-tasks` |
+| Fixing an agent from a finished run's failures | `/run-to-fix` |
 | A benchmark's Leaderboard labels | `/label-benchmark` |
 | Stale docs | `/docs-drift` |
 | Page loading time | `/page-performance` |
