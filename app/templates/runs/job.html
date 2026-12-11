@@ -494,8 +494,8 @@
         {% if show_cause %}<th scope="col"><span data-tip="The judge's failure cause, drawn as on the board: straight when the recorded outcome allows it, jogged when it does not, ending in the judge's hollow ring. A resolved trial is not asked.">Cause<span class="nfh">{% if show_flags %} · flags{% endif %}</span></span></th>{% endif %}
         {% if show_flags %}<th scope="col" class="c-flags"><span data-tip="One slot per flag, numbered in the vocabulary's order: {% for f in judgement.flag_ids %}{{ loop.index }} {{ f }}{{ ' · ' if not loop.last }}{% endfor %}. Filled: raised on this trial.">Flags</span></th>{% endif %}
         {% if show_ins %}<th scope="col" class="num"><span data-tip="A judge model's score of the task's instruction text alone: about the task, not this trial">Instruction</span></th>{% endif %}
-        {% if vocab.gained %}<th scope="col" class="num" title="{% if vocab.gained_term %}{{ vocab.gained_term }} {% endif %}pass / fail">{{ vocab.gained_abbr or vocab.gained }}</th>{% endif %}
-        {% if vocab.held %}<th scope="col" class="num" title="{% if vocab.held_term %}{{ vocab.held_term }} {% endif %}pass / fail">{{ vocab.held_abbr or vocab.held }}</th>{% endif %}
+        {% if vocab.gained %}<th scope="col" class="num" title="{% if vocab.gained_term %}{{ vocab.gained_term }} {% endif %}passed of total">{{ vocab.gained_abbr or vocab.gained }}</th>{% endif %}
+        {% if vocab.held %}<th scope="col" class="num" title="{% if vocab.held_term %}{{ vocab.held_term }} {% endif %}passed of total">{{ vocab.held_abbr or vocab.held }}</th>{% endif %}
         <th scope="col" class="num"><a class="sort" href="{{ url_for('job', job_id=job.job_id, sort='tokens') }}" data-sort="tokens" data-tip="Recorded input + output tokens; cached input is already included. Sorts.">Tokens</a></th>
         <th scope="col" class="num"><a class="sort" href="{{ url_for('job', job_id=job.job_id, sort='total') }}" data-sort="total" data-tip="Recorded start-to-finish trial duration, including setup and overhead. Sorts.">Total</a></th>
         <th scope="col" class="num"><span data-tip="The environment's setup, before execution starts">Env</span></th>
@@ -567,10 +567,10 @@
           {%- if show_flags and jr %}{{ slots(jr, ' nf') }}{% endif %}</td>{% endif %}
         {% if show_flags %}<td class="c-flags">{% if jr %}{{ slots(jr, '') }}{% endif %}</td>{% endif %}
         {% if show_ins %}<td class="num">{% if not group %}{{ instruction(t) }}{% endif %}</td>{% endif %}
-        {% if vocab.gained %}<td class="num chk">{% if t.f2p_pass or t.f2p_fail %}<span class="ok">{{ t.f2p_pass }}</span><span class="faint">/</span><span class="bad">{{ t.f2p_fail }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>{% endif %}
+        {% if vocab.gained %}<td class="num chk">{% if t.f2p_pass or t.f2p_fail %}<span class="{{ 'ok' if not t.f2p_fail else 'bad' }}">{{ t.f2p_pass }}</span><span class="faint"> of {{ t.f2p_pass + t.f2p_fail }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>{% endif %}
         {% if vocab.held %}<td class="num chk">
           {%- if t.p2p_pass or t.p2p_fail -%}
-            <span class="ok">{{ t.p2p_pass }}</span><span class="faint">/</span><span class="bad">{{ t.p2p_fail }}</span>
+            <span class="{{ 'ok' if not t.p2p_fail else 'bad' }}">{{ t.p2p_pass }}</span><span class="faint"> of {{ t.p2p_pass + t.p2p_fail }}</span>
             {%- if t.is_regression %} <span class="badge danger" title="Broke {{ t.p2p_fail }} previously-passing test(s)"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg></span>{% endif -%}
           {%- else %}<span class="faint">—</span>{% endif -%}
         </td>{% endif %}

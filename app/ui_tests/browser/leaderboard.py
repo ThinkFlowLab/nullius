@@ -777,6 +777,24 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertEqual(self.page.get_by_role('img', name='Rank 4, chocolate').count(), 1)
         self.assertFalse(self.errors)
 
+    def test_keyboard_focus_rings_a_card_and_a_sticky_header_in_the_accent(self):
+        ring = """(e, pseudo) => { const s = getComputedStyle(e, pseudo), probe = document.createElement('i');
+            probe.style.color = 'var(--accent)'; document.body.append(probe);
+            const accent = getComputedStyle(probe).color; probe.remove();
+            return [document.activeElement === e && e.matches(':focus-visible'), s.outlineStyle, s.outlineWidth, s.outlineColor === accent]; }"""
+        for path, selector, pseudo in (('/benchmarks', '.bench-card .card-link', '::after'),
+                                       ('/leaderboard', '.grid.sortable thead th.sticky-col.sticky-edge', None)):
+            for theme, palette in (('light', 'charcoal'), ('dark', 'midnight')):
+                with self.subTest(path=path, theme=theme):
+                    self.open(path)
+                    self.page.evaluate("([t, p]) => Object.assign(document.documentElement.dataset, {theme: t, palette: p})", [theme, palette])
+                    target = self.page.locator(selector).first
+                    target.focus()
+                    self.page.keyboard.press('Shift+Tab')
+                    self.page.keyboard.press('Tab')     # reached from the keyboard, so :focus-visible
+                    self.assertEqual(target.evaluate(ring, pseudo), [True, 'solid', '2px', True])
+        self.assertFalse(self.errors)
+
 
 if __name__ == '__main__':
     unittest.main()

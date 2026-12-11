@@ -232,9 +232,9 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
           f"{'—' if t.reward is None else t.reward}")
     checks = []
     if vocab["gained"]:
-        checks.append(f"{vocab['gained']} {t.f2p_pass} passed, {t.f2p_fail} failed")
+        checks.append(f"{vocab['gained']} {t.f2p_pass} of {t.f2p_pass + t.f2p_fail}")
     if vocab["held"]:
-        checks.append(f"{vocab['held']} {t.p2p_pass} passed, {t.p2p_fail} failed")
+        checks.append(f"{vocab['held']} {t.p2p_pass} of {t.p2p_pass + t.p2p_fail}")
     if vocab["has_patch"]:
         checks.append("patch " + ("—" if t.patch_exists is None else
                                   ("applied" if t.patch_applied else "not applied")))

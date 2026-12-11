@@ -109,8 +109,10 @@ class MissingParts(unittest.TestCase):
         store.save(recipe("gone agent", benchmark="swe-bench-verified", agents=["oracle", "no-such-agent"]))
         store.save({"version": 1, "harness": "standard", "name": "s", "title": "gone benchmark", "benchmark": "no-such-bench"})
         store.save(recipe("gone runner", harness="weird"))
+        store.save({"version": 1, "harness": "standard", "name": "c", "title": "controls", "benchmark": "gsm8k", "others": ["nop", "oracle"]})
         out = self.described()
         self.assertEqual(out["kept"]["cells"][3], "oracle, nop")
+        self.assertEqual(out["controls"]["cells"][3], "Null control, Reference control")   # names, not their Review rows
         self.assertNotIn("Agent:", out["kept"]["said"])
         self.assertIn("Setup: no-such-agent is not an agent this builder offers", out["gone agent"]["said"])
         self.assertTrue(out["gone agent"]["cells"][3].endswith("no-such-agent"))
