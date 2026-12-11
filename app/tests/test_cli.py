@@ -316,7 +316,6 @@ class JobShow(Scratch):
         self.assertTrue(out.stderr.startswith("cannot resolve trial 'nope' in job folder 'duo' under "), out.stderr)
 
 
-# -------------------------------------------------------
 # The trial view, the comparison and the workspace list. Same table, same rules:
 # help with the exit codes, --json on stdout alone, 3 for what is not
 # there, no credential on either stream, and nothing written by a read.

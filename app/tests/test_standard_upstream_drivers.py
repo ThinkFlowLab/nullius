@@ -121,8 +121,6 @@ class Install(unittest.TestCase):
         self.assertTrue(all("OPENAI_API_KEY" not in e for e in seen))
 
 
-# -- the catalogue's drivers against their upstream ---------------------------
-
 def _installed(key: str):
     """The benchmark, its upstream and its driver's environment, when both are
     installed under STANDARD_DIR; None otherwise."""
