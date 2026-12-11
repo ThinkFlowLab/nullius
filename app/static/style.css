@@ -43,7 +43,7 @@
   --api_error: #4aa8ee;           /* 35.8 from its nearest, rate_limited */
   --setup_error: #e58ac0;
   --spending_cap: #b68a6c;        /* bronze, a coin: 34.8 from its nearest, rate_limited */
-  --cancelled: #7e8795;
+  --cancelled: #c8cdd6;           /* a light grey: 23.6 from its nearest, resolved */
   --unknown: #454c58;
 
   /* Tool categories and run phases own their colours rather than borrowing
@@ -126,7 +126,7 @@
   --api_error: #125db2;           /* 43.5 from its nearest, rate_limited */
   --setup_error: #a03089;
   --spending_cap: #895741;        /* 30.6 from its nearest, agent_error */
-  --cancelled: #697586;
+  --cancelled: #2d3340;           /* a dark slate: 23.8 from its nearest, rate_limited */
   --unknown: #aab1bb;
 
   /* Same treatment, inverted: worst pair 16.7. */

@@ -35,6 +35,14 @@ class OutcomeStyles(unittest.TestCase):
                 self.assertEqual(css.count(f"--{outcome}:"), 2,
                                  "expected one colour definition per theme")
 
+    def test_every_two_outcome_colours_keep_apart_in_both_themes(self):
+        # A chip, a segment or a swatch says its outcome by colour alone. "Rate limited" and "Run stopped" were two
+        # greys, 1.4 apart (CIE76) in the dark theme and 4.1 in the light one.
+        for theme, tokens in palette.parse_scopes().items():
+            for a, b in combinations(C.ORDER, 2):
+                apart = palette.delta_e_76(palette.to_rgb(tokens[a]), palette.to_rgb(tokens[b]))
+                self.assertGreaterEqual(apart, 18, f"{theme}: {a} and {b} are {apart:.1f} apart")
+
     def test_the_agent_error_colour_paints_that_outcome_alone(self):
         # Panels and alerts take --bad. The agent's error colour stands only in
         # rules whose selector names that outcome, in stylesheets and templates,
