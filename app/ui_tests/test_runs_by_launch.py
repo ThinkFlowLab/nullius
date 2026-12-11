@@ -121,6 +121,8 @@ class RunsByLaunch(unittest.TestCase):
         self.assertLess(sweep.index("sweep-0919-oracle</small>"), sweep.index("sweep-0919-strong</small>"))   # the checks' rows first, apart
         self.assertEqual(sweep.count('<tr class="la-control'), 2)
         self.assertIn("75%", text); self.assertIn("33%", text)                         # weak: 1 of the 3 that ran; the rate limit is infra
+        self.assertIn("OpenCode", text); self.assertNotIn("opencode", text)          # the catalogue's name; a key it lacks is kept
+        self.assertIn("my-agent", text)
         self.assertIn("?job=sweep-0919-strong&amp;job=sweep-0919-weak", sweep)      # compare the two finished agents
         self.assertIn("Compare 2", text)
         self.assertIn("No nop or oracle ran with this launch", text_of(later))

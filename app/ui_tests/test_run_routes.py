@@ -1821,7 +1821,7 @@ class LaunchesPage(unittest.TestCase):
         self.assertEqual(cells(f"run:{std.id}"), {"bench": '<a href="/benchmarks/longmemeval">LongMemEval</a>',      # the standard's own dataset id
                                                    "dataset": '<a href="/benchmarks/longmemeval#standard">LongMemEval-S · cleaned</a>'})
         self.assertEqual(cells(f"run:{foreign.id}"), {"bench": "removed-bench", "dataset": "x"})     # not in the catalogue: as written
-        self.assertEqual(cells(f"run:{bare.id}"), {"bench": "", "dataset": "tau3-bench"})     # no recipe: the dataset its job recorded
+        self.assertEqual(cells(f"run:{bare.id}"), {"bench": "", "dataset": "τ³-bench"})     # no recipe: the dataset its job recorded, by its catalogue name
         html = self.get("/launches").get_data(as_text=True)
         self.assertRegex(html, r'<th data-col="launch" data-type="text" class="sticky-col sticky-edge">Launch</th>\s*<th data-col="bench" data-type="text">Benchmark</th>\s*<th data-col="dataset" data-type="text">Dataset</th>')
         self.assertEqual(re.findall(r'<input type="checkbox" data-col="(\w+)"( disabled)?( data-off)?>', html),

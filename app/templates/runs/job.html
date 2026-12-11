@@ -37,22 +37,21 @@
 
 {% set meta %}
   <div class="run-meta run-identity" aria-label="Run details">
-    {% set dataset = nav_catalog.dataset(job.dataset) if nav_catalog else none %}
     {% set sources = job.trials|map(attribute='source')|select|unique|list %}
-    {% set benchmark = names.benchmark or (dataset.benchmark if dataset else (sources[0] if sources|length == 1 else none)) %}
+    {% set benchmark = names.benchmark or names.dataset[0] or (sources[0] if sources|length == 1 else none) %}
     <div class="run-identity-card">
       {% if not job.runner %}<svg class="run-runner-logo" aria-hidden="true"><use href="{{ url_for('static', filename='brand/marks.svg') }}#harbor"/></svg>{% endif %}
       <div><span class="k">Runner</span><span class="v mono" title="{{ job.runner_commit if job.runner else job.harbor_label }}">{% if job.runner %}{{ job.runner }}{% if job.runner_commit %} <span class="mono">{{ job.runner_commit }}</span>{% endif %}{% else %}harbor{% if job.harbor_label %} {{ job.harbor_label }}{% endif %}{% endif %}</span></div>
     </div>
     {% if job.dataset %}{% call identity_card(benchmark_rows) %}
       {% if benchmark %}<div><span class="k">Benchmark</span><span class="v">{{ benchmark }}</span></div><span class="run-identity-sep" aria-hidden="true"></span>{% endif %}
-      <div><span class="k">Dataset</span><span class="v" title="{{ job.dataset }}">{{ job.dataset|dsname }}</span></div>
+      <div><span class="k">Dataset</span><span class="v" title="{{ job.dataset }}">{{ names.dataset[1] }}</span></div>
       {% if job.task_set %}<span class="run-identity-sep" aria-hidden="true"></span><div><span class="k">Task set</span><span class="v" title="The task set this run ran: {{ job.task_set.units }} {{ 'task' if job.task_set.units == 1 else 'tasks' }}">{% if set_link.link %}<a href="{{ set_link.link }}">{{ set_link.name }}</a>{% else %}{{ set_link.name }}{% endif %}</span></div>{% endif %}
     {% endcall %}{% endif %}
     {% if job.agent_label or job.model_name %}
     {% call identity_card(agent_rows) %}
-      {% if job.agent_label %}<span class="run-identity-mark" aria-hidden="true">{{ agent_mark('agent', job.agent_name, job.agent_label) }}</span>{% endif %}
-      <div>{% if job.agent_label %}<span class="v">{{ job.agent_label }}{% if job.agent_version %} <span class="mono faint" title="Recorded setup version">v{{ job.agent_version }}</span>{% endif %}</span>{% endif %}
+      {% if job.agent_label %}<span class="run-identity-mark" aria-hidden="true">{{ agent_mark('agent', job.agent_name, job.agent_label|agentname) }}</span>{% endif %}
+      <div>{% if job.agent_label %}<span class="v">{{ job.agent_label|agentname }}{% if job.agent_version %} <span class="mono faint" title="Recorded setup version">v{{ job.agent_version }}</span>{% endif %}</span>{% endif %}
       {% if job.model_name %}<span class="run-identity-model mono">{{ job.model_label }}</span>{% endif %}</div>
     {% endcall %}
     {% endif %}
@@ -69,7 +68,7 @@
     {#- a running run's Stop, whichever tab is open; the Logs strip's script drives it -#}
     {% if execution and execution.state in ('preparing', 'running', 'paused') %}<button type="button" class="btn sm ghost" id="execution-stop">Stop</button>{% endif %}
     {#- of a job folder of several agents, the runs of its agents (parse.views_of) beside its unassigned trials -#}
-    {% for v, opens in views or [] if opens %}<a class="btn sm ghost" href="{{ url_for('job', job_id=v.job_id) }}" title="{{ v.job_id }}">{{ v.agent_label or v.job_id }}</a>{% endfor %}
+    {% for v, opens in views or [] if opens %}<a class="btn sm ghost" href="{{ url_for('job', job_id=v.job_id) }}" title="{{ v.job_id }}">{{ v.agent_label|agentname or v.job_id }}</a>{% endfor %}
     {% if execution and execution.plan.recipe %}<a class="btn sm ghost" href="{{ url_for('new_run', run=job.job_id, workspace=request.args.get('workspace') or none) }}"
       title="Open the run builder with the recipe this run was started from, every setting as it was; Run gives it a new name">New run like this</a>
     {% else %}<a class="btn sm ghost" href="{{ url_for('new_run', like=job.job_id, workspace=request.args.get('workspace') or none) }}"

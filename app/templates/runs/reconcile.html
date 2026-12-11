@@ -24,7 +24,7 @@
   </p>
 
 {% if not view.applies %}
-<div class="alert warn" id="reconcile-not-applicable">This is a control run ({{ job.agent_label }}): its outcomes are a check on the tasks and the verifier, not an agent's attempt, so a failure cause over its transcript has nothing to reconcile with.</div>
+<div class="alert warn" id="reconcile-not-applicable">This is a control run ({{ job.agent_label|agentname }}): its outcomes are a check on the tasks and the verifier, not an agent's attempt, so a failure cause over its transcript has nothing to reconcile with.</div>
 {% else %}
 {% set c = view.counts %}
 <div class="rec-counts" id="reconcile-counts" aria-label="What was compared">

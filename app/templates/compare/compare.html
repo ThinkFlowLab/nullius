@@ -184,16 +184,16 @@
     <tr data-sticky>
       <th{{ classes(METRIC, true, 'rowhead') }}>Setup</th>
       {% call(i) each() %}{% set j = jobs[i] %}
-      <td><span class="strong">{{ j.agent_label or '—' }}</span>
+      <td><span class="strong">{{ j.agent_label|agentname or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
           title="Harbor control: excluded from every ranking below">control</span>{% endif %}</td>
       {% endcall %}
     </tr>
     {{ row('Model', jobs|map(attribute='model_label')|list, sticky='wide') }}
-    {{ row('Benchmark', benchmarks, sticky='wide') }}
+    {{ row('Benchmark', datasets|map('first')|map('default', '—', true)|list, sticky='wide') }}
     <tr>
       <th{{ classes(METRIC, true, 'rowhead') }}>Dataset</th>
-      {% call(i) each() %}<td title="{{ jobs[i].dataset }}">{{ jobs[i].dataset|dsname }}</td>{% endcall %}
+      {% call(i) each() %}<td title="{{ jobs[i].dataset }}">{{ datasets[i][1] }}</td>{% endcall %}
     </tr>
     {% if jobs|selectattr('runner')|list %}
     <tr>
@@ -268,7 +268,7 @@
       {% set j = jobs[c.i] if c.i is not none else none %}
       <th class="draggable-col{{ ' compare-empty' if j is none }}" draggable="true" data-job="{{ c.ref.value }}" title="{{ j.job_id ~ ': ' if j is not none }}drag to reorder">
         {%- if j is not none %}
-        {{ j.agent_label or j.job_id }}{% if j.model_name %} · {{ j.model_label }}{% endif %}
+        {{ j.agent_label|agentname or j.job_id }}{% if j.model_name %} · {{ j.model_label }}{% endif %}
         {%- if j.is_control %} <span class="chip-control">control</span>{% endif %}
         {%- endif %}
       </th>
@@ -317,15 +317,15 @@
       </td>
       {% endcall %}
       {% if judgement %}<td class="judgement-cell">{% set jr = judgement.rows.get(taskrow.key) %}
-        {% if jr and jr.earlier %}<strong>{{ {'A': jobs[0].agent_label or 'A', 'B': jobs[1].agent_label or 'B', 'same': 'same'}[jr.choice] if jr.choice in ('A', 'B', 'same') else jr.choice }}</strong> <span class="mono small" title="{% for k, v in jr.probabilities.items() %}{{ k }} {{ '%.0f'|format(v * 100) }}%{{ ' · ' if not loop.last }}{% endfor %}">{{ '%.0f'|format((jr.p or 0) * 100) }}%</span>
+        {% if jr and jr.earlier %}<strong>{{ {'A': jobs[0].agent_label|agentname or 'A', 'B': jobs[1].agent_label|agentname or 'B', 'same': 'same'}[jr.choice] if jr.choice in ('A', 'B', 'same') else jr.choice }}</strong> <span class="mono small" title="{% for k, v in jr.probabilities.items() %}{{ k }} {{ '%.0f'|format(v * 100) }}%{{ ' · ' if not loop.last }}{% endfor %}">{{ '%.0f'|format((jr.p or 0) * 100) }}%</span>
           <span class="badge" title="Asked under {{ jr.questions }} as one pair state, the pick the model's own; the current vocabulary scores each side alone. Judging again scores both sides.">earlier vocabulary</span>
         {% elif jr %}
           {% if jr.verdict == 'same' %}<strong title="The two scores are within {{ judgement.margin }} of a level: a tie, not a pick">tie</strong>
-          {% elif jr.verdict %}<strong>{{ (jobs[0] if jr.verdict == 'A' else jobs[1]).agent_label or jr.verdict }}</strong>
+          {% elif jr.verdict %}<strong>{{ (jobs[0] if jr.verdict == 'A' else jobs[1]).agent_label|agentname or jr.verdict }}</strong>
           {% else %}<span class="faint">one side judged</span>{% endif %}
           <div class="judgement-sides">
           {% for side, j in ((jr.a, jobs[0]), (jr.b, jobs[1])) %}
-            <span class="small" title="{% if side %}{{ j.agent_label or j.job_id }}: {{ side.label }}: {{ '%.2f'|format(side.score) }} of {{ side.top }}{% if side.confidence is not none %}, confidence {{ '%.0f'|format(side.confidence * 100) }}%{% endif %} · {{ side.model }}{% else %}{{ j.agent_label or j.job_id }}: not judged{% endif %}">
+            <span class="small" title="{% if side %}{{ j.agent_label|agentname or j.job_id }}: {{ side.label }}: {{ '%.2f'|format(side.score) }} of {{ side.top }}{% if side.confidence is not none %}, confidence {{ '%.0f'|format(side.confidence * 100) }}%{% endif %} · {{ side.model }}{% else %}{{ j.agent_label|agentname or j.job_id }}: not judged{% endif %}">
               <span class="muted">{{ 'A' if loop.first else 'B' }}</span>
               {% if side %}<span class="mono">{{ '%.1f'|format(side.score) }}</span><span class="faint">/{{ side.top }}</span>{% if side.confidence is not none %} <span class="mono faint">{{ '%.0f'|format(side.confidence * 100) }}%</span>{% endif %}
               {% else %}<span class="faint">not judged</span>{% endif %}</span>

@@ -37,7 +37,7 @@ import sys
 from dataclasses import asdict
 from datetime import datetime
 
-from nullius.runs import parse
+from nullius.runs import names as run_names, parse
 from nullius.standard.calls import exchanges
 from nullius.traces import calls as by_call, trajectory
 
@@ -391,8 +391,9 @@ def _show(args) -> int:
     print(f"{job.job_id}")
     if agents:
         print(f"  runs of its setups: {', '.join(agents)}")
-    print(f"  dataset {row['dataset'] or '—'} · model {row['model_label'] or '—'} · "
-          f"setup {row['setup'] or '—'} · {row['state']}")
+    names = run_names.Names()
+    print(f"  dataset {names.dataset(row['dataset'], job.identity.get('benchmark', '')) or '—'} · model {row['model_label'] or '—'} · "
+          f"setup {names.agent(row['setup']) or '—'} · {row['state']}")
     print(f"  {row['n_trials']} trial(s) of {row['n_planned']} planned: "
           f"resolved {row['n_resolved']} · infra {row['n_infra']} · "
           f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")
