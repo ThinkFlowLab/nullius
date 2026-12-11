@@ -433,7 +433,9 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         self.assertIn('<div id="view-all">', html)
         between = html[html.index('<div id="view-launch"'):html.index('<div id="view-all"')]
         self.assertEqual(between.count("<div"), between.count("</div>"))           # a sibling, never inside the hidden view
-        self.assertIn('aria-pressed="true">All runs</a>', html)
+        self.assertIn('aria-current="true">All runs</a>', html)
+        self.assertNotIn('aria-pressed="true"', html)
+        self.assertRegex(html, r'data-outcome="[a-z_]+" aria-pressed="false"')
         for job in self.jobs:
             self.assertIn(f'<td data-col="run"><a href="/job/{job.job_id}?', html)   # every run, one row
         self.assertIn("Tick two or more runs to compare", html)
