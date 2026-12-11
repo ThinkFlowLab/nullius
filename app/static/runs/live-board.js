@@ -28,13 +28,14 @@
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const PHASES = ['env_setup', 'agent_setup', 'agent_run', 'verify'];
   const PHASE_LABEL = {env_setup: 'env setup', agent_setup: 'preparation', agent_run: 'execution', verify: 'verify'};
-  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'timeout', 'budget', 'cancelled'];
-  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Unresolved', scored: 'Scored', agent_error: 'Execution error', infra_error: 'Infra error', cancelled: 'Cancelled', timeout: 'Timeout', budget: 'Spending cap'};
+  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'budget', 'cancelled'];
+  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Failed verification', scored: 'Scored', agent_error: 'Execution error', infra_error: 'Infra error', cancelled: 'Run stopped', timeout: 'Execution error', budget: 'Spending cap'};
   // A scored trial the snapshot gives a band is drawn by it (scored-full, scored-partial, scored-zero); any other trial by its outcome.
   const BANDS = ['full', 'partial', 'zero'];
   const BAND_LABEL = {full: 'Full score', partial: 'Partial score', zero: 'Zero score'};
   const KINDS = OUTCOMES.flatMap(k => k === 'scored' ? BANDS.map(b => 'scored-' + b).concat(k) : [k]);
-  const kindOf = t => t.outcome === 'scored' && BANDS.includes(t.band) ? 'scored-' + t.band : t.outcome;
+  // Results groups a timeout under Execution error: one chip, one filter
+  const kindOf = t => t.outcome === 'scored' && BANDS.includes(t.band) ? 'scored-' + t.band : t.outcome === 'timeout' ? 'agent_error' : t.outcome;
   const kindClass = k => k.startsWith('scored-') ? 'lbo-scored sb-' + k.slice(7) : 'lbo-' + k;
   const kindLabel = k => k && k.startsWith('scored-') ? BAND_LABEL[k.slice(7)] : OUTCOME_LABEL[k];
   // two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)

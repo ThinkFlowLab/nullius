@@ -264,7 +264,7 @@
         history.replaceState(null, '', current);
         reader.querySelectorAll('[data-kind]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.kind === data.kind)));
         if (data.view === 'calls') { renderCalls(data); return; }
-        status.textContent = `${number(data.matches)} of ${number(data.total)} source steps${data.query ? ` match “${data.query}”` : ''}. ${data.notice || 'Select a row to keep its message and tools together.'}`;
+        status.textContent = `${number(data.matches)} of ${number(data.total)} steps${data.query ? ` match “${data.query}”` : ''}. ${data.notice || 'Select a row to keep its message and tools together.'}`;
         reader.querySelectorAll('[data-kind]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.kind === data.kind)));
         indexHost.replaceChildren();
         data.rows.forEach(row => {

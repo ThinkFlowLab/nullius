@@ -86,7 +86,8 @@ def page(traj, *, query="", kind="all", page=1, position=None, step=None,
     if traj is None or traj.error:
         result["notice"] = ("Trajectory unreadable: " + _text(traj.error)) if traj else "No trajectory recorded for this trial."
         return result
-    result["total"] = len(traj.steps)
+    own = lambda i: traj.steps[i].source not in ("user", "system")      # what `traj.n_steps` counts: the user's prompt is listed, not counted
+    result["total"] = traj.n_steps
     needle = query.casefold()
     matching = []
     for i, item in enumerate(traj.steps):
@@ -104,7 +105,7 @@ def page(traj, *, query="", kind="all", page=1, position=None, step=None,
             if not any(needle in text.casefold() for text in texts):
                 continue
         matching.append(i)
-    result["matches"] = len(matching)
+    result["matches"] = sum(map(own, matching))
     result["pages"] = max(1, math.ceil(len(matching) / PAGE_SIZE))
     page_number = min(max(1, _integer(page, 1)), result["pages"])
     selected_position = None

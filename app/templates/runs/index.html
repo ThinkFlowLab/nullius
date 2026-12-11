@@ -195,7 +195,7 @@
       <td data-col="agent"><span>{{ j.agent_label|agentname or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"
           title="Harbor control: applies the gold patch or does nothing. Never calls a model.">control</span>{% endif %}</td>
-      <td data-col="version">{% if j.runner %}{{ what_ran(j) }}{% elif j.agent_version %}<span class="mono small">{{ j.agent_version }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+      <td data-col="version">{% if j.agent_version %}<span class="mono small">{{ j.agent_version }}</span>{% elif j.runner %}{{ what_ran(j) }}{% else %}<span class="faint">—</span>{% endif %}</td>
       <td data-col="start" data-sort="{{ j.started_at|ts }}" class="faint nowrap">{{ j.started_at|dt }}</td>
       <td data-col="end" data-sort="{{ j.finished_at|ts }}" class="faint nowrap">{{ j.finished_at|dt }}</td>
       <td data-col="time" data-sort="{{ j.duration_min or -1 }}" class="align-right faint">

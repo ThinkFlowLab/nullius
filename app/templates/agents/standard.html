@@ -11,7 +11,9 @@
 {# The standard's agents (or Modules) as cards. docs/standard.md #}
 <div class="bench-index">
   {% set actions %}<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Add {{ 'an agent' if kind == 'agent' else 'a Module' }}</button>{% endset %}
-  {{ page_head(plural, sub=items|length ~ ' ' ~ (many if items|length != 1 else one), actions=actions) }}
+  {#- the count is of the cards the default Origin filter shows: a benchmark's own agents are out of it #}
+  {% set n = items|rejectattr('benchmark')|list|length if kind == 'agent' else items|length %}
+  {{ page_head(plural, sub=n ~ ' ' ~ (many if n != 1 else one), actions=actions) }}
 
   {% from "catalogue/add_dialog.html" import add_dialog %}
   {% set a = 'an agent' if kind == 'agent' else 'a Module' %}
