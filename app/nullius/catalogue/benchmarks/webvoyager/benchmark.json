@@ -28,7 +28,9 @@
     "The paper's main results are judged by people, and its GPT-4V-judged rows by a retired model: no run here is marked comparable. The closest is Table 3's GPT-4o judged by GPT-4o.",
     "Chrome 119 has no Linux arm64 build, and the upstream's Selenium 4.15.2 finds browsers on x64 only: runs need a Linux x64 machine."
   ],
-  "limitations": [],
+  "limitations": [
+    "External agents use WebVoyager's browser through MCP, with its observations, actions and 15-step limit. Their own model context and model-call limits replace the upstream answerer's; use the browser tools to collect the evidence the judge reads."
+  ],
   "datasets": [
     {
       "key": "webvoyager",
