@@ -18,7 +18,7 @@ from . import palette
 
 STYLESHEET = Path(__file__).resolve().parents[1] / "static" / "style.css"
 FEASIBILITY = STYLESHEET.parents[1] / "templates" / "runs" / "feasibility.html"
-# Feasibility's broken task takes the agent's error colour: both broke. Its tag and its chip, and no other rule.
+# Feasibility's broken task takes the --agent_error colour: both broke. Its tag and its chip, and no other rule.
 BROKEN_TASK = {".tag.fv-task_broken", ".chip.fv-task_broken::before"}
 
 
@@ -55,7 +55,7 @@ class OutcomeStyles(unittest.TestCase):
                     self.assertGreaterEqual(apart, 14, f"{theme}, {vision}: {C.FAILED_VERIFICATION} and {other} are {apart:.1f} apart")
 
     def test_the_agent_error_colour_paints_that_outcome_alone(self):
-        # Panels and alerts take --bad. The agent's error colour stands only in
+        # Panels and alerts take --bad. The --agent_error colour stands only in
         # rules whose selector names that outcome, in stylesheets and templates,
         # and on Feasibility's broken task.
         app = STYLESHEET.parents[1]
