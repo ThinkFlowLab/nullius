@@ -769,6 +769,13 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(note).to_have_text(f'6–{min(total, 10)} of {total}')        # the table turned to its page
         expect(sixth).to_be_visible()
         expect(sixth).to_have_class(re.compile(r'\blb-sel\b'))
+        expect(sixth.locator('.lb-agent')).to_have_attribute('aria-pressed', 'true')     # the selection is said, not only shown
+        expect(self.page.locator('.lb-agent[aria-pressed="true"]')).to_have_count(1)
+        name = sixth.locator('[data-name]').inner_text()
+        expect(self.page.get_by_role('article', name=name)).not_to_have_attribute('aria-live', 'polite')   # redrawn too often to be read
+        expect(self.page.get_by_role('status').filter(has_text=name)).to_have_count(1)                       # the choice, said once
+        chip = sixth.locator('.lb-chip').first
+        self.assertEqual(chip.get_attribute('aria-label'), f"{name}, {chip.get_attribute('data-axis')} {chip.inner_text()}")
         self.assertFalse(self.errors)
 
     def test_medals_for_the_first_four_ranks_then_plain_numbers(self):
@@ -786,13 +793,14 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertEqual(self.page.get_by_role('img', name='Rank 4, chocolate').count(), 1)
         self.assertFalse(self.errors)
 
-    def test_keyboard_focus_rings_a_card_and_a_sticky_header_in_the_accent(self):
+    def test_keyboard_focus_rings_a_card_a_sticky_header_and_a_strip_dot_in_the_accent(self):
         ring = """(e, pseudo) => { const s = getComputedStyle(e, pseudo), probe = document.createElement('i');
             probe.style.color = 'var(--accent)'; document.body.append(probe);
             const accent = getComputedStyle(probe).color; probe.remove();
             return [document.activeElement === e && e.matches(':focus-visible'), s.outlineStyle, s.outlineWidth, s.outlineColor === accent]; }"""
         for path, selector, pseudo in (('/benchmarks', '.bench-card .card-link', '::after'),
-                                       ('/leaderboard', '.grid.sortable thead th.sticky-col.sticky-edge', None)):
+                                       ('/leaderboard', '.grid.sortable thead th.sticky-col.sticky-edge', None),
+                                       ('/leaderboard', '.lb-track i', None)):
             for theme, palette in (('light', 'charcoal'), ('dark', 'midnight')):
                 with self.subTest(path=path, theme=theme):
                     self.open(path)
