@@ -156,6 +156,11 @@ class LaunchShards(unittest.TestCase):
             self.assertIn("task check", row)
         self.assertIn("1 of 2 shards not run", self.fold_row(block, "oracle"))
         self.assertIn("<b>8/8 rejected</b>", self.fold_row(block, "nop"))
+        # its bar is the verdict's, on the folded row and on each shard's: never an outcome's colour
+        self.assertIn('aria-label="nop: 8/8 rejected"><span class="seg ctl-ok" style="flex:8"></span></span>', self.fold_row(block, "nop"))
+        checks = re.findall(r'<tr class="la-control [^>]*>.*?</tr>', block, re.S)
+        self.assertEqual(sum('<span class="seg ctl-ok" style="flex:4"></span>' in row for row in checks if "la-shard" in row), 3)
+        self.assertNotIn('<span class="oc-', "".join(checks))
         # never ranked nor offered to Compare: Compare lists the agents' finished shards only
         compare = re.search(r'href="/compare\?([^"]+)"', block).group(1)
         self.assertNotIn("nop", compare); self.assertNotIn("oracle", compare)

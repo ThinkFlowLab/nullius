@@ -192,6 +192,25 @@ class ControlsApart(unittest.TestCase):
         self.assertEqual(text_of(cell(agent, "solved")), "2")
         self.assertIn("50%", text_of(cell(agent, "raw")))
 
+    def test_a_task_check_s_row_of_its_launch_draws_its_verdict_never_its_outcomes(self):
+        """By launch: a nop that rejected every task is a neutral bar, never five failed verifications in red, and a
+        check that did not behave shows how many did not. An agent's row keeps its outcomes."""
+        def mix(html, job_id):
+            row = next(r for r in re.findall(r'<tr class="(?:la-control )?st-[^>]*>.*?</tr>', html, re.S) if f">{job_id}</small>" in r)
+            return " ".join(re.search(r'<td class="lh-mix">(.*?)</td>', row, re.S).group(1).split())
+        html = self.get("/runs")
+        self.assertEqual(mix(html, "tau-x-nop"), '<span class="la-mix control-bar" role="img" aria-label="nop: 5/5 rejected">'
+                                                 '<span class="seg ctl-ok" style="flex:5"></span></span>')
+        self.assertEqual(mix(html, "tau-x-oracle"), '<span class="la-mix control-bar" role="img" aria-label="oracle: 3/3 passed">'
+                                                    '<span class="seg ctl-ok" style="flex:3"></span></span>')
+        agent = mix(html, "tau-x-agent")
+        self.assertIn('<span class="oc-failed_verification" style="flex:1"></span>', agent); self.assertNotIn("ctl-", agent)
+        self.jobs = [self.agent, self.leaky_nop, self.broken_oracle]
+        html = self.get("/runs")
+        for job_id, said in (("tau-y-nop", "nop: 1 unexpected reward"), ("tau-y-oracle", "oracle: 1 reference rejected")):
+            self.assertEqual(mix(html, job_id), f'<span class="la-mix control-bar" role="img" aria-label="{said}">'
+                                                '<span class="seg ctl-ok" style="flex:1"></span><span class="seg ctl-warn" style="flex:1"></span></span>')
+
     # -- the job page -----------------------------------------------------------
     def test_the_job_page_of_a_control_reads_its_header_the_same_way(self):
         html = self.get("/job/tau-x-nop")
