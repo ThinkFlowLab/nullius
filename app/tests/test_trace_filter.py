@@ -17,7 +17,6 @@ brackets the call it is named after, so the reader re-kinds it `group` and it re
 and hiding "Write" leaves the bracket behind.
 """
 
-import json
 import unittest
 
 from nullius.traces import trace
@@ -72,6 +71,46 @@ class Filters(unittest.TestCase):
         f = trace.Filter.of(["Read"], ["x"])
         self.assertEqual(f.toggled_name("Write").span_ids, ("x",))
         self.assertEqual(f.toggled_span("y").names, ("Read",))
+
+    def test_a_category_turns_off_the_labels_of_the_others_and_back_on(self):
+        spans = [span("agent", kind="agent", children=[span("model", kind="llm_request"),
+                                                        span("Bash"), span("Read")]),
+                 span("Output", kind="output")]
+        facets = trace.inventory(spans)
+        mine = trace.Filter.of(["Read"])
+        only_llm = mine.showing("llm", facets)
+        # The bracket stays: hiding it would take the LLM call with it. An output,
+        # which holds no LLM call, goes like any other kind.
+        self.assertEqual(only_llm.names, ("Bash", "Output", "Read"))
+        self.assertTrue(only_llm.shows("llm", facets))
+        self.assertEqual(only_llm.showing("llm", facets).names, ())
+
+    def test_labels_sharing_a_first_word_fold_and_go_together(self):
+        fetches = [span(f"f{i}", name=f"Fetching page{i}") for i in (10, 2, 1)]
+        facets = trace.inventory([span("model", kind="llm_request"), *fetches, span("Fetching")])
+        llm, tool = trace.facet_groups(facets)
+        self.assertEqual((llm.name, tool.name), ("LLM", "Tool"))
+        fold = tool.items[0]
+        self.assertEqual((fold.word, fold.count), ("Fetching", 3))     # a bare "Fetching" stays its own chip
+        self.assertEqual(fold.names, ["Fetching page1", "Fetching page2", "Fetching page10"])
+        off = trace.Filter().toggled_names(fold.names)
+        self.assertEqual(len(off.names), 3)
+        self.assertEqual(off.toggled_names(fold.names), trace.Filter())
+
+    def test_left_out_names_a_whole_kind_a_fold_or_its_labels(self):
+        fetches = [span(f"f{i}", name=f"Fetching page{i}") for i in range(4)]
+        spans = [span("model", kind="llm_request"), *fetches, span("Fetching")]
+
+        def left_out(*hidden):
+            filt = trace.Filter.of(hidden)
+            return [(o.name, o.extra) for o in trace.left_out(trace.facet_groups(trace.inventory(spans, filt)))]
+
+        self.assertEqual(left_out(), [])
+        self.assertEqual(left_out("model"), [("LLM", "")])
+        self.assertEqual(left_out("Fetching page1", "Fetching page2"), [("Fetching page1", ""), ("Fetching page2", "")])
+        self.assertEqual(left_out("Fetching page1", "Fetching page2", "Fetching page3"), [("Fetching", "3 of 4")])
+        everything = [f.name for f in trace.inventory(spans) if f.kind == "tool"]
+        self.assertEqual(left_out(*everything), [("Tool", "")])
 
 
 class Pruning(unittest.TestCase):
@@ -225,37 +264,12 @@ class Recomputing(unittest.TestCase):
         self.assertEqual(tr.view.tool_ns, 2_000)
 
 
-class ComparedToTheUnfilteredRun(unittest.TestCase):
-    """The delta a filtered strip shows, and why it is not against the producer."""
+class TheUnfilteredBaseline(unittest.TestCase):
 
     def test_the_baseline_is_the_same_arithmetic_over_the_whole_trace(self):
         filtered = trace.load(RICH, trace.Filter.of(["Write"]))
         self.assertEqual(filtered.baseline.tool_ns, PARTITIONED_TOOL_NS)
         self.assertEqual(filtered.baseline.tool_ns, trace.load(RICH).view.tool_ns)
-
-    def test_each_delta_is_what_the_filter_took_out(self):
-        # The group, so the wait for the human inside it goes too — that is what
-        # "hiding a call takes its whole cost" means, and hiding the execution
-        # alone would leave the wait behind.
-        filtered = trace.load(RICH, trace.Filter.of([GROUP]))
-        changed = {s["key"]: s["delta_ns"] for s in filtered.view.compared_to(filtered.baseline)}
-        self.assertEqual(changed["tool"], -PARTITIONED_TOOL_NS)
-        self.assertEqual(changed["idle"], -BLOCKED_NS)
-
-    def test_hiding_a_tool_gives_its_overlap_back_to_the_call_that_ran_it(self):
-        # Not a rounding artefact: those 3.5ms were covered by both the tool span
-        # and the LLM span, and went to the tool. With the tool gone they are the
-        # call's.
-        filtered = trace.load(RICH, trace.Filter.of(["Write"]))
-        compared = filtered.view.compared_to(filtered.baseline)
-        self.assertEqual({s["key"]: s["delta_ns"] for s in compared}["llm"], 3519315)
-        self.assertEqual({s["key"]: s["ns"] for s in compared}["tool"], 0)     # an emptied category keeps its entry
-
-    def test_nothing_filtered_means_no_deltas(self):
-        tr = trace.load(RICH)
-        self.assertEqual(
-            [s["delta_ns"] for s in tr.view.compared_to(tr.baseline)], [0, 0, 0, 0]
-        )
 
 
 class Percentages(unittest.TestCase):
@@ -277,66 +291,6 @@ class Percentages(unittest.TestCase):
         self.assertEqual(Totals().segments, [])
         self.assertEqual(Breakdown().segments, [])
 
-
-class Saving(unittest.TestCase):
-    def out(self, *names, span_ids=()):
-        return trace.filtered_document(raw(), trace.Filter.of(names, span_ids))
-
-    def test_it_is_still_a_readable_trace_document(self):
-        out = self.out("Write")
-        self.assertEqual(out["schema_version"], "harbor-trace-v1")
-        self.assertEqual(out["trial_name"], raw()["trial_name"])
-        self.assertFalse(trace.parse(out).error)
-
-    def test_reopening_it_shows_the_same_spans_as_the_filtered_view(self):
-        filt = trace.Filter.of(["Write"])
-        saved = trace.parse(trace.filtered_document(raw(), filt))
-        self.assertEqual(ids(saved), ids(trace.load(RICH, filt)))
-
-    def test_totals_are_recomputed_over_what_is_left(self):
-        out = self.out(GROUP)
-        self.assertEqual(out["totals"]["tool_ns"], 0)
-        self.assertEqual(out["totals"]["span_count"], 5)
-        self.assertEqual(out["totals"]["wall_ns"], raw()["totals"]["wall_ns"])     # carried over unchanged
-
-    def test_the_producers_own_totals_survive_verbatim(self):
-        # A derived number that has overwritten the measured one is unfalsifiable.
-        self.assertEqual(self.out("Write")["filtered"]["source_totals"], raw()["totals"])
-
-    def test_it_says_who_wrote_it_without_losing_who_made_the_spans(self):
-        out = trace.filtered_document(
-            dict(raw(), producer="app/session_to_trace.py"), trace.Filter.of(["Write"])
-        )
-        self.assertEqual(out["producer"], trace.FILTER_PRODUCER)
-        self.assertEqual(out["filtered"]["source_producer"], "app/session_to_trace.py")
-        self.assertEqual(self.out("Write")["filtered"]["source_producer"], "")     # none in the source: empty, not invented
-
-    def test_the_filter_is_recorded_so_the_view_can_be_explained(self):
-        note = self.out(GROUP, span_ids=[LLM_1])["filtered"]
-        self.assertEqual(note["hide"], [GROUP])
-        self.assertEqual(note["hide_span"], [LLM_1])
-        self.assertEqual(note["spans_removed"], 4)
-        self.assertIn("app/nullius/trace.py", note["by"])
-
-    def test_the_content_is_written_unredacted(self):
-        # The file on disk is exactly as sensitive as its source; the app redacts
-        # at render, and a saved view must not be a lossy copy.
-        out = trace.filtered_document(raw(), trace.Filter.of(["output"]))
-        write = next(s for s in raw_spans_of(out["spans"]) if s["span_id"] == TOOL_WRITE)
-        self.assertEqual(write["content"]["arguments"]["content"], "Hello, world!")
-
-    def test_filtering_a_saved_view_keeps_the_first_filters_provenance(self):
-        once = trace.filtered_document(raw(), trace.Filter.of(["Write"]))
-        twice = trace.filtered_document(once, trace.Filter.of(["output"]))
-        self.assertEqual(twice["filtered"]["hide"], ["output"])
-        self.assertEqual(twice["filtered"]["previous"]["hide"], ["Write"])
-        self.assertEqual(
-            twice["filtered"]["previous"]["source_totals"], raw()["totals"]
-        )
-
-    def test_it_round_trips_through_json(self):
-        out = self.out("Write")
-        self.assertEqual(json.loads(json.dumps(out)), out)
 
 
 class Zooming(unittest.TestCase):
@@ -434,10 +388,6 @@ class Zooming(unittest.TestCase):
         self.assertEqual(f.unzoomed(), trace.Filter.of(["Read"], ["x"]))
         self.assertEqual(f.zoomed_to("w").zoom, "w")
         self.assertNotIn("zoom", trace.Filter.of(["Read"]).query)
-        # What is written to disk knows nothing of it.
-        out = trace.filtered_document(raw(), trace.Filter.of(["output"], zoom=TOOL_PARENT))
-        self.assertNotIn("zoom", out["filtered"])
-        self.assertEqual(out["filtered"]["hide"], ["output"])
 
 
 if __name__ == "__main__":

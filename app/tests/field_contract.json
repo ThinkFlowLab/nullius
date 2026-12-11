@@ -222,7 +222,6 @@
    "bars",
    "columns",
    "form",
-   "head",
    "hidden_kinds",
    "key",
    "key_kinds",
@@ -248,12 +247,10 @@
    "excluded",
    "has_spans",
    "items",
-   "note",
    "plotted",
    "summed_ns",
    "total",
-   "viewbox",
-   "wrapped"
+   "viewbox"
   ],
   "Column": [
    "count",
@@ -264,13 +261,6 @@
    "share",
    "w",
    "x"
-  ],
-  "Headline": [
-   "hi_ns",
-   "lo_ns",
-   "ns",
-   "text",
-   "unit"
   ],
   "KindFacet": [
    "kind",
@@ -373,6 +363,7 @@
    "agent_version",
    "agents",
    "budget",
+   "by_role",
    "complement",
    "configuration_name",
    "control_source",
@@ -393,6 +384,7 @@
    "is_preparing",
    "is_running",
    "job_id",
+   "kept_agent_version",
    "kind",
    "launch",
    "launch_id",
@@ -413,6 +405,8 @@
    "n_tasks",
    "n_tasks_run",
    "n_total_trials",
+   "narrowed",
+   "network_tier",
    "parts_by",
    "preparing",
    "questions_from",
@@ -433,6 +427,8 @@
    "start_with",
    "started_at",
    "state",
+   "suite",
+   "suite_missing",
    "task_set",
    "total_cache_tokens",
    "total_cost_all_tries_usd",
@@ -455,6 +451,7 @@
    "agent_version",
    "benchmark",
    "benchmark_version",
+   "by_role",
    "complement",
    "cost_usd",
    "dir",
@@ -481,6 +478,7 @@
    "is_regression",
    "job_id",
    "key",
+   "latency",
    "model_name",
    "n_cache_tokens",
    "n_input_tokens",
@@ -488,6 +486,9 @@
    "n_parts",
    "n_rate_limited_retries",
    "n_retries",
+   "narrowed",
+   "network",
+   "network_tier",
    "outcome",
    "outcome_label",
    "p2p_fail",
@@ -502,6 +503,7 @@
    "rerun",
    "retried_cost_usd",
    "reward",
+   "roles",
    "score",
    "score_band",
    "score_group",
@@ -538,8 +540,26 @@
  },
  "trace": {
   "Facet": [
+   "categories",
    "count",
    "hidden",
+   "kind",
+   "name"
+  ],
+  "FacetFold": [
+   "count",
+   "facets",
+   "hidden",
+   "mixed",
+   "names",
+   "word"
+  ],
+  "FacetGroup": [
+   "category",
+   "count",
+   "facets",
+   "hidden",
+   "items",
    "kind",
    "name"
   ],
@@ -548,21 +568,31 @@
    "names",
    "query",
    "span_ids",
+   "window",
+   "window_ns",
    "zoom"
   ],
+  "LeftOut": [
+   "extra",
+   "kind",
+   "name",
+   "names"
+  ],
   "Trace": [
+   "activity",
    "axis",
    "baseline",
    "coverage_pct",
    "error",
    "extent",
+   "facet_groups",
    "facets",
    "filter",
    "has_spans",
    "hidden_count",
    "hidden_spans",
    "instrumented_ns",
-   "kinds_present",
+   "left_out",
    "qualities_present",
    "roots",
    "rows",
@@ -573,6 +603,7 @@
    "truncated",
    "view",
    "visible",
+   "windowed",
    "zero_measured",
    "zoom_lost",
    "zoom_offset_ns",
@@ -619,6 +650,11 @@
   ]
  },
  "waterfall": {
+  "Activity": [
+   "categories",
+   "peak",
+   "steps"
+  ],
   "Extent": [
    "end_ns",
    "span_ns",
@@ -631,6 +667,12 @@
    "left_pct",
    "offset_ns",
    "span",
+   "width_pct"
+  ],
+  "Step": [
+   "at_ns",
+   "counts",
+   "left_pct",
    "width_pct"
   ],
   "Tick": [

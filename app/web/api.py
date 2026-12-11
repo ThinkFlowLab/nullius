@@ -527,7 +527,7 @@ def api_run(run_id):
     job_id = request.args.get("job")
     if job_id is not None and job_id not in {str(j.get("name")) for j in ex.plan.jobs}:
         raise _Refused(404, "no such job in this run")
-    return _json({**ex.summary(job_id), "log": ex.tail(request.args.get("since", type=int) or 0)})
+    return _json({**ex.summary(job_id), "log": ex.tail(request.args.get("since", type=int) or 0, job_id)})
 
 
 @app.route(PREFIX + "/runs/<run_id>/stop", methods=["POST"])

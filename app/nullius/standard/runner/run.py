@@ -82,8 +82,8 @@ from nullius.standard.backends import boat, container, mcp_machine
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers, relay
 from nullius.standard.contract import definitions, match
 from nullius.standard.protocols import acp, jsonl
-from nullius.standard.requirements import hostreq, install
-from nullius.standard.runner import job, pace as pacing, sets, shard as shards
+from nullius.standard.requirements import hostreq, install, network_requirements
+from nullius.standard.runner import job, pace as pacing, payload, sets, shard as shards
 from nullius.standard.runner.retries import RETRIES, retryable
 
 # the totals a unit's end carries onto the live board, from its trial's agent_result
@@ -798,15 +798,17 @@ class Run:
     timeouts: Dict[str, float] = {}           # the run's own time limits by phase (__init__)
     forced_turns: Optional[int] = None
     max_calls: Optional[int] = None           # the run's cap on a unit's agent's model calls (__init__)
+    network: Optional[dict] = None            # the run's network tier (__init__); none for a stand-in of a run
     _tries: Dict[str, int] = {}               # by trial, the try a re-run by hand begins it with (``rerun``); none in a run
     exchanges: str = "off"                    # whether a unit's relay keeps its agent's calls whole (__init__: whole by default)
     exchanges_max_mb: int = exchange_store.MAX_MB
+    inst: str = ""                            # where its agent or Module is installed (ready); none before, nor for a control
     def __init__(self, bench: dict, other: dict, *, model: str, provider: str, dataset: Optional[str] = None,
                  limit: Optional[int] = None, concurrency: int = 4, jobs_root: str = "jobs", name: Optional[str] = None,
                  turn_seconds: Optional[int] = None, say: Callable[[str], None] = print, env=os.environ,
                  proving: bool = False, unsandboxed: bool = False, judge_model: Optional[str] = None,
                  backend: str = "local", options: Optional[dict] = None, shard: Optional[tuple] = None, shard_by: str = "id",
-                 launch: Optional[str] = None, repeat: int = 1, retries: Optional[int] = None,
+                 launch: Optional[str] = None, suite: Optional[dict] = None, repeat: int = 1, retries: Optional[int] = None,
                  retry_if: Optional[Callable[[dict], bool]] = None, simulator_model: Optional[str] = None,
                  licences: Optional[Licences] = None, bench_options: Optional[dict] = None, which=shutil.which,
                  remove_images: bool = False, prices: Optional[dict] = None, max_usd: Optional[float] = None,
@@ -817,7 +819,7 @@ class Run:
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
                  exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
                  judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
-                 role_env: Optional[Dict[str, dict]] = None):
+                 role_env: Optional[Dict[str, dict]] = None, network: Optional[dict] = None):
         """``proving``: the run is a conformance kit's, the one run that may
         start before the port it checks is proven - the family must still match.
         ``unsandboxed``: consent to execute code as the user: required for
@@ -834,6 +836,9 @@ class Run:
         ``shard``: (I, N), only the units of shard I of N (``shard``), before
         ``limit``, ``shard_by`` its units' id (by hash) or place (``shard.BY``); ``launch``: the id every
         shard of one launch records.
+        ``suite``: the suite run this run is a member of, kept in the job's
+        config (``job.write_config``). Its listed ids the dataset no longer
+        holds are said and kept there (``missing``, and the line said: ``missing_line``), never refused.
         ``units_file``: the units a file lists (:func:`units_file`): only
         those of the dataset run, in the dataset's order, before ``limit``;
         an id the dataset does not hold refuses the run before any unit
@@ -911,7 +916,14 @@ class Run:
         ``judge_provider``, ``simulator_provider``: the provider the judge's and the
         user simulator's routes call, by default ``provider``; its key and endpoint
         read from ``role_env`` by role, else ``env``. The job's config records each
-        that is not ``provider``."""
+        that is not ``provider``.
+        ``network``: the run's network tier (``network_requirements.tier``), which narrows what the
+        benchmark grants a unit's containers beyond the model route: every proxy the run starts lets through
+        its destinations alone (``container.allow``), none for ``offline`` and ``model``, and a licence server
+        is reached only with its preset; an agent that has the option runs with its web tools off
+        (``network_requirements.AGENT_OPTIONS``). Refused where the unit's network is not Nullius's to hold (local
+        processes, Boat, an Original setup) and, ``offline``, when a provider's endpoint is a public address.
+        The job's config records it, each trial the grants it narrowed there."""
         backend = definitions.names.backend(backend)
         if backend not in BACKENDS:
             raise Refused(f"backend {backend!r} is not one of {list(BACKENDS)}")
@@ -929,6 +941,22 @@ class Run:
         if backend == "local" and other.get("_kind") == "agent" and not unsandboxed:
             raise Refused(f"{other['label']} would run commands as you: the local backend is not a sandbox. "
                           "Say so explicitly to go on (--unsandboxed), or run it in a container (--backend container).")
+        try:
+            self.network = network_requirements.tier((network or {}).get("tier"), (network or {}).get("allow"))
+        except ValueError as e:
+            raise Refused(str(e))
+        if self.network:
+            tier = "--network " + self.network["tier"]
+            if other.get("_kind") == "upstream":              # what no backend holds first: the way out it names is one that works
+                raise Refused(f"{tier}: {other['label']} runs {bench['label']}'s own scripts, whose network Nullius "
+                              "does not hold: run it without --network")
+            if definitions.boots_vms(bench):
+                raise Refused(f"{tier}: {bench['label']} starts each unit's VM on the machine, on a network Nullius "
+                              "does not hold: run it without --network")
+            if backend != "container":
+                raise Refused(f"{tier}: only containers are on a network Nullius holds, not local processes or Boat "
+                              "VMs: run it with --backend container")
+        container.allow(network_requirements.allowed(self.network))      # every proxy the run starts, as cap below
         why = match.fit(bench, other)
         if proving:
             why = [w for w in why if "does not offer" not in w and "has not passed its kit" not in w]
@@ -974,7 +1002,8 @@ class Run:
         self.licences = licences or Licences(bench)     # where a benchmark's environments find the licences they need
         self.unsandboxed = bool(unsandboxed)
         self.image = ""
-        self.options, bad = definitions.agent_options_of(bench, other, options)
+        self.options, bad = definitions.agent_options_of(
+            bench, other, options, {"--network " + self.network["tier"]: network_requirements.AGENT_OPTIONS} if self.network else None)
         if bad:
             raise Refused("; ".join(bad))
         # each role's own provider, when the run names one that is not the agent's (or reads it from elsewhere)
@@ -1133,6 +1162,12 @@ class Run:
             self.upstreams[role] = provider_endpoint(p, e)
             key_header(p, {"key": "the judge" if role == "judge" else "the user simulator", "model": {"apis": ["chat"]}}, e)
             self.role_providers[role], self.role_env[role] = p, e
+        if (self.network or {}).get("tier") == "offline":
+            for who, base in [(provider, self.base), *[(self.role_providers[r], b) for r, (b, _) in self.upstreams.items()]]:
+                why = base and network_requirements.outside(base)
+                if why:
+                    raise Refused(f"--network offline: {who}'s endpoint, {why}: an offline run calls a model on this "
+                                  "machine or a private network (--network model lets the relay reach a provider)")
         self.limit, self.concurrency = limit, limits.concurrency(max(1, int(concurrency)), self.constraints)
         if units_file and task_set:
             raise Refused("a run takes its units from a file or from a task set, not both")
@@ -1193,6 +1228,7 @@ class Run:
         if shard_by not in shards.BY:
             raise Refused(f"--shard-by {shard_by!r}: one of {', '.join(shards.BY)}")
         self.shard_by = shard_by
+        self.suite = suite
         self.launch = launch or (shards.launch_id(definitions.job_word(bench), definitions.job_word(other), model)
                                  if self.shard else None)
         self.name = name or (f"{stamp}__{definitions.job_word(bench)}__{definitions.job_word(other)}"
@@ -1396,6 +1432,9 @@ class Run:
                 if self.units_file:
                     why = (f"{self.units_file['name']} lists {len(unknown)} {words['noun'] if len(unknown) == 1 else words['nouns']} "
                            f"that {self.bench['label']}'s dataset {self.ds['id']} does not hold: " + ", ".join(unknown))
+                    if self.suite:               # a suite's member runs the tasks its benchmark still has
+                        self.say(why)
+                        self.suite, why = dict(self.suite, missing=unknown, missing_line=why), ""
                 elif self.task_set.get("version") and self.task_set["version"] != str(self.bench.get("_version") or ""):
                     # made at another version of the benchmark, whose list may hold other tasks
                     label = self.task_set.get("label") or self.task_set["name"]
@@ -1472,7 +1511,7 @@ class Run:
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
                          boat_size=self.boat.size if getattr(self, "boat", None) is not None else "",
                          image=self.setup_driver.image if self.setup_driver else self.image,
-                         options=self.options, launch=self.launch or "", bench_options=self.bench_options,
+                         options=self.options, launch=self.launch or "", suite=self.suite, bench_options=self.bench_options,
                          # a shard of a list splits the listed units: they are its whole
                          shard=shards.record(*self.shard, len(everything) if listed is None else len(listed), units, self.limit, by=self.shard_by)
                          if self.shard else None, units_file=self.units_file, task_set=self.task_set,
@@ -1481,7 +1520,8 @@ class Run:
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
-                         role_providers=self.role_providers)
+                         role_providers=self.role_providers, wheels=install.local_wheels(self.inst), network=self.network,
+                         digests=payload.digests(self.bench, self.other))
         # the earlier result too, once write_config has read the job's identity from it (job_uuid): left, it would
         # stand for this run's until its end, and for good after a kill
         if earlier and os.path.lexists(result := os.path.join(self.job_dir, "result.json")):
@@ -1834,10 +1874,9 @@ class Run:
         upstream, its dataset when it is downloaded, its driver's environment
         when it declares one (``driver.install``), the agent's or Module's
         packages. Refused when one cannot be had."""
-        from ..requirements import network_requirements
         p = self.progress
         with p.stage("requirements", start="checking network access and machine limits"):
-            why = network_requirements.check(self.bench, self.other)
+            why = [] if self.network else network_requirements.check(self.bench, self.other)
             if why:
                 raise BenchmarkRefused("; ".join(why))
             self.scope_limits = self.scope_ready(limits.scoped(self.constraints), refuse=self.backend == "local")
@@ -2052,7 +2091,7 @@ class Run:
         clock: dict = {}                         # an agent's start: "ready" when its session opened, "failed" when it ended with none
         setup: dict = {}
         transcript: List[dict] = []
-        rl, environment, box, changes = None, None, None, None
+        rl, environment, env_def, box, changes = None, None, None, None, None
         image, finished = None, False            # its own image; whether it ended, or was broken off (a Stop)
         retry_ok = True                          # whether its failure is one a further try may mend
         again = retry - self._tries.get(name, 0)  # the run's own retry this try is: its tries before the run counted out
@@ -2243,10 +2282,10 @@ class Run:
                               checking=checking,
                               trajectory=traj, extra_logs=dict(logs or {}, **({"container-changes.txt": changes} if changes else {})),
                               environment=environment or "", retries=retry, retryable=retry_ok, serving=getattr(self, "serving", None),
-                              cut=clock.get("cut"),
-                              # who served the unit: its agent's calls and its judge's and simulated user's routes
-                              served_calls=calls + ([c for side in ("judge", "simulator") for c in rl.calls(f"{tag}-{side}")]
-                                                    if rl is not None else []),
+                              cut=clock.get("cut"), network=self.narrowed(setup, env_def),
+                              # its judge's and its simulated user's calls, each on a route of its own
+                              role_calls={role: rl.calls(f"{tag}-{role}") for role in relay.ROLES} if rl is not None else None,
+                              role_models={role: getattr(self, role + "_model") for role in relay.ROLES},
                               image=(box.image if box is not None else getattr(rl, "unit_image", "")) or "")
         install.prune(self.other, home)          # its declared caches: the trial is written, no one reads them now
         verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}"
@@ -2444,6 +2483,24 @@ class Run:
                 out.append(h["value"])
         return out
 
+    def narrowed(self, setup: dict, env_def: Optional[dict]) -> Optional[dict]:
+        """What a trial records of the run's network tier: the tier, and the grants of its unit the tier
+        narrowed, by ``network_requirements.GRANTS`` name - a licence server, a preparation's network (the
+        task's, or the agent's own), the agent's public web, the task's internet, the check's network. None
+        for a run with no tier."""
+        tier = self.network
+        if not tier:
+            return None
+        agent = self.other["_kind"] == "agent"
+        check = setup.get("verify") if isinstance(setup.get("verify"), dict) else {}
+        steps = [(setup.get("prepare"),), (self.other.get("prepare") if agent else None,),
+                 (check, check.get("capture"), check.get("in_place"))]              # the check, and its own steps before it
+        asks = [any(isinstance(step, dict) and bool(step.get("network")) for step in of) for of in steps]
+        got = network_requirements.narrowed(tier, {
+            "licence": bool(self.agent_servers(env_def)), "preparation": asks[0] or asks[1],
+            "web": agent and bool((env_def or {}).get("network")), "internet": setup.get("internet") is True, "check": asks[2]})
+        return {"tier": tier["tier"], **({"narrowed": got} if got else {})}
+
     def prices_record(self) -> Optional[dict]:
         """What the job's config keeps of its prices: the rows of the models
         it calls, each with its ``source`` (``list`` the public list, ``own``
@@ -2514,7 +2571,10 @@ class Run:
         """Refused before anything is installed when the provider lists its
         models and one this run calls is not among them: every call to it
         would be refused the same way. A list that cannot be read checks
-        nothing; the first refusals then stop the run (``note_refusal``).
+        nothing; the first refusals then stop the run (``note_refusal``). One
+        refused with the key of a provider this run calls, the agent's or a
+        role's own, is said and the run goes on: a key may call a model and
+        not list them.
         A name's ``:suffix`` (OpenRouter's ``:nitro``, ``:floor``) routes the
         model it follows. A role's own provider (``role_providers``) is asked
         for that role's model alone."""
@@ -2530,16 +2590,28 @@ class Run:
         for role, p in roles.items():
             if getattr(self, role + "_model", None):
                 asked.setdefault((p, role), []).append(getattr(self, role + "_model"))
+        # side models go as asked: OpenRouter lists text-embedding-3-small as openai/text-embedding-3-small, among its embeddings
+        side = set(((getattr(self, "other", None) or {}).get("model") or {}).get("side_models") or ())
+        warned: List[str] = []
         for (provider, role), models in asked.items():
             env = self.role_env[role] if role else getattr(self, "provider_env", os.environ)
             try:
                 listed = {m["id"] for m in providers.list_models(
-                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)))}
-            except ValueError:
-                continue
+                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None) or side), check_key=True)}
+            except ValueError as e:
+                listed = {m["id"] for m in getattr(e, "listed", ())}      # the list a refused key still got: names are checked
+                if models and getattr(e, "key_refused", False):
+                    whose = {"": "its", "judge": "the judge's", "simulator": "the user simulator's"}[role]
+                    name, key = providers.label(provider, env), providers.record(provider, env)["key"]
+                    # its key endpoint refused the key itself; a list refused may be all that key may not do
+                    warned.append(f"{name} refused {whose} key: set {key} again in Settings" if hasattr(e, "listed") else
+                                  f"{name} refused to list its models with {whose} key: check {key} in Settings")
+                    self.say("warning: " + warned[-1])
+                    self.progress.emit("models", detail="; ".join(warned), warning=True)      # a stage keeps one detail: every warning so far
             # Google lists gemini-x for models/gemini-x, and no tuned model
             unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed
-                       and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")]
+                       and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")
+                       and not (m in side and providers.served_as(m, provider) in listed)]
             if listed and unknown:
                 raise Refused(f"{providers.label(provider, env)} lists no model {', '.join(unknown)}: check the name")
 
@@ -2613,13 +2685,14 @@ class Run:
             raise _Ended("EnvironmentSetupError", f"the unit's web services: {e}")
         door = getattr(self, "loopback", None)
         probe = ((env_def or {}).get("network") or {}).get("probe") if self.other["_kind"] == "agent" else None
+        tier = self.network                      # the run's: its proxy lets through the tier's destinations, unprobed
         rl = container.Unit(self.name, tag, record, image=self.image, app=APP, base=door.base if door else self.base, key=self.key,
                             model=self.model, routes=routes, side_models=side, key_header=key_header,
                             prices=price_list.given(self.models_called(), getattr(self, "prices", None)),   # a sidecar's argv: its models' rows
-                            servers=self.agent_servers(env_def), doors=doors, hosts={**(door.hosts if door else {}), **role_hosts} or None,
+                            servers=self.agent_servers(env_def) if network_requirements.keeps_licences(tier) else [], doors=doors, hosts={**(door.hosts if door else {}), **role_hosts} or None,
                             ledger=self.ledger_file(), serving=getattr(self, "serving", None), max_calls=self.max_calls, upstreams=upstreams,
                             **keep, timeout=self.call_seconds if self.call_seconds != relay.TIMEOUT else None,
-                            network_probe=probe, probe_now=bool(probe) and self.first_probe())
+                            network_probe=probe, probe_now=bool(probe) and not tier and self.first_probe())
         rl.mcp_listeners = listeners
         try:
             try:

@@ -130,8 +130,9 @@ score    driver's verdict: {reward, detail}
 a job in Harbor's shape: one trial per unit; result.json; agent/trajectory.json
 (ATIF, from the ACP events or the Module's exchanges); agent/trace.json (the
 timeline: model calls as the relay timed them, tool calls as Nullius saw them start
-and end, not the agent's own steps); agent/calls.jsonl and gateway.log (the relay's
-record); verifier/reward.txt and score.json
+and end, the simulated user's calls between turns, not the agent's own steps);
+agent/calls.jsonl and gateway.log (the relay's record); agent/simulator-calls.jsonl
+(the simulated user's); verifier/reward.txt and score.json
 ```
 
 | Rule | Detail |
@@ -170,6 +171,7 @@ The container backend (`--backend container`) is the isolation, and needs no suc
 | The agent's container | Runs as you, no capabilities, only on the unit's internal network: no route out. Read-write: the unit's workspace and home, the MCP call log folder. Read-only, at its path here: the agent's install and definition folder, its MCP servers' files. Never `app/` (refused), the benchmark's folder or upstream |
 | The relay is a sidecar | On that network as `relay`, and on the default bridge: the model route, `http://relay:8080/<unit>/v1` (an own-image task may also grant the public-address proxy with `internet: true`); its port on 127.0.0.1 for the driver. The key reaches the relay's container only. It stays readable in that container until it stops. `docker inspect` does not show it, and it is never in the agent's environment, files or mounts |
 | Public web | Only for an agent whose environment declares `network`: an `agent-egress` proxy on the unit's network, to public addresses only ([Public web requirements](#public-web-requirements)) |
+| A run's tier | `run --network` narrows what the benchmark grants a unit, for one run: [A network tier](cli/run.md#a-network-tier) |
 | A model server on this machine | An endpoint on its loopback (`http://localhost:11434/v1`) is reached by the relays as `host.docker.internal`. The agents' internal networks do not reach it |
 | Cleanup | Everything a unit starts is labelled `nullius.job=<job>` and removed when it ends, after an error too; the run sweeps the label. On Podman, `nullius-bridge` stays for the next run |
 
@@ -495,7 +497,7 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 | `pip` | `name==version` or `name @ git+https://repository@<full 40-character commit>` |
 | `python` | The interpreter version |
 | `indexes` | Packages from another index |
-| `wheels` | A wheel served by URL only (a model package such as spaCy's `en_core_web_sm`), `{url, sha256}`: refused unless the file matches, resolved with `pip` |
+| `wheels` | A wheel served by URL only (a model package such as spaCy's `en_core_web_sm`), `{url, sha256}`: refused unless the file matches. Or, an agent's or a Module's, one in its definition's folder, `{path}`, the file itself and no link: built again, it is installed again; the job records it with its sha256. Resolved with `pip` |
 | `project` | The upstream itself, from its clone; `locked: true` installs it at its own lock file's pins (`uv export --frozen`), `pip` resolved beside them |
 | `virtual` | With `locked`: the lock's pins without the project itself; the driver imports the upstream from its clone |
 | `extras`, `prefetch` | The project's extras; what to download ahead |

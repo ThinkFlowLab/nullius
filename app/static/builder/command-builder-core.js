@@ -53,7 +53,7 @@
     // a benchmark with agents of its own runs them in its Original setup instead, first among the agents
     const own = ownAgentsOf(b).map(o => ({...o, why: why[o.key] || [], setup: true, own: true}));
     const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], proven: {}, options: {}, setup: true, why: []}));
-    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key) : standard().modules;
+    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key).concat(b.suite ? standard().modules : []) : standard().modules;
     return own.concat(rest.map(o => ({...o, why: why[o.key] || []})), setups, controls);
   }
   // the chosen ones of a benchmark's own agents, and what each choice runs as: its own agent, its Original setup
@@ -197,6 +197,19 @@
   // Keep only options and values the benchmark accepts.
   const ownOptions = (b, opts) => Object.fromEntries(Object.entries(opts || {}).filter(([k, v]) => {
     const o = ((b || {}).options || {})[k]; return o && (o.values ? o.values.includes(v) : new RegExp('^(?:' + o.pattern + ')$').test(v)); }));
+  // An allowlist's presets as a recipe is offered them (network_requirements.PRESETS): the licence servers only where
+  // an environment of its benchmark declares one for the agent (run.py, agent_servers). null: this page was told none.
+  function networkPresets(r) {
+    const all = (schema.standardHere || {}).networkPresets, b = standardBench(r);
+    const licensed = Object.values((b || {}).environments || {}).some(e => (e.needs_secrets || []).some(s => s.to === 'agent' && s.kind === 'server'));
+    return all ? all.filter(p => p.key !== 'licences' || licensed) : null;
+  }
+  // The presets a recipe keeps: those it is offered. The names of the others, for a note.
+  function keepPresets(r) {
+    const offered = networkPresets(r), had = r.network_allow || [], all = (schema.standardHere || {}).networkPresets || [];
+    if (offered) r.network_allow = had.filter(k => offered.some(p => p.key === k));
+    return had.filter(k => !r.network_allow.includes(k)).map(k => (all.find(p => p.key === k) || {}).label || k);
+  }
   // key: a benchmark's key, or one of its versions' refs (key@version)
   function setStandardBenchmark(r, key, other = '') {
     const b = standardBench({benchmark: key});
@@ -206,7 +219,7 @@
     if (was !== b) { delete r.task_sets; delete r.start_with; }
     r.benchmark = key;
     const kept = same ? datasetsOf(r).filter(id => b.datasets.some(d => d.id === id)) : [];
-    r.datasets = kept.length ? kept : [b.datasets[0].id];
+    r.datasets = b.suite ? b.datasets.map(d => d.id) : kept.length ? kept : [b.datasets[0].id];     // a suite: every member
     delete r.dataset;
     keepTaskSets(r);
     keepStartWith(r);
@@ -220,6 +233,7 @@
     r.options = Object.fromEntries(Object.entries(r.options || {}).filter(([k, v]) => r.others.includes(k) && v && typeof v === 'object'));   // options are each agent's own
     if (r.bench_options) r.bench_options = ownOptions(b, r.bench_options);
     if (r.bench_options && ownAgentsOf(b).length) delete r.bench_options.agent;     // each own agent is its own choice
+    if (r.network_allow) keepPresets(r);
     if (was !== b || r.name === 'standard-experiment') { r.name = b.key + '-experiment'; r.title = b.label + ' experiment'; }
     return keepDefaultProvider(r);
   }
@@ -293,6 +307,14 @@
     if (Array.isArray(raw.where) && raw.where.length && raw.where.every(w => typeof w === 'string')) r.where = raw.where.length > 1 ? [...raw.where] : raw.where[0];
     if (['local', 'container', 'docker', 'boat'].includes(raw.backend)) r.backend = raw.backend === 'docker' ? 'container' : raw.backend;   // docker: its earlier name
     if (['small', 'default', 'large', 'xlarge'].includes(raw.boat_size)) r.boat_size = raw.boat_size;
+    // a container run's network tier (recipe.py: network), an allowlist's presets and its hosts as typed
+    if (typeof raw.network === 'string' && raw.network) r.network = raw.network;
+    if (Array.isArray(raw.network_allow)) {
+      r.network_allow = [...new Set(raw.network_allow.filter(v => typeof v === 'string'))];
+      const gone = keepPresets(r);                 // one no card shows could never be taken off
+      if (notes && gone.length) notes.push('Removed ' + gone.join(', ') + ': not an allowlist preset' + (b ? ' of ' + b.label : '') + '.');
+    }
+    if (typeof raw.network_hosts === 'string') r.network_hosts = raw.network_hosts;
     if (raw.bench_options && typeof raw.bench_options === 'object' && !Array.isArray(raw.bench_options))   // the benchmark's own options, a word each
       r.bench_options = ownOptions(standardBench(r), Object.fromEntries(Object.entries(raw.bench_options).filter(([, v]) => typeof v === 'string')));
     // a recipe from before a benchmark's own agents were agents (recipe.py, with_own_agents): its Original with the agent
@@ -316,7 +338,7 @@
     if ((Number.isInteger(raw.limit) && raw.limit >= 1) || raw.limit === '') r.limit = raw.limit;
     if ((Number.isInteger(raw.concurrency) && raw.concurrency >= 1) || raw.concurrency === '') r.concurrency = raw.concurrency;
     // attempts per unit, retries after an error, and the judge's and user simulator's models: a reopened recipe runs as it was saved
-    if (Number.isInteger(raw.repeat) && raw.repeat >= 1 && raw.repeat <= 32) r.repeat = raw.repeat;
+    if (Number.isInteger(raw.repeat) && raw.repeat >= 1) r.repeat = raw.repeat;
     if (Number.isInteger(raw.retries) && raw.retries >= 0 && raw.retries <= 9) r.retries = raw.retries;
     // the run's spending cap in USD, shared by its jobs (recipe.py): an amount above zero, or none
     if (typeof raw.max_usd === 'number' && Number.isFinite(raw.max_usd) && raw.max_usd > 0) r.max_usd = raw.max_usd;
@@ -1056,5 +1078,5 @@
   // A recipe nobody changed: Start over has nothing to ask about. A new one, or that one as a reloaded draft holds it
   // (fromJSON fills in what a new one leaves out). The page's own values are compared as they are: reading would drop the bad ones.
   const atDefaults = r => { const s = JSON.stringify(r); return s === JSON.stringify(prefill({})) || s === JSON.stringify(fromJSON(prefill({}))); };
-  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
+  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,networkPresets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
 });

@@ -864,6 +864,32 @@ class Cache(unittest.TestCase):
         self.assertFalse(os.path.exists(self.ws.dir))
         self.assertIsNone(workspace.load(self.home, self.ws.name, strict=True))     # the old name is free for a launch
 
+    def test_a_late_write_never_reaches_a_workspace_made_under_its_old_name(self):
+        """#798: a load paused in its parse while its workspace is renamed and another made under
+        its name with other roots: its cache, index and counts writes are dropped."""
+        other = tempfile.mkdtemp(); self.addCleanup(shutil.rmtree, other, True)
+        new_job = _job_dir(other, "new-job")
+        paused, go, parse_job = threading.Event(), threading.Event(), parse.parse_job
+
+        def held_up(*args, **kwargs):
+            job = parse_job(*args, **kwargs)
+            if threading.current_thread().name == "old":
+                paused.set(); go.wait(5)
+            return job
+        old = workspace.load(self.home, "c")
+        with patch.object(parse, "parse_job", side_effect=held_up):
+            loader = threading.Thread(target=workspace.load_jobs, args=(old, old.roots), name="old"); loader.start()
+            self.assertTrue(paused.wait(5))
+            workspace.rename(self.home, workspace.load(self.home, "c"), "moved")
+            c = workspace.create(self.home, [other], label="c")
+            workspace.load_jobs(c, c.roots)
+            go.set(); loader.join(5)
+        workspace.store_counts(old, "k", {"runs": 9, "checks": 9})                 # the Workspaces page's, as late
+        self.assertEqual((sorted(workspace.job_index(c)), c.n_cached), ([new_job], 1))
+        self.assertIsNone(workspace.stored_counts(c, "k"))
+        self.assertEqual(workspace.clear_cache(old), 0)                             # nor a Refresh of the old one
+        self.assertEqual(c.n_cached, 1)
+
     def test_a_refresh_waits_for_an_index_write_and_leaves_no_entry(self):
         inside, go = threading.Event(), threading.Event()
         write = workspace._write_index

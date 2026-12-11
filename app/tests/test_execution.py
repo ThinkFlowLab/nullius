@@ -215,16 +215,39 @@ class Here(Base):
     def test_a_launch_of_the_name_while_delete_ends_keeps_its_run_and_record(self):
         root = self.tmp / "runs"
         old = self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])
-        real, new = execution._remove_run, []
-        def then_launched(path):
-            real(path)                                                         # the old folder went; its entry not yet
-            new.append(self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0]))
-        with mock.patch.object(execution, "_remove_run", then_launched):
+        real, new = execution.trash.move, []
+        launch = threading.Thread(target=lambda: new.append(self.wait(execution.start_all(
+            [execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])))
+        def then_launched(*a, **kw):
+            moved = real(*a, **kw)                                             # the old folder went; its entry not yet
+            launch.start(); launch.join(0.3)                                   # a launch of the name meanwhile waits for the hold
+            self.assertEqual(new, [])
+            return moved
+        with mock.patch.object(execution.trash, "move", then_launched):
             execution.delete(["r"], str(self.tmp / "ws"), str(root))
+        launch.join(10)
         self.assertEqual((old.deleted, new[0].deleted, execution.EXECUTIONS.get(new[0].id)), (True, False, new[0]))
         self.assertEqual(execution.recorded(new[0].dir)[0]["state"], "done")
         new[0]._save()
         self.assertTrue(os.path.isfile(os.path.join(new[0].dir, "run.json")))
+
+    def test_a_delete_that_read_a_run_never_takes_a_new_run_of_its_name(self):
+        root = self.tmp / "runs"
+        self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])
+        real, new = execution.deletion, []
+        def replaced_meanwhile(*a, **kw):                                      # Delete A read r; Delete B and a new launch of r meanwhile
+            found = real(*a, **kw)
+            if new:
+                return found
+            new.append(None)
+            execution.delete(["r"], str(self.tmp / "ws"), str(root))
+            time.sleep(1.1)                                                    # another id, whatever the clock
+            new.append(self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0]))
+            return found
+        with mock.patch.object(execution, "deletion", replaced_meanwhile), \
+                self.assertRaisesRegex(ValueError, "^r is another run since Delete read it: nothing was deleted$"):
+            execution.delete(["r"], str(self.tmp / "ws"), str(root))
+        self.assertEqual((execution.recorded(new[1].dir)[0]["id"], execution.EXECUTIONS.get(new[1].id)), (new[1].id, new[1]))
 
 
 class FirstSave(Base):
@@ -1316,6 +1339,34 @@ class StandardOnHost(HostBase):
         line = next(l for l in stdin.splitlines() if l.startswith(secrets.HANDED + "="))
         self.assertEqual(secrets.unpack(line.split("=", 1)[1]), {"HF_TOKEN": b"hf-synthetic-not-real"})
         self.assertNotIn("hf-synthetic-not-real", "\n".join(ex.lines))
+
+    def test_a_suite_on_a_host_is_handed_every_member_s_licences(self):
+        # a run of the suite command runs each member, so the one line holds each member's, read from its own store
+        from nullius import secrets
+        from nullius.standard.contract import definitions
+        from nullius.standard.pages import recipe
+        benches = [definitions.get("benchmark", k) for k in ("pi-bench", "claw-eval")]
+        folder = self.tmp / "catalogue" / "suites" / "duo"; folder.mkdir(parents=True)
+        (folder / "2026-12.json").write_text(json.dumps({"tasks": [
+            {"benchmark": b["key"], "version": b["upstream"]["tested"], "dataset": b["datasets"][0]["id"], "task": "t1"} for b in benches]}))
+        (folder / "suite.json").write_text(json.dumps({"schema": "nullius.suite/v1", "key": "duo", "label": "Duo", "summary": "Two.",
+                                                       "default": "2026-12", "versions": {"2026-12": {"tasks": "2026-12.json"}}}))
+        with mock.patch.dict(os.environ, {"NULLIUS_CATALOGUE": str(self.tmp / "catalogue")}):
+            out = recipe.compile({"version": 1, "harness": "standard", "name": "duo-nop", "benchmark": "duo", "others": ["nop"],
+                                  "provider": "openai", "model": "", "where": "local",
+                                  "datasets": [f"{b['key']}.{b['datasets'][0]['id']}" for b in benches]},
+                                 {"benchmark": benches, "agent": [], "module": []})
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([(x["benchmark"], x["names"]) for x in out["licences"]], [("pi-bench", ["BRAVE_SEARCH_API_KEY"]), ("claw-eval", ["SERP_DEV_KEY"])])
+        secrets.set("pi-bench", "BRAVE_SEARCH_API_KEY", "brave-synthetic-not-real")
+        secrets.set("claw-eval", "SERP_DEV_KEY", "serp-synthetic-not-real")
+        self.plan.licences = out["licences"]
+        ex = self.run_it()
+        self.assertEqual((ex.state, ex.exit_code), ("done", 0), ex.lines)
+        stdin = next(s for c, s in self.calls if c[0] == "ssh" and "setsid nohup" in c[-1])
+        line = next(l for l in stdin.splitlines() if l.startswith(secrets.HANDED + "="))
+        self.assertEqual(secrets.unpack(line.split("=", 1)[1]),
+                         {"BRAVE_SEARCH_API_KEY": b"brave-synthetic-not-real", "SERP_DEV_KEY": b"serp-synthetic-not-real"})
 
     def test_the_price_list_goes_with_the_run_even_empty_so_the_host_s_own_is_never_read(self):
         ex = self.run_it()

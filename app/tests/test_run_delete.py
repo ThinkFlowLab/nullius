@@ -2,19 +2,24 @@
 folder, its roots and parsed jobs in every workspace, the judgements of its
 jobs - unless a copy of a job is still found, or a root cannot be read - and
 its host copy when asked; never a launch with a run still going, nor a folder
-that is not a run's."""
+that is not a run's. A run goes by one rename into ``.deleting``; a Delete killed
+at any point leaves it whole, or there, finished at the next start (``sweep``)."""
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
-from nullius import execution, hosts, workspace
+from nullius import execution, hosts, identity, trash, workspace
 from nullius.judge import store
 from nullius.runs import parse
 
@@ -185,7 +190,10 @@ class RunDelete(unittest.TestCase):
             if threading.current_thread() is preview:
                 paused.set(); resume.wait(10)
             return real(*a, **k)
-        preview = threading.Thread(target=lambda: execution.deletion(["r1"], self.home, self.root))
+        def asked():
+            with contextlib.suppress(OSError):          # the run gone by the end of its look
+                execution.deletion(["r1"], self.home, self.root)
+        preview = threading.Thread(target=asked)
         with patch.object(workspace, "_write_cache", late):
             preview.start()
             self.assertTrue(paused.wait(10))
@@ -264,16 +272,9 @@ class RunDelete(unittest.TestCase):
     def test_a_run_that_stays_keeps_the_judgements_of_its_jobs(self):
         uid = self.judged(self.jobs, "job-a")
         r2 = os.path.dirname(self.run_("r2"))                                          # a copy of job-a, deleted with r1
-        real = shutil.rmtree
-
-        def fails(path, *a, **k):
-            if os.path.realpath(path) == os.path.realpath(os.path.join(r2, "jobs")):
-                os.remove(os.path.join(r2, "jobs", "job-a", "config.json"))           # its jobs in part: its identity read now is another
-                raise PermissionError(13, "Permission denied", path)
-            return real(path, *a, **k)
-        with patch.object(execution.shutil, "rmtree", fails):
+        with patch.object(trash.os, "rename", self.refusing(r2, 13, "Permission denied")):
             got = execution.delete(["r1", "r2"], self.home, self.root)
-        self.assertEqual((got["stays"], got["kept"]), (["r2"], [f"r2 stays in {os.path.realpath(r2)}: Permission denied"]))
+        self.assertEqual((got["stays"], got["kept"]), (["r2"], [f"r2 stays in {os.path.realpath(r2)}: Permission denied, its owner or root can remove it"]))
         self.assertTrue(store.job_dirs(self.data, [uid]))
         with self.subTest("a root that cannot be listed when they are decided"), \
                 patch.object(execution, "_copies", side_effect=PermissionError(13, "Permission denied")):
@@ -319,15 +320,22 @@ class RunDelete(unittest.TestCase):
         execution.delete(["r1"], self.home, self.root)
         self.assertEqual(store.job_dirs(self.a.dir, ["job-a"]), [])
 
+    def going(self, name, state="running", **kw):
+        """The run *name*, recorded, and going in this process: live only for what a process holds."""
+        self.run_(name, state=state, **kw)
+        ex = next(e for e in execution.recorded_runs(self.root, look=True) if e.plan.name == name)
+        execution.EXECUTIONS[ex.id] = ex
+        return ex
+
     def test_a_run_still_going_is_refused(self):
         for state in execution.ALIVE:
             with self.subTest(state=state):
-                self.run_("live", state=state)
+                self.going("live", state)
                 with self.assertRaisesRegex(ValueError, f"live is {state}: stop it"):
                     execution.delete(["r1", "live"], self.home, self.root)
                 self.assertTrue(os.path.isdir(os.path.join(self.root, "live")))
                 self.assertTrue(os.path.isdir(os.path.join(self.root, "r1")))                # nothing of the launch goes
-        self.run_("s1", host="ubuntu@10.0.0.4"); self.run_("s2", state="running", host="ubuntu@10.0.0.5")
+        self.run_("s1", host="ubuntu@10.0.0.4"); self.going("s2", host="ubuntu@10.0.0.5")
         calls = []
         with self.assertRaisesRegex(ValueError, "^s2 is running: stop it before you delete it$"):
             execution.delete(["s1", "s2"], self.home, self.root, copies={"ubuntu@10.0.0.4"}, run=lambda argv, timeout: calls.append(argv))
@@ -432,93 +440,331 @@ class RunDelete(unittest.TestCase):
         self.assertEqual(workspace.load(self.home, "d").roots, [])                     # both runs left it, neither wrote it back
         self.assertEqual(store.job_dirs(ws.dir, ["L-shard-1of2", "L-shard-2of2"]), [])
 
+    @staticmethod
+    def refusing(folder, code, why):
+        """``os.rename`` refusing to move *folder*, as the kernel does: nothing moved."""
+        real = os.rename
+        def rename(src, dst, *a, **k):
+            if os.path.realpath(src) == os.path.realpath(folder):
+                raise OSError(code, why, src)
+            return real(src, dst, *a, **k)
+        return rename
+
     def test_a_folder_that_cannot_go_is_said_and_its_run_kept_whole(self):
         self.run_("s1", host="ubuntu@10.0.0.4"); self.run_("s2", host="ubuntu@10.0.0.5")
-        real = execution._remove_run
-        def remove(path):
-            if os.path.basename(path) == "s2":
-                raise PermissionError(13, "Permission denied", path)
-            return real(path)
+        s2 = os.path.realpath(os.path.join(self.root, "s2"))
         calls = []
-        with patch.object(execution, "_remove_run", remove):
+        with patch.object(trash.os, "rename", self.refusing(s2, 13, "Permission denied")):
             gone = execution.delete(["s1", "s2"], self.home, self.root, copies={"ubuntu@10.0.0.4", "ubuntu@10.0.0.5"},
                                     run=lambda argv, timeout: calls.append(argv[-2]) or (0, ""))
-        s2 = os.path.realpath(os.path.join(self.root, "s2"))
-        self.assertEqual((gone["stays"], gone["kept"]), (["s2"], [f"s2 stays in {s2}: Permission denied"]))
+        self.assertEqual((gone["stays"], gone["kept"]), (["s2"], [f"s2 stays in {s2}: Permission denied, its owner or root can remove it"]))
         self.assertEqual(calls, ["ubuntu@10.0.0.4"])                                     # s2's host copy stays with it
         self.assertFalse(os.path.exists(os.path.join(self.root, "s1"))); self.assertTrue(os.path.isdir(s2))
 
-    def stays_listed_and_deletes_again(self, name, allow, kept):
-        folder = os.path.join(self.root, name)
-        self.assertEqual(execution.delete([name], self.home, self.root)["stays"], [name])
-        self.assertEqual([k for k in kept if not os.path.exists(os.path.join(folder, k))], [])
-        execution.EXECUTIONS.clear(); execution.restore(self.root)
-        self.assertIn(name, [e.plan.name for e in execution.EXECUTIONS.values()])
-        allow()
-        self.assertEqual(execution.delete([name], self.home, self.root)["stays"], [])
+    def test_a_rename_refused_keeps_the_run_whole_and_deletes_again(self):
+        folder = os.path.realpath(os.path.join(self.root, "r1"))
+        whole = sorted(os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs)
+        for code, why in ((18, "Invalid cross-device link"), (16, "Device or resource busy"), (1, "Operation not permitted")):
+            with self.subTest(why=why):
+                with patch.object(trash.os, "rename", self.refusing(folder, code, why)):
+                    self.assertEqual(execution.delete(["r1"], self.home, self.root)["stays"], ["r1"])
+                self.assertEqual(sorted(os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs), whole)
+                self.assertEqual([w.name for w, _ in workspace.holding(self.home, folder)], ["a", "b"])   # its roots too
+                self.assertEqual(trash.entries("run", execution._env(os.path.realpath(self.root), self.home)), [])
+        self.assertEqual(execution.delete(["r1"], self.home, self.root)["stays"], [])
         self.assertFalse(os.path.exists(folder))
 
     @unittest.skipIf(os.geteuid() == 0, "root removes a read-only folder's files")
-    def test_a_removal_stopped_part_way_keeps_the_record_and_deletes_again(self):
-        job = os.path.join("jobs", "job-a", "config.json")
-        for i, locked in enumerate(("jobs", "", os.pardir)):                             # a file in its jobs, its folder, the runs root
-            with self.subTest(locked=locked):
-                name = f"p{i}"; self.run_(name)
-                folder = os.path.realpath(os.path.join(self.root, name, locked))
-                os.chmod(folder, 0o555)                                                  # as a root-owned container's output
-                self.addCleanup(lambda f=folder: os.path.isdir(f) and os.chmod(f, 0o755))
-                kept = [execution.RECORD] + ([] if locked == "jobs" else [job])          # a folder whose entries cannot go: nothing goes
-                self.stays_listed_and_deletes_again(name, lambda: os.chmod(folder, 0o755), kept)
+    def test_files_that_cannot_go_wait_in_deleting_and_go_at_the_next_start(self):
+        jobs = os.path.realpath(self.jobs)
+        os.chmod(jobs, 0o555)                                                            # as a root-owned container's output
+        got = execution.delete(["r1"], self.home, self.root)
+        env = execution._env(os.path.realpath(self.root), self.home)
+        [entry] = trash.entries("run", env)
+        os.chmod(os.path.join(entry, "jobs"), 0o755)
+        self.assertEqual((got["stays"], got["kept"]), ([], [f"the files of r1 stay in {entry}: Permission denied; Nullius removes them at its next start"]))
+        self.assertEqual([e.plan.name for e in execution.recorded_runs(self.root)], [])        # deleted: listed nowhere
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertEqual(trash.entries("run", env), [])
 
-    def test_a_refused_sticky_removal_keeps_the_run_whole(self):
-        folder = os.path.realpath(os.path.join(self.root, "r1"))
-        whole = [os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs]
-        real, refusing = os.rmdir, [True]
-        def rmdir(path, *a, **k):
-            if refusing and path == folder:                                              # full or empty, as the kernel does under
-                raise PermissionError(1, "Operation not permitted", path)               # a sticky runs root another user owns
-            real(path, *a, **k)
-        with patch.object(execution.os, "rmdir", rmdir):
-            self.stays_listed_and_deletes_again("r1", refusing.clear, whole)
+    @unittest.skipIf(os.geteuid() == 0, "root removes a read-only folder's files")
+    def test_a_workspace_s_files_that_cannot_go_wait_in_deleting_and_go_at_the_next_start(self):
+        os.chmod(self.b.jobs_dir, 0o555)
+        kept = []
+        self.assertTrue(workspace.delete(self.home, "b", kept))
+        [entry] = trash.entries("workspace", execution._env(os.path.realpath(self.root), self.home))
+        os.chmod(os.path.join(entry, "jobs"), 0o755)
+        self.assertEqual(kept, [f"the files of b stay in {entry}: Permission denied; Nullius removes them at its next start"])
+        self.assertFalse(os.path.exists(os.path.join(entry, "workspace.json")))          # gone with what could go
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertFalse(os.path.exists(entry))
 
-    def test_a_file_that_cannot_go_after_a_script_went_keeps_the_record_whole(self):
-        parts = [{"id": i, "label": i, "script": f"printf '{i}\r{i}'"} for i in "abcdefgh"]   # a carriage return, kept as it is
-        ex = execution.Execution(execution.Plan(name="p", script="printf 'p\rp'", parts=parts), root=self.root)
-        ex.state = "done"; ex._save()
-        folder = os.path.join(self.root, "p")
-        with open(os.path.join(folder, "aux.sh"), "wb") as fh:
-            fh.write("printf 'café\r'\n".encode("latin-1"))                             # not UTF-8
-        scripts = {n: open(os.path.join(folder, n), "rb").read() for n in os.listdir(folder) if n.endswith(".sh")}
-        real, gone, refusing = os.unlink, [], [True]
-        def unlink(path, *a, **k):
-            if refusing and any(n.endswith(".sh") for n in gone):
-                raise PermissionError(13, "Permission denied", path)                  # the next file once a script went
-            real(path, *a, **k); gone.append(os.path.basename(path))
-        def allow():
-            self.assertEqual({n: open(os.path.join(folder, n), "rb").read() for n in scripts}, scripts)   # as they were written
-            refusing.clear()
-        with patch.object(execution.os, "unlink", unlink), patch.object(execution.os, "remove", unlink):
-            self.stays_listed_and_deletes_again("p", allow, [execution.PLAN, execution.RECORD, *scripts])
+    def test_a_run_a_workspace_still_lists_waits_in_deleting_and_is_taken_out_at_the_next_start(self):
+        r1 = os.path.realpath(os.path.join(self.root, "r1"))
+        with patch.object(workspace, "forget", side_effect=PermissionError(13, "Permission denied")):
+            got = execution.delete(["r1"], self.home, self.root)
+        self.assertEqual(got["kept"][:2], [f"workspace {n} still lists {r1}: Permission denied; Nullius takes it out at its next start" for n in "ab"])
+        [entry] = trash.entries("run", execution._env(os.path.realpath(self.root), self.home))
+        self.assertTrue(os.path.isfile(os.path.join(entry, execution.RECORD)))            # what the next start finds it by
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertEqual((workspace.holding(self.home, r1), os.path.exists(entry)), ([], False))
 
-    def test_a_file_gone_since_the_listing_counts_as_removed(self):
-        folder = os.path.dirname(self.jobs)
-        saving = os.path.join(folder, ".0.part"); _write_json(saving, {})               # a save of the record, under way
-        real = os.scandir
-        def scandir(path=".", *a):
-            listed = real(path, *a)
-            if path != folder:
-                return listed
-            with listed:
-                entries = list(listed)
-            os.replace(saving, os.path.join(folder, execution.RECORD))                  # the save completes once the folder is listed
-            return contextlib.nullcontext(entries)
-        remove = execution._remove_run
-        def removing(path):                                                             # the folder listed by the removal itself
-            with patch.object(execution.os, "scandir", scandir):
-                return remove(path)
-        with patch.object(execution, "_remove_run", removing):
-            self.assertEqual(execution.delete(["r1"], self.home, self.root)["stays"], [])
-        self.assertFalse(os.path.exists(folder))
+
+class Live(unittest.TestCase):
+    """Delete refused while anything it covers is live, from what a process holds alone."""
+    setUp, run_, going = RunDelete.setUp, RunDelete.run_, RunDelete.going
+
+    def test_a_job_being_rerun_refuses_the_delete_until_its_lock_goes(self):
+        lock = os.path.join(self.jobs, "job-a", ".work", "rerun.lock")
+        os.makedirs(os.path.dirname(lock))
+        with open(lock, "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)                                             # `nullius standard rerun` on it
+            with self.assertRaisesRegex(ValueError, "^r1 has a job being rerun: delete it once that is done$"):
+                execution.delete(["r1"], self.home, self.root)
+            self.assertTrue(os.path.isfile(os.path.join(self.root, "r1", execution.RECORD)))
+        self.assertEqual(execution.delete(["r1"], self.home, self.root)["stays"], [])     # its process ended: not live
+
+    def test_a_run_copying_its_job_back_refuses_the_delete(self):
+        ex = self.going("r2", state="done")
+        go = threading.Event()
+        ex._copying = threading.Thread(target=go.wait, args=(10,)); ex._copying.start()
+        self.addCleanup(go.set)
+        with self.assertRaisesRegex(ValueError, "^r2 is copying its job back: delete it once that is done$"):
+            execution.delete(["r2"], self.home, self.root)
+        go.set(); ex._copying.join(10)
+        self.assertEqual(execution.delete(["r2"], self.home, self.root)["stays"], [])
+
+    def test_a_record_left_running_by_a_process_that_ended_is_not_live(self):
+        self.run_("r2", state="running")                                                 # no process follows it here
+        self.assertEqual(execution.delete(["r2"], self.home, self.root)["stays"], [])
+
+    def test_a_workspace_with_a_run_going_is_not_deleted(self):
+        ex = self.going("r2")
+        ex.workspace = "c"
+        with self.assertRaisesRegex(ValueError, "^c stays: its run r2 is running. Delete it once that has ended.$"):
+            workspace.delete(self.home, "c")
+        self.assertIsNotNone(workspace.load(self.home, "c"))
+        ex.state = "done"
+        self.assertTrue(workspace.delete(self.home, "c"))
+
+    def test_deleting_is_hidden_from_every_listing(self):
+        env = execution._env(os.path.realpath(self.root), self.home)
+        with patch.object(trash, "remove", side_effect=OSError(13, "Permission denied")):       # left in .deleting
+            execution.delete(["r1"], self.home, self.root)
+        self.assertEqual(len(trash.entries("run", env)), 1)
+        self.assertEqual([e.plan.name for e in execution.recorded_runs(self.root)], [])
+        self.run_("r2")
+        self.assertEqual(execution._scanned(self.home, os.path.realpath(self.root)), [*workspace.walked(workspace.load(self.home, "a")),
+                         *workspace.walked(workspace.load(self.home, "c")), os.path.join(os.path.realpath(self.root), "r2", "jobs")])
+        with patch.object(trash, "remove", side_effect=OSError(13, "Permission denied")):
+            workspace.delete(self.home, "b")
+        self.assertEqual(len(trash.entries("workspace", env)), 1)
+        self.assertEqual(sorted(w.name for w in workspace.list_all(self.home)), ["a", "c"])
+        self.assertEqual(sorted(w.name for w in workspace.every(self.home)), ["a", "c"])
+
+
+# A Delete killed at one point, in a process of its own: os._exit, as a kill leaves it.
+KILLED = """
+import os, shutil, sys
+sys.path.insert(0, sys.argv[1])
+from unittest.mock import patch
+from nullius import execution, trash, workspace
+from nullius.judge import store
+kind, root, home, data, point = sys.argv[2:7]
+die = lambda *a, **k: os._exit(9)
+def after(real, n=1):
+    calls = []
+    def call(*a, **k):
+        real(*a, **k); calls.append(1)
+        if len(calls) >= n:
+            os._exit(9)
+    return call
+points = {
+    "intent": (os, "rename", die),                                      # its intent written, not moved
+    "moved": (execution, "_detach", die),                               # in .deleting, still in its workspaces
+    "detached": (execution, "_forget_judgements", die),                 # out of them, its judgements still there
+    "judged": (store, "remove", after(store.remove)),                   # one judgement folder of two gone
+    "files": (trash.shutil, "rmtree", after(shutil.rmtree)),            # its jobs gone, its records still there
+    "ws-moved": (workspace, "finish", die),                             # a workspace in .deleting, its judgements in it
+    "ws-kept": (workspace.shutil, "move", after(shutil.move)),          # one of its two judgement folders archived
+    "ws-files": (os, "unlink", lambda p, *a, unlink=os.unlink, **k:     # its files gone, workspace.json too, its intent left
+                 os._exit(9) if os.path.basename(str(p)) == trash.INTENT else unlink(p, *a, **k)),
+}
+with patch.object(store, "home", return_value=data), patch.object(*points[point]):
+    if kind == "run":
+        execution.delete(["r1"], home, root)
+    else:
+        workspace.delete(home, "b")
+sys.exit(0)
+"""
+
+
+class KilledDelete(unittest.TestCase):
+    """A kill at each point of a Delete leaves the run whole under its name, or in
+    ``.deleting`` and finished at the next start, as an uninterrupted Delete leaves it;
+    each cleanup step, run again on what a kill left, ends the same."""
+    setUp, run_, judged, uid = RunDelete.setUp, RunDelete.run_, RunDelete.judged, RunDelete.uid
+
+    def kill(self, kind, point):
+        app = os.path.dirname(os.path.dirname(os.path.abspath(execution.__file__)))
+        done = subprocess.run([sys.executable, "-c", KILLED, app, kind, self.root, self.home, self.data, point],
+                              capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 9, done.stderr)
+
+    def entries(self, kind):
+        return trash.entries(kind, execution._env(os.path.realpath(self.root), self.home))
+
+    def test_a_run_killed_at_each_step_is_whole_or_finished_at_the_next_start(self):
+        r1 = os.path.realpath(os.path.join(self.root, "r1"))
+        for point in ("intent", "moved", "detached", "judged", "files"):
+            with self.subTest(point=point):
+                if not os.path.isdir(r1):
+                    self.jobs = self.run_("r1")
+                    for ws in (self.a, self.b):
+                        workspace.add_roots(workspace.load(self.home, ws.name), [self.jobs])
+                uid = self.judged(self.jobs, "job-a")
+                store.save(self.data, uid, "t0", {"questions": "v", "answers": {"q": 1}}, lane="llm")   # two folders
+                self.kill("run", point)
+                if point == "intent":                                                   # whole under its name, listed
+                    self.assertEqual(self.entries("run"), [])
+                    self.assertIn("r1", [e.plan.name for e in execution.recorded_runs(self.root)])
+                    self.assertEqual(sorted(w.name for w, _ in workspace.holding(self.home, r1)), ["a", "b"])
+                    self.assertEqual(execution.sweep(self.root, self.home), [])
+                    execution.delete(["r1"], self.home, self.root)
+                else:                                                                   # in .deleting, listed nowhere
+                    self.assertEqual(len(self.entries("run")), 1)
+                    self.assertFalse(os.path.exists(r1))
+                    self.assertEqual([e.plan.name for e in execution.recorded_runs(self.root)], [])
+                    self.assertEqual(execution.sweep(self.root, self.home), [])         # the next start
+                self.assertEqual(self.entries("run"), [])
+                self.assertEqual(workspace.holding(self.home, r1), [])
+                self.assertEqual(store.job_dirs(self.data, [uid]), [])
+                self.assertEqual(execution.sweep(self.root, self.home), [])             # again: nothing left to do
+
+    def test_a_run_killed_before_its_judgements_keeps_those_a_copy_needs(self):
+        uid = self.judged(self.jobs, "job-a")
+        twin = os.path.join(self.tmp, "twin"); shutil.copytree(os.path.join(self.jobs, "job-a"), os.path.join(twin, "job-a"))
+        workspace.create(self.home, [twin], label="d")
+        self.kill("run", "detached")
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertTrue(store.job_dirs(self.data, [uid]))                                 # a copy is in d
+        self.assertEqual(self.entries("run"), [])
+
+    def test_a_run_killed_before_its_judgements_goes_though_a_workspace_root_is_missing(self):
+        uid = self.judged(self.jobs, "job-a")
+        away = os.path.join(self.tmp, "unplugged"); os.makedirs(away)
+        workspace.create(self.home, [away], label="d"); os.rmdir(away)
+        self.kill("run", "detached")
+        self.assertEqual(execution.sweep(self.root, self.home), [f"Judgements of r1 kept because {away}, a root of workspace d, cannot be found"])
+        self.assertTrue(store.job_dirs(self.data, [uid]))
+        self.assertEqual(self.entries("run"), [])                                         # its files do not wait for the root
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+
+    def archived(self):
+        kept = os.path.join(self.data, "judgements-of-deleted-workspaces")
+        return sorted(os.path.relpath(os.path.join(d, f), os.path.join(kept, os.path.relpath(d, kept).split(os.sep)[0]))
+                      for d, _, fs in os.walk(kept) for f in fs if f.endswith(".json")) if os.path.isdir(kept) else []
+
+    def test_a_workspace_killed_at_each_step_keeps_every_judgement(self):
+        whole = sorted(os.path.relpath(os.path.join(d, f), self.b.dir) for r in store.ROOTS.values()
+                       for d, _, fs in os.walk(os.path.join(self.b.dir, r)) for f in fs if f.endswith(".json"))
+        for point in ("ws-moved", "ws-kept", "ws-files"):
+            with self.subTest(point=point):
+                if os.path.isdir(os.path.join(self.data, "judgements-of-deleted-workspaces")):
+                    shutil.rmtree(os.path.join(self.data, "judgements-of-deleted-workspaces"))
+                if workspace.load(self.home, "b") is None:
+                    self.b = workspace.create(self.home, [self.jobs], label="b")
+                    for job in ("job-a", "job-b"):
+                        store.save(self.b.dir, job, "t0", {"questions": "v", "answers": {"q": 1}})
+                        store.save(self.b.dir, job, "t0", {"questions": "v", "answers": {"q": 1}}, lane="llm")
+                self.kill("workspace", point)
+                self.assertIsNone(workspace.load(self.home, "b"))
+                self.assertEqual(len(self.entries("workspace")), 1)
+                self.assertEqual(execution.sweep(self.root, self.home), [])
+                self.assertEqual(self.entries("workspace"), [])
+                self.assertEqual(self.archived(), whole)                                  # none lost, none twice
+                self.assertEqual(execution.sweep(self.root, self.home), [])
+
+    def test_an_entry_whose_intent_cannot_be_read_is_left_whole_and_said(self):
+        self.kill("run", "moved")
+        [entry] = self.entries("run")
+        os.remove(os.path.join(entry, trash.INTENT))
+        self.assertEqual(execution.sweep(self.root, self.home), [f"{entry} is left as it is: what it was cannot be read"])
+        self.assertTrue(os.path.isfile(os.path.join(entry, execution.RECORD)))
+        self.assertEqual(sorted(w.name for w, _ in workspace.holding(self.home, os.path.join(os.path.realpath(self.root), "r1"))), ["a", "b"])
+
+
+class Copies(unittest.TestCase):
+    """Judgements are never dropped while a copy of their job may still need them (#824)."""
+    setUp, run_, judged = RunDelete.setUp, RunDelete.run_, RunDelete.judged
+
+    def twin(self):
+        twin = os.path.join(self.tmp, "twin"); shutil.copytree(os.path.join(self.jobs, "job-a"), os.path.join(twin, "job-a"))
+        return twin
+
+    def test_a_root_that_goes_and_comes_back_during_the_scan_keeps_them_and_says_why(self):
+        uid = self.judged(self.jobs, "job-a")
+        twin = self.twin(); workspace.create(self.home, [twin], label="d")
+        real = parse.find_job_dirs
+        def moved_meanwhile(roots, *a, **k):                                             # listed, then gone at the parser's look
+            os.rename(twin, twin + ".away")
+            try:
+                return real(roots, *a, **k)
+            finally:
+                os.rename(twin + ".away", twin)
+        with patch.object(execution.parse, "find_job_dirs", moved_meanwhile):
+            got = execution.delete(["r1"], self.home, self.root)
+        self.assertTrue(store.job_dirs(self.data, [uid]))
+        self.assertEqual([k for k in got["kept"] if k.startswith("Judgements kept")], [f"Judgements kept because {twin} cannot be read: No such file or directory"])
+
+    def test_a_copy_registered_during_the_scan_is_found_before_they_go(self):
+        uid = self.judged(self.jobs, "job-a")
+        twin, real = self.twin(), execution._copies
+        def registered_meanwhile(*a, **k):
+            found = real(*a, **k)
+            if not workspace.load(self.home, "d"):
+                workspace.create(self.home, [twin], label="d")                            # outside the lock: the scan missed it
+            return found
+        with patch.object(execution, "_copies", registered_meanwhile):
+            got = execution.delete(["r1"], self.home, self.root)
+        self.assertTrue(store.job_dirs(self.data, [uid]))
+        self.assertEqual([k for k in got["kept"] if k.startswith("Judgements kept")], [])
+
+    def test_a_profile_held_longer_than_a_deadline_is_waited_for_and_they_go(self):
+        uid = self.judged(self.jobs, "job-a")
+        env, real, taken = execution._env(os.path.realpath(self.root), self.home), execution._copies, threading.Event()
+        def hold():                                                                      # as `nullius migrate --apply` does
+            with identity.held(env=env):
+                taken.set(); time.sleep(0.3)
+        def held_meanwhile(*a, **k):
+            found = real(*a, **k)
+            threading.Thread(target=hold).start(); self.assertTrue(taken.wait(10))
+            return found
+        with patch.object(execution, "_copies", held_meanwhile), patch.object(execution.ondisk, "deadline", lambda: time.monotonic() + 0.05):
+            got = execution.delete(["r1"], self.home, self.root)
+        self.assertEqual(([k for k in got["kept"] if k.startswith("Judgements kept")], store.job_dirs(self.data, [uid])), ([], []))
+
+
+class Leftovers(unittest.TestCase):
+    """What a launch killed after its decision leaves in the runs folder (#809)."""
+    setUp, run_ = RunDelete.setUp, RunDelete.run_
+
+    def test_a_decision_no_mark_names_goes_at_the_next_start(self):
+        root = os.path.realpath(self.root)
+        stray, named = os.path.join(root, ".launch-" + "a" * 32), os.path.join(root, ".launch-" + "c" * 32)
+        half = os.path.join(root, "." + "b" * 32 + ".part")
+        _write_json(stray, {"token": "a" * 32, "state": "committed"}); _write_json(half, {})
+        _write_json(named, {"token": "c" * 32, "state": "committed"})
+        _write_json(os.path.join(root, "r2", execution.RESERVED), {"decision": named, "token": "c" * 32})
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertEqual([os.path.exists(p) for p in (stray, half, named)], [False, False, True])
+
+    def test_every_decision_stays_while_a_mark_cannot_be_read(self):
+        root = os.path.realpath(self.root)
+        stray = os.path.join(root, ".launch-" + "a" * 32); _write_json(stray, {"token": "a" * 32, "state": "committed"})
+        os.makedirs(os.path.join(root, "r2", execution.RESERVED))                        # not a file: what it names is unknown
+        self.assertEqual(execution.sweep(self.root, self.home), [])
+        self.assertTrue(os.path.exists(stray))
 
 
 class RunSize(unittest.TestCase):

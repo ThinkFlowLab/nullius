@@ -34,7 +34,7 @@ class AgentGrid(unittest.TestCase):
     def test_its_greying_is_the_builders_for_every_benchmark(self):
         st = self.schema()
         offered = {o["key"] for o in st["agents"] + st["modules"]}
-        for b in st["benchmarks"]:
+        for b in (b for b in st["benchmarks"] if not b.get("suite")):     # a suite's grid greys by suites.plan (test_suite_routes)
             with self.subTest(b["key"]):
                 _, cards = self.grid(b["key"])
                 fits = {k: v for k, v in st["fits"][b["key"]].items() if k in offered}

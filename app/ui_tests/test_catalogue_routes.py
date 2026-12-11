@@ -228,6 +228,28 @@ class BenchmarkPage(PageCase):
         self.assertNotIn("std-proof-part", row("TeleQnA · Lite"))
         self.assertIn("no answer at all: must score nothing", row("TeleQnA · Lite"))
 
+    def test_the_lists_cut_from_one_wait_under_it_and_open_where_they_carry_more(self):
+        cuts = lambda html: re.search(r'<tr class="std-proofcuts">.*?</details></td></tr>', html, re.S)
+        # GAIA: its three levels repeat what All levels proves, so they wait closed under its row
+        gaia = self.page_html("gaia")
+        self.assertIn("<summary>Detail (3 cuts)</summary>", cuts(gaia).group(0))
+        self.assertNotIn("<details open>", cuts(gaia).group(0))
+        for level in ("1", "2", "3"):
+            self.assertIn('<th scope="row">Validation · Level %s<' % level, cuts(gaia).group(0))
+        folded = re.sub(r'<tr class="std-proofcuts">.*?</details></td></tr>', "", gaia, flags=re.S)
+        self.assertIn('<th scope="row">Validation · All levels<', folded)                  # the whole is the row
+        self.assertNotIn('<th scope="row">Validation · Level 1<', folded)                  # a cut has none of its own
+        # Terminal-Bench 2.0: All 89 tasks is not run and Eight tasks that build fast is proven, so the detail opens
+        tb = cuts(self.page_html("terminal-bench")).group(0)
+        self.assertIn("<details open>", tb)
+        self.assertIn('<th scope="row">Eight tasks that build fast<', tb)
+        self.assertIn("<summary>Detail (1 cut)</summary>", cuts(self.page_html("terminal-bench-pro")).group(0))
+        # OSWorld1: Small failed the nop its All tasks never ran, and a failure is never folded away
+        osw = cuts(self.page_html("osworld1")).group(0)
+        self.assertIn("<details open>", osw)
+        self.assertIn('class="std-proof std-proof-no"', osw)
+        self.assertNotIn("std-proofcuts", self.page_html("simpleqa"))                      # no cuts: the table as it was
+
     def test_a_benchmark_on_both_runners_opens_the_builder(self):
         self.assertEqual(self.route_case("swe-bench-verified"), "multi-route")
         html, text = self.page_html("swe-bench-verified"), self.page("swe-bench-verified")

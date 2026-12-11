@@ -195,7 +195,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `n_input_tokens` | Prompt tokens for the trial; Usage falls back to trial totals when trajectory accounting is unavailable. | measured | any |
 | `n_cache_tokens` | Prompt tokens read from cache, excluding cache writes: a subset, never added to input tokens. | measured | any |
 | `cost_usd` | The cost `result.json` records: on Harbor, priced by the agent from its own table; on a standard run, the relay's record: the provider's own figure where its reply carried one, else an estimate from the user's price list (Settings, Model prices) for exactly that model name. A benchmark option's embeddings are the run's, never a trial's. None recorded reads —, never `$0.00`. | derived | any |
-| `n_steps / n_tool_calls` | Trajectory steps and tool calls; empty placeholder calls are not counted. | measured | any |
+| `n_steps / n_tool_calls` | The agent's own steps (not the user's or system's messages) and tool calls; empty placeholder calls are not counted. | measured | any |
 | `exception_type` | What ended the trial, if anything. It decides the infra / agent split. | measured | any |
 | `ended_by` | What ended the agent's work: `agent`, the benchmark's own end, or a limit (`time`, `calls`, `end`). | measured | standard |
 | `n_retries` | Retries a standard run's attempt took, runs again by hand included. | measured | any |
@@ -211,13 +211,22 @@ These fields are stored in the standard's job and trial files ([Run a benchmark]
 | --- | --- | --- | --- |
 | `standard.units_file` | In `config.json`: the units file's name, sha256 and ordered ids, before sharding and the limit. | measured | standard |
 | `standard.task_set` | In the same config: the task set run, with its id, name, hash, ids and version. | measured | standard |
+| `standard.wheels` | In the same config: each wheel of its definition's folder the agent or Module was installed with (`install.wheels`, `path`), its `path` there and its `sha256`. [`rerun`](cli/rerun.md) is refused once the file differs. | measured | standard |
+| `standard.definitions` | In the same config: the sha256 of the benchmark's definition folder (`benchmark`) and of the agent's or Module's (`participant`; a control's and a setup's are the benchmark's), over the files a run sends with it, `proofs.json` aside. [`rerun`](cli/rerun.md) says when one differs. | measured | standard |
+| `standard.network` | In the same config: the run's [network tier](cli/run.md#a-network-tier) (`tier`) and an allowlist's entries (`allow`). In a trial's `result.json`: the tier, and the grants of its unit it narrowed (`narrowed`: `licence`, `preparation`, `web`, `internet`, `check`). Absent with no tier. | measured | standard |
 | `standard.constraints` | In the same config: what the machine allowed the run, when set. Shards may have different machine constraints; merging keeps the first shard's config values. | measured | standard |
 | `standard.served_by` | In the same config: the allowed OpenRouter provider slugs by model, in the order tried. | measured | standard |
 | `standard.reasoning` | In the same config: the reasoning level set by model (`--reasoning`), in place of the caller's own. | measured | standard |
-| `served / standard.served` | In the job's `result.json` and each trial's `result.json`, respectively: answered calls by provider (`calls`), calls naming none (`unnamed`), and each pinned model's `held`. Counts cover every relay route; the job also includes the benchmark's own relay. Tokens and cost are the agent's own calls'. | measured | standard |
+| `served / standard.served` | In the job's `result.json` and each trial's `result.json`, respectively: answered calls by provider (`calls`), calls naming none (`unnamed`), and each pinned model's `held`. Counts cover every relay route; the job also includes the benchmark's own relay. Tokens and cost are the agent's own calls'; each role's are in `standard.roles`. | measured | standard |
 | `held` | `true` when every answered call names an allowed provider, `unknown` for an absent or different name, and `null` for no answered calls. Names are lowercased with spaces as dashes and compared with the slug before `/`; endpoint variants cannot be verified. Merging different pins marks the affected models `unknown`. | inferred | standard |
 | `standard.cut` | The limit that cut a unit its benchmark still scored: `time`, `calls` or `end`. | measured | standard |
 | `request.routing / request.routing_asked / reply.served_by / reply.end / reply.error` | In `agent/calls.jsonl`: routing sent, the caller's routing when replaced, the answering provider, the reply's ending and any error inside a 200 response. | measured | standard |
+| `ttfb / ttft / tpot` | In `agent/calls.jsonl`, for an answered model call, in seconds from the relay sending it on, opening its connection included (a unit's first call at least): to the reply's headers; to the first streamed piece, reasoning included when the provider streams it; per output token after the first, from the first piece or the start of reasoning to the last piece, over every output token, reasoning included (over the answer alone when the reply counts reasoning its stream gives no sign of). `null`, never 0, for a reply not streamed; `tpot` also for a reply in one piece or with no token count. | measured | standard |
+| `reasoning_time / stall / pieces` | Beside them: seconds from the start of reasoning (its first streamed piece, or the stream announcing it when earlier) to the first piece of the answer; the longest wait between two pieces; the pieces the reply came in. `null` when not streamed, or with nothing to time. Few pieces understate `tpot`; so does reasoning shown late that the stream did not announce. On the local backend and Boat, units share the relay's process: work there (many streams at once, large prompts) lengthens `stall` and `ttft`, and moves a short reply's `tpot` either way. A caller slow to read a reply larger than its buffers lengthens `stall` and `tpot`. | measured | standard |
+| `request_id / reply.id` | The provider's names for a call, to find it in its logs: its `x-request-id` or `request-id` reply header, and the reply's own `id`. | measured | standard |
+| `reply.timing` | What the server says the call took, in seconds, each as that server defines it: `queue`, `ttft`, `generation`, `itl` (vLLM's per-request metrics), `queue`, `prompt`, `completion`, `total` (Groq, Cerebras), `prompt`, `generation` (llama.cpp). Absent when the reply says none. | measured | standard |
+| `agent_result.latency` | In a trial's `result.json`: `ttfb`, `ttft`, `reasoning`, `tpot`, `stall` and `duration` (the whole call, the one a reply not streamed has), each `n`, `mean`, `p50` and `p99` in seconds over the agent's calls that measured it (a 200 holding an error left out), and `unmeasured`, its answered calls with no `ttft`: not streamed, or a stream with no piece. A job's, and a comparison's, are over every call of their trials. | derived | standard |
+| `standard.roles` | In a trial's `result.json`, by who called a model: `agent`, `side` (its side models' calls, among the agent's), `judge`, `simulator`. Each: the model calls its provider answered (`calls`: a 200 with no error inside; a background call read again is none), their `input`, `output` and `cached` tokens, `cost_usd` and `cost_from`, and `latency` as above. A role with no answered call is absent. A job's By role adds its trials' up, each mean over the role's calls. | derived | standard |
 
 ## Trajectory metrics, inside a single run {#trajectory}
 
@@ -235,7 +244,7 @@ These fields are stored in the standard's job and trial files ([Run a benchmark]
 | `cache` | Cache reads ÷ every input token. Anthropic-style usage has its writes rebuilt from prompt growth; the file's own ratio shows when it differs. | inferred | any |
 | `steps[].dur` | Seconds until the next step opened. | derived | any |
 | `has_step_clock` | False when the step timestamps span under a second. Step durations and time to first edit are then left out, not shown as zeros. | derived | any |
-| `total_reasoning_tokens` | `None` when nothing reports it: "not reported" and "zero reasoning" are different claims. | measured | any |
+| `total_reasoning_tokens` | `None` when nothing reports it: "not reported" and "zero reasoning" are different claims. A standard trial's is the sum over its calls, `None` at 0. | measured | any |
 | `last_agent_message` | The agent's closing message. | measured | any |
 
 ## Trace metrics, per-span clocks when a capture exists {#trace}
@@ -311,6 +320,8 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 The Leaderboard reads one workspace's completed runs of catalogue agents.
 Controls, example agents, preparing or running jobs and standalone Module
 results do not count. Agent versions and execution setups are separate rows.
+A catalogue agent with no run here is a row only when *Agents never run* is
+*Show*, and is never ranked.
 
 **Labels.** A benchmark's `labels.json`, beside its definition, gives its tasks
 their axes: capabilities and domains. A rule labels the whole benchmark, one
@@ -323,6 +334,24 @@ copy, from the most recent run that holds it, in the scores, N and coverage, at
 the versions the map was checked at. A variant, another context size or
 language, is never mapped and counts apart. Each axis is defined under [Leaderboard axes](#leaderboard-axes); an axis's name on
 the page, and the command's text, give its definition.
+
+**Suite.** Scoped to one version of a suite (*Suite* in the page's *Scoring*
+dialog, `--suite KEY@VERSION` on the command, *Leaderboard* on the suite's
+page), the board counts the tasks of its list alone, whichever run of the
+workspace evaluated them: a run of the same tasks outside the suite counts.
+
+- The *Suite* line counts every task of the suite, whatever is hidden, the
+  view, the axes or the other rows. A member a suite run records as Unsupported
+  for its agent, and a task it did not measure, are misses: every row has one
+  denominator. It ranks the rows, in either view; Overall is not ranked there.
+- It says how many tasks are supported (every task but the Unsupported ones),
+  Unsupported, and unmeasured (supported, no verdict: a setup error, a hidden
+  run, for example).
+- *Suite adjusted*: the rates over the supported tasks, an unmeasured one a miss.
+- A member the suite gives its own procedure is Unsupported for every agent:
+  its run is in no agent's row.
+- A judge or user simulator on a provider of its own is no other row there.
+- Outside a suite's scope nothing is Unsupported.
 
 **Function.** The scoring function, in the page's *Scoring* dialog and
 `--function` on the command. One is active; the other two keep their saved
@@ -365,7 +394,7 @@ Columns only show and hide: they change no score, N or rank.
 | View | Reads | Ranked |
 | --- | --- | --- |
 | Shared tasks (default) | The tasks every compared row evaluated | Yes |
-| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference |
+| Every task (not comparable) | Each row's own tasks | Never: no rank, medal or difference; on a suite's board the Suite line still ranks the rows |
 
 - **N** under a column head is the number of shared tasks on that axis. At
   N = 0 the cell says "0 shared" and has no rate. One row with a disjoint set of
@@ -385,7 +414,7 @@ Columns only show and hide: they change no score, N or rank.
   never listed) and pass^3.
 - **Selection.** Axes, benchmark versions and runs can be left out, in the
   *Scoring* dialog. The page's address carries the selection, the rows, the view, the family and measure
-  shown and the unchecked-labels mode.
+  shown, the unchecked-labels mode and whether agents never run are shown.
 
 Time and cost are means per attempt over the observed trials of the tasks
 counted, each with its own count. Steps and Tool calls load later from trajectories on the page; the

@@ -151,12 +151,20 @@ class JobShow(Scratch):
         from dataclasses import asdict
         from tests.test_parse import IDENTITY, SCORED, SECRET as OPTION_SECRET, standard_job
         standard_job(self.tmp, "scored", [1.0, 0.5, 0.0, None], bench=SCORED)
+        for folder, firsts in (("t-0__u0000", (0.1, 0.2, 0.3)), ("t-1__u0001", (1.0,))):      # the calls two of its trials kept
+            os.makedirs(os.path.join(self.tmp, "scored", folder, "agent"), exist_ok=True)
+            with open(os.path.join(self.tmp, "scored", folder, "agent", "calls.jsonl"), "w") as f:
+                f.writelines(json.dumps({"status": 200, "t0": 5.0, "t1": 7.0, "ttft": first, "tpot": None}) + "\n" for first in firsts)
         out = self.sh("runs.cli", "show", self.tmp, "scored", "--json")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn(OPTION_SECRET, out.stdout + out.stderr)              # the option filed under a credential's name
         doc = json.loads(out.stdout)
         self.assertEqual(doc["identity"], dict(IDENTITY, served={"calls": {"DeepInfra": 4}, "unnamed": 0, "held": {"m-1": True}}))
-        self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"]), (0.5, 0.375, {}))
+        self.assertEqual((doc["mean_score"], doc["mean_score_planned"], doc["complement"], doc["narrowed"], doc["by_role"]),
+                         (0.5, 0.375, {}, {}, []))
+        # its latency is over every call of its trials (the middle of the four), never a mean of each trial's own
+        self.assertEqual(doc["latency"], {"ttft": {"n": 4, "mean": 0.4, "p50": 0.25, "p99": 0.979},
+                                          "duration": {"n": 4, "mean": 2.0, "p50": 2.0, "p99": 2.0}, "unmeasured": 0})
         # Every earlier field keeps the parsed value, including each trial's details.
         job = parse.load_all([self.tmp])[0]
         self.assertEqual(doc["score_summary"], job.score_summary)
@@ -165,12 +173,60 @@ class JobShow(Scratch):
         before.update(runs_cli.job_row(job), harbor_label=job.harbor_label)
         for trial, raw in zip(job.trials, before["trials"]):
             raw.update(outcome_label=trial.outcome_label, ended_label=trial.ended_label, is_infra=trial.is_infra,
-                       is_regression=trial.is_regression, has_trace=trial.has_trace)
+                       is_regression=trial.is_regression, has_trace=trial.has_trace, by_role=[])
         before = json.loads(json.dumps(before, default=lambda value: value.isoformat()))
-        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement"}  # each checked above
+        apart = {"identity", "mean_score", "mean_score_planned", "score_summary", "complement", "latency", "narrowed", "by_role"}  # each checked above
         self.assertEqual({k: v for k, v in doc.items() if k not in apart}, {k: v for k, v in before.items() if k not in apart})
-        self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n",
-                      self.sh("runs.cli", "show", self.tmp, "scored").stdout)
+        text = self.sh("runs.cli", "show", self.tmp, "scored").stdout
+        self.assertIn("  mean score 0.50 over the trials scored · 0.38 over the 4 planned\n", text)
+        self.assertIn("  latency:\n    Duration: 4 calls · mean 2.00s · p50 2.00s · p99 2.00s\n"          # the whole call, then what it holds
+                      "      TTFT: 4 calls · mean 400.00ms · p50 250.00ms · p99 979.00ms\n", text)
+        self.assertNotIn("network:", text)                                    # a run with no tier says none
+        self.assertNotIn("wheel:", text)                                      # nor a wheel it was not installed with
+        self.assertNotIn("by role:", text)                                    # its agent alone called
+        # a run held to a network tier: what it narrowed and what a trial's proxy refused, as its pages say them
+        narrow = standard_job(self.tmp, "narrow", [1.0, 0.0], backend="container", network={"tier": "model"},
+                              narrowed={"tier": "model", "narrowed": ["web"]},
+                              wheels=[{"path": "dist/fake-1.2-py3-none-any.whl", "sha256": "ab" * 32}])
+        os.makedirs(os.path.join(narrow, "t-0__u0000", ".work", "relay"))
+        with open(os.path.join(narrow, "t-0__u0000", ".work", "relay", "egress.log"), "w") as f:
+            f.write(json.dumps({"event": "refused", "host": "example.com", "port": 443, "why": "not listed"}) + "\n"
+                    + json.dumps({"event": "quiet", "refused": 2000}) + "\n")          # its proxy said no later refusal
+        doc = json.loads(self.sh("runs.cli", "show", self.tmp, "narrow", "--json").stdout)
+        self.assertEqual((doc["identity"]["network"], doc["narrowed"]), ({"tier": "model"}, {"web": 2}))
+        self.assertIn("  wheel: fake-1.2-py3-none-any.whl abababababab\n"       # the wheel it was installed with, as the page's Wheel row
+                      "  network: Model only · narrowed: Public web (2 trials)\n", self.sh("runs.cli", "show", self.tmp, "narrow").stdout)
+        self.assertIn("  network: Model only · narrowed: Public web\n    Agent example.com:443: refused 1\n    Later refusals were not recorded\n",
+                      self.sh("runs.cli", "show", self.tmp, "narrow", "t-0__u0000").stdout)
+        trial = json.loads(self.sh("runs.cli", "show", self.tmp, "narrow", "t-0__u0000", "--json").stdout)
+        self.assertEqual(trial["traffic"], {"rows": [{"phase": "Agent", "host": "example.com", "port": 443, "allowed": 0, "refused": 1, "unreachable": 0}],
+                                            "notes": ["Later refusals were not recorded"]})
+        self.assertNotIn("traffic", doc["trials"][0])                     # a trial's own, read when it is shown
+        # with no tier the record still has its heading: a job whose trials alone say what was narrowed, a trial's proxy rows
+        loose = standard_job(self.tmp, "loose", [1.0], backend="container", narrowed={"tier": "model", "narrowed": ["web"]})
+        os.makedirs(os.path.join(loose, "t-0__u0000", "agent"), exist_ok=True)
+        with open(os.path.join(loose, "t-0__u0000", "agent", "egress.log"), "w") as f:
+            f.write(json.dumps({"event": "allowed", "host": "pypi.org", "port": 443}) + "\n")
+        self.assertIn("  network: narrowed: Public web (1 trial)\n", self.sh("runs.cli", "show", self.tmp, "loose").stdout)
+        with open(os.path.join(loose, "t-0__u0000", "result.json")) as f:
+            result = json.load(f)
+        del result["standard"]["network"]
+        with open(os.path.join(loose, "t-0__u0000", "result.json"), "w") as f:
+            json.dump(result, f)
+        self.assertIn("\n  network:\n    Agent pypi.org:443: allowed 1\n", self.sh("runs.cli", "show", self.tmp, "loose", "t-0__u0000").stdout)
+        # a judged run: what its judge's calls came to beside its agent's, as its pages' By role table says them
+        judge = [{"status": 200, "model": "j-1", "path": "/chat/completions", "t0": 5.0, "t1": 8.0, "ttft": None, "cost_usd": 0.25,
+                  "cost_from": "provider", "reply": {"usage": {"input": 40, "output": 5}}}]
+        standard_job(self.tmp, "judged", [1.0, 0.0], cost=0.01, role_calls={"judge": judge})
+        doc = json.loads(self.sh("runs.cli", "show", self.tmp, "judged", "--json").stdout)
+        self.assertEqual([(r["label"], r["calls"], r["input"], r["output"], r["cost_usd"], r["ttft"], r["duration"]) for r in doc["by_role"]],
+                         [("Agent", 2, 20, 4, 0.02, None, None), ("Judge", 2, 80, 10, 0.5, None, 3.0)])
+        self.assertEqual(doc["trials"][0]["roles"]["judge"]["cost_usd"], 0.25)
+        lines = ("  by role:\n    Agent: {n} call{s} · input {i} · output {o} · cost ${a} · mean TTFT — · mean duration —\n"
+                 "    Judge: {n} call{s} · input {j} · output {p} · cost ${c} · mean TTFT — · mean duration 3.00s\n")
+        self.assertIn(lines.format(n=2, s="s", i=20, o=4, a="0.0200", j=80, p=10, c="0.5000"), self.sh("runs.cli", "show", self.tmp, "judged").stdout)
+        self.assertIn(lines.format(n=1, s="", i=10, o=2, a="0.0100", j=40, p=5, c="0.2500"),
+                      self.sh("runs.cli", "show", self.tmp, "judged", "t-0__u0000").stdout)
 
     def test_a_job_folder_of_several_agents_gives_its_views_as_its_page_does(self):
         job = os.path.join(self.tmp, "pair")
@@ -296,6 +352,15 @@ class TrialShow(Scratch):
         self.assertEqual(doc["trial"]["exception_message"], "401 for api_key=[REDACTED]")
         self.assertIsNone(doc["trajectory"])
         self.assertEqual(doc["steps"], [])
+
+    def test_the_usage_line_says_the_reasoning_tokens_its_trajectory_counts_among_the_output(self):
+        agent = os.path.join(errored_job(self.tmp), "task-a__x1", "agent")
+        os.makedirs(agent)
+        with open(os.path.join(agent, "trajectory.json"), "w", encoding="utf-8") as fh:
+            json.dump({"schema_version": "ATIF-v1.6", "steps": [{"step_id": 1, "source": "agent", "message": "ok"}],
+                       "final_metrics": {"extra": {"total_reasoning_tokens": 7}}}, fh)
+        out = self.sh("runs.cli", "show", self.tmp, "errored-job", "task-a__x1")
+        self.assertIn(" (reasoning 7) · cost", out.stdout)
 
     def test_a_credential_in_the_trajectory_is_redacted_on_the_way_out(self):
         # a synthetic trajectory whose message, tool name, target and
@@ -430,6 +495,14 @@ class CompareScoredRuns(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  Category 2\s+0\.25\s+0\.75$")
         self.assertRegex(text, r"(?m)^  Solved\s+—\s+—$")
         self.assertIn("scored 0.50", text)
+        self.assertNotIn("Wheel", text)                                       # no run installed one
+        view = self.runs()
+        view.jobs[0].identity["wheels"] = [{"path": "dist/bot-1-py3-none-any.whl", "sha256": "ab" * 32}]
+        self.assertEqual([c["wheels"] for c in compare_cli.document(view)["runs"]], [view.jobs[0].identity["wheels"], []])
+        out = io.StringIO()
+        with redirect_stdout(out):
+            compare_cli._print(view)
+        self.assertRegex(out.getvalue(), r"(?m)^  Model\s.*\n  Wheel\s+abababababab\s+—$")      # each run's build, as the page's row
 
 
 class CompareCounts(unittest.TestCase):
@@ -446,6 +519,24 @@ class CompareCounts(unittest.TestCase):
             compare_cli._print(view)
         self.assertRegex(out.getvalue(), r"(?m)^  Infra errors\s+0\s+0$")
         self.assertRegex(out.getvalue(), r"(?m)^  Broke tests\s+0\s+—$")
+
+    def test_the_latency_rows_are_over_the_calls_of_the_trials_compared(self):
+        from nullius.compare import comparison
+        from tests.test_comparison import job, selected, timed, trial
+        tmp = tempfile.mkdtemp(prefix="nullius-compare-latency-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        kept = lambda name, firsts: timed(os.path.join(tmp, name), firsts)
+        slow = job([trial("a", dir=kept("slow-a", (0.2, 0.4))), trial("b", dir=kept("slow-b", (3.0,)))], job_id="slow")
+        fast = job([trial("a", dir=kept("fast-a", (0.1,)))], job_id="fast")
+        whole, matched = (comparison.build(selected(slow, fast), cohort) for cohort in ("whole", "matched"))
+        p50 = lambda view: [c["totals"]["ttft_p50"] for c in compare_cli.document(view)["runs"]]
+        self.assertEqual((p50(whole), p50(matched)), ([0.4, 0.1], [0.3, 0.1]))      # task b's call leaves with its trial
+        out = io.StringIO()
+        with redirect_stdout(out):
+            compare_cli._print(matched)
+        self.assertRegex(out.getvalue(), r"(?m)^  TTFT p50\s+300\.00ms\s+100\.00ms$")
+        self.assertRegex(out.getvalue(), r"(?m)^  Duration p99\s+2\.00s\s+2\.00s$")
+        self.assertNotIn("TPOT", out.getvalue())                                      # no call measured it: no row
 
 
 if __name__ == "__main__":

@@ -48,6 +48,7 @@
           {% if install.python %}<div><dt>Python</dt><dd>{{ install.python }}</dd></div>{% endif %}
           {% if install.project %}<div><dt>Project</dt><dd><code>{{ install.project }}{% if install.extras %}[{{ install.extras|join(', ') }}]{% endif %}</code></dd></div>{% endif %}
           {% for label, packages in [('npm', install.get('npm', [])), ('pip', install.get('pip', []))] %}{% if packages %}<div><dt>{{ label }}</dt><dd>{% for package in packages %}<code>{{ package }}</code>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>{% endif %}{% endfor %}
+          {% if install.wheels %}<div><dt>Wheels</dt><dd>{% for w in install.wheels %}<code>{{ (w.path or w.url).split('/')|last }}</code>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>{% endif %}
           {% for index in install.get('indexes', []) %}<div><dt>Package index</dt><dd><code>{{ index.packages|join(', ') }}</code><small>{{ index.url }}</small></dd></div>{% endfor %}
           {% if install.prefetch %}<div><dt>Models</dt><dd>{% for model in install.prefetch %}<code>{{ model }}</code>{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>{% endif %}
         </dl>

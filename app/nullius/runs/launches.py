@@ -10,7 +10,8 @@ this order:
   Harbor has not written yet.
 - **Inferred, for everything else** — an imported tree, a job run by hand: runs on the same dataset whose start is within
   ``WINDOW_SEC`` of the launch's first run are one launch. A run with no start
-  time at all is a launch of its own.
+  time at all is a launch of its own. A suite's member (config ``standard.suite``)
+  is never inferred: its launch id names the whole suite run, so it groups by that alone.
 
 Either way, the shards of one launch of the Nullius standard - jobs whose
 config names the same ``launch`` id (``Job.launch_id``), each run on a machine
@@ -156,6 +157,7 @@ def group(jobs, records: dict | None = None, window: float = WINDOW_SEC, folders
         out.append(Launch(f"run:{key}", "record", _dataset_of(written), _earliest(written) or _launched_at(launched),
                           [j.job_id for j in written], pending, name, ids, dirs))
     rest = sorted((j for j in jobs if spot(j) not in placed), key=_start_key)
+    by_launch_id: set[str] = set()               # a suite run's launches: no other run joins them by dataset and time
     for j in rest:
         dataset = getattr(j, "questions_from", "") or j.dataset
         lid = _launch_id(j)
@@ -164,10 +166,14 @@ def group(jobs, records: dict | None = None, window: float = WINDOW_SEC, folders
         if home is not None:                     # a shard of a launch placed already
             _join(home, [j], [], dirs)
             continue
-        home = next((l for l in out if l.source == "inferred" and l.dataset == dataset and l.started and j.started_at
-                     and 0 <= (j.started_at - l.started).total_seconds() <= window), None)
+        suite = bool(getattr(j, "suite", None))
+        home = None if suite else next((l for l in out if l.source == "inferred" and l.key not in by_launch_id
+                                        and l.dataset == dataset and l.started and j.started_at
+                                        and 0 <= (j.started_at - l.started).total_seconds() <= window), None)
         if home is None:
             out.append(Launch(f"inferred:{j.job_id}", "inferred", dataset, j.started_at, [j.job_id], launch_ids={lid} - {""}, dirs=dirs))
+            if suite:
+                by_launch_id.add(out[-1].key)
         else:
             home.job_ids.append(j.job_id)
             home.launch_ids |= {lid} - {""}

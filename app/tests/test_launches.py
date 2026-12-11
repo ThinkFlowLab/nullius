@@ -11,8 +11,9 @@ from nullius.runs import launches as L
 T0 = datetime(2026, 9, 19, 11, 29, tzinfo=timezone.utc)
 
 
-def job(job_id, minutes=None, dataset="tau3-bench"):
-    return SimpleNamespace(job_id=job_id, dataset=dataset, started_at=None if minutes is None else T0 + timedelta(minutes=minutes))
+def job(job_id, minutes=None, dataset="tau3-bench", launch_id="", suite=None):
+    return SimpleNamespace(job_id=job_id, dataset=dataset, started_at=None if minutes is None else T0 + timedelta(minutes=minutes),
+                           launch_id=launch_id, suite=suite or {})
 
 
 class MergedSources(unittest.TestCase):
@@ -70,6 +71,14 @@ class Group(unittest.TestCase):
         self.assertEqual([l.job_ids for l in out][0], ["started"])
         self.assertEqual(sorted(l.job_ids[0] for l in out[1:]), ["never-a", "never-b"])
         self.assertEqual(out[1].prefix, out[1].job_ids[0])                                     # one run: its own name
+
+    def test_a_suite_run_is_its_launch_id_alone(self):
+        member = {"key": "mini", "version": "2026-12"}
+        jobs = [job("a__gsm8k.test", 0, "test", "a", member), job("a__simpleqa.all", 5, "all", "a", member),
+                job("b__gsm8k.test", 10, "test", "b", member), job("plain-agent", 12, "test"), job("plain-nop", 14, "test")]
+        out = L.group(jobs)
+        self.assertEqual(sorted(l.job_ids for l in out), [["a__gsm8k.test", "a__simpleqa.all"], ["b__gsm8k.test"], ["plain-agent", "plain-nop"]])
+        self.assertEqual(sorted(l.title for l in out), ["a", "b", "plain-*"])
 
     def test_every_job_lands_in_exactly_one_launch(self):
         jobs = [job(f"j{k}", k * 7, dataset="ds" + str(k % 2)) for k in range(12)]

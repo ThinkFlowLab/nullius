@@ -10,12 +10,39 @@
 
 {# The label filter's chips. Built from the *unfiltered* tree, so a hidden label
    keeps the chip that brings it back. #}
-{% macro facet_chips(facets, filt, chart_filter, url) %}
-<div class="legend facets">
-  {% for f in facets %}
-  <a class="chip k-{{ f.kind }}{% if f.hidden %} off{% endif %}"
-     href="{{ url(filt.toggled_name(f.name), chart_filter) }}"
-     title="{{ 'Show' if f.hidden else 'Leave out' }} the {{ f.count }} span{{ '' if f.count == 1 else 's' }} labelled “{{ f.name }}”">{{ f.name }} <b>{{ f.count }}</b></a>
+{% macro facet_chip(f, filt, chart_filter, url) %}
+<a class="chip k-{{ f.kind }}{% if f.hidden %} off{% endif %}" data-name="{{ f.name }}"
+   href="{{ url(filt.toggled_name(f.name), chart_filter) }}"
+   title="{{ 'Show' if f.hidden else 'Leave out' }} the {{ f.count }} span{{ '' if f.count == 1 else 's' }} labelled “{{ f.name }}”">{{ f.name }} <b>{{ f.count }}</b></a>
+{%- endmacro %}
+
+{# One row per kind. A kind with a time breakdown category names it as a link
+   that turns off every other category's labels, as its chip there does; labels
+   sharing a first word fold into one chip that opens on its labels. #}
+{% macro facet_chips(groups, facets, filt, chart_filter, url) %}
+<div class="facet-groups">
+  {% for g in groups %}
+  <div class="facet-group k-{{ g.kind }}{% if g.hidden %} all-off{% endif %}">
+    <div class="facet-head small">
+      {% if g.category %}<a href="{{ url(filt.showing(g.category, facets), chart_filter) }}"
+        title="{{ 'Show every label again' if filt.shows(g.category, facets) else 'Turn off every label that is not ' ~ g.name }}"><b>{{ g.name }}</b></a>
+      {% else %}<b>{{ g.name }}</b>{% endif %}
+      <span class="muted">{{ g.count }}</span>
+    </div>
+    <div class="legend facets">
+      {% for it in g.items %}
+      {% if it.facets is defined %}
+      <details class="facet-fold" data-fold="{{ g.kind }} {{ it.word }}"{% if it.mixed %} open{% endif %}>
+        <summary class="chip k-{{ g.kind }}{% if it.hidden %} off{% endif %}"
+                 title="{{ it.facets|length }} labels starting “{{ it.word }}”">{{ it.word }}
+          <span class="faint">{{ it.facets|length }} labels</span> <b>{{ it.count }}</b></summary>
+        <a class="chip k-{{ g.kind }}{% if it.hidden %} off{% endif %}" href="{{ url(filt.toggled_names(it.names), chart_filter) }}">{{ 'Show all' if it.hidden else 'Leave all out' }}</a>
+        {% for f in it.facets %}{{ facet_chip(f, filt, chart_filter, url) }}{% endfor %}
+      </details>
+      {% else %}{{ facet_chip(it, filt, chart_filter, url) }}{% endif %}
+      {% endfor %}
+    </div>
+  </div>
   {% endfor %}
 </div>
 {% endmacro %}
@@ -33,12 +60,7 @@
   <div class="charts">
     {% for c in charts.items %}
     <figure class="chart" id="chart-{{ c.key }}">
-      <figcaption><b>{{ c.title }}</b> <span class="muted small">{{ c.subtitle }}</span>
-        {% if c.head %}
-        <span class="ch-head"><span class="ch-value">{{ c.head.ns|nsround if c.head.ns is not none else c.head.text }}</span>
-          <span class="ch-unit">{{ c.head.unit }}{% if c.head.lo_ns is not none %} {{ c.head.lo_ns|nsround }}–{{ c.head.hi_ns|nsround }}{% endif %}</span></span>
-        {% endif %}
-      </figcaption>
+      <figcaption><b>{{ c.title }}</b></figcaption>
       <div class="chart-plot" role="group" aria-label="{{ c.title }}: {{ c.subtitle }}">
         <div class="ch-area">
           {# Stretched to the column (`none`): `non-scaling-stroke` keeps every line one weight
@@ -75,7 +97,7 @@
                 <b>{{ col.share or (col.count ~ (' span' if col.count == 1 else ' spans')) }}</b>
                 <span class="ch-tip-sub">{{ col.lo_ns|nsround }}–{{ col.hi_ns|nsround }}{% if col.share %} · {{ col.count }} span{{ '' if col.count == 1 else 's' }}{% endif %}</span>
                 {% if col.segs|length > 1 or col.segs[0].kind %}
-                {% for b in col.segs|reverse %}<span class="ch-tip-row"><i class="ch-key k-{{ b.kind }}"></i><b>{{ b.ns|nsdur if col.share else b.count }}</b> {{ b.kind }}</span>{% endfor %}
+                {% for b in col.segs|reverse %}<span class="ch-tip-row"><i class="ch-key k-{{ b.kind }}"></i><b>{{ b.ns|nsdur if col.share else b.count }}</b> {{ b.kind|kind_name }}</span>{% endfor %}
                 {% endif %}
               </div>
             </div>
@@ -105,14 +127,14 @@
       </div>
       {# A control, not a key: each chip drops its kind from *this* chart and the
          chart rescales to what is left. Its own query key, because it changes
-         one chart and not the trace — the waterfall, the breakdown and
-         save-trace are all blind to it. #}
+         one chart and not the trace — the waterfall and the breakdown
+         are blind to it. #}
       {% if c.kinds %}
       <div class="legend chart-legend">
         {% for k in c.kinds %}
         <a class="chip k-{{ k.kind }}{% if k.off %} off{% endif %}"
            href="{{ url(filt, chart_filter.toggled(c.key, k.kind)) }}#chart-{{ c.key }}"
-           title="{{ 'Draw' if k.off else 'Leave out' }} the {{ k.n }} {{ k.kind }} span{{ '' if k.n == 1 else 's' }} in this chart; the trace itself is untouched">{{ k.kind }} <b>{{ k.n }}</b></a>
+           title="{{ 'Draw' if k.off else 'Leave out' }} the {{ k.n }} {{ k.kind|kind_name }} span{{ '' if k.n == 1 else 's' }} in this chart; the trace itself is untouched">{{ k.kind|kind_name }} <b>{{ k.n }}</b></a>
         {% endfor %}
         {% if c.hidden_kinds %}
         <a class="chip clear" href="{{ url(filt, chart_filter.cleared(c.key)) }}#chart-{{ c.key }}"
@@ -121,17 +143,15 @@
       </div>
       {% endif %}
       {% if c.key_kinds|length > 1 %}
-      <div class="legend chart-legend chart-key">{% for k in c.key_kinds %}<span class="chip k-{{ k.kind }}">{{ k.kind }}</span>{% endfor %}</div>
+      <div class="legend chart-legend chart-key">{% for k in c.key_kinds %}<span class="chip k-{{ k.kind }}">{{ k.kind|kind_name }}</span>{% endfor %}</div>
       {% endif %}
       {% if c.note %}<p class="muted small chart-note">{{ c.note }}</p>{% endif %}
     </figure>
     {% endfor %}
   </div>
-  <p class="muted small chart-foot">Call durations, not a timeline. Their sum ({{ charts.summed_ns|nsdur }}) is not wall time: calls overlap and leave gaps.
-    {% if charts.note %}{{ charts.note }}{% endif %}
-    {% if chart_filter.active %}
-    <a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>
-    {% endif %}</p>
+  {% if chart_filter.active %}
+  <p class="muted small chart-foot"><a class="linkish" href="{{ url(filt, chart_filter.cleared()) }}">Draw every kind again <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a></p>
+  {% endif %}
   {% else %}
   <p class="muted" style="margin:0">
     {% if empty_note %}{{ empty_note }}

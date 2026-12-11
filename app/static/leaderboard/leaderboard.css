@@ -49,6 +49,8 @@
 .lb-who b { display: block; font-weight: 600; color: var(--text); white-space: normal; overflow-wrap: anywhere; }
 .lb-who small { display: block; color: var(--text-faint); font-size: .75rem; white-space: normal; overflow-wrap: anywhere; }
 .lb-overall { display: inline-block; font-weight: 600; color: var(--text); padding: 2px 5px; border: 1.5px solid transparent; cursor: help; }
+/* a suite's board ranks by its Suite cell, which opens no evidence */
+.lb-table td[data-col="suite"] .lb-overall { cursor: default; }
 .lb-bar { display: block; height: 4px; width: 68px; max-width: 100%; margin: 4px auto 0; border-radius: 2px; background: var(--surface-2); }
 .lb-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .32s cubic-bezier(.2,.7,.2,1); }
 .lb-chip { display: inline-block; min-width: 46px; padding: 4px 7px; border-radius: 6px; font-weight: 600; cursor: help; --lb-chip: color-mix(in oklab, var(--lb-chip-hi) calc(var(--lb-t, 0) * 100%), var(--lb-chip-lo)); background: var(--lb-chip); color: var(--lb-chip-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent); }
@@ -113,8 +115,10 @@
 @media (min-width: 900px) { .lb-chart-pair { grid-template-columns: 1fr 1fr; gap: 0; } .lb-chart-pair > :first-child { padding-right: 36px; } .lb-chart-pair > * + * { border-top: 0; border-left: 1px solid var(--border); padding: 0 0 0 36px; } }
 
 /* strips */
-.lb-srow { display: grid; grid-template-columns: 104px minmax(0, 1fr) 42px; gap: 10px; align-items: center; height: 38px; font-size: .88rem; }
-.lb-srow > :last-child { line-height: 1.15; }
+/* the name column fits a card's longest word, so a name wraps but is never under its track; one column for the card keeps its tracks aligned */
+[data-chart^="strips-"] { display: grid; grid-template-columns: minmax(104px, min-content) minmax(0, 1fr) 42px; column-gap: 10px; }
+.lb-srow { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; gap: 10px; align-items: center; height: 38px; font-size: .88rem; }
+.lb-srow > :is(:first-child, :last-child) { line-height: 1.15; }
 .lb-srow > :first-child { text-align: right; cursor: help; }
 .lb-srow > :last-child { font-weight: 600; color: var(--text); }
 .lb-srow small { display: block; color: var(--series-2); font-weight: 500; font-size: .72rem; line-height: 1; }
@@ -123,7 +127,6 @@
 .lb-track i { width: 8px; height: 8px; margin: -4px; border-radius: 50%; background: var(--lb-grey); cursor: pointer; }
 .lb-track i.lb-me { width: 13px; height: 13px; margin: -6.5px; background: var(--accent); box-shadow: 0 0 0 2px var(--surface); z-index: 2; }
 .lb-track i:is(:hover, :focus-visible) { transform: scale(1.5); outline: none; }
-.lb-track u { top: 0; bottom: 0; border-left: 1.5px dashed var(--text-dim); }
 .lb-track em { width: 11px; height: 11px; margin: -5.5px; transform: rotate(45deg); background: var(--series-2); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; z-index: 3; }
 
 /* radars */
@@ -139,8 +142,8 @@
 .lb-chart-pair svg .lb-label:is(:hover, :focus-within) .lb-me { fill: var(--accent); }
 .lb-chart-pair svg .lb-me { fill: var(--text); font-weight: 600; }
 .lb-chart-pair svg .lb-versus { fill: var(--series-2); }
-.lb-wedge { fill: var(--accent); opacity: .14; }
-.lb-radar-line { fill: none; stroke: var(--accent); stroke-width: 2; }
+.lb-wedge { fill: var(--accent); opacity: .14; pointer-events: none; }
+.lb-radar-line { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
 .lb-radar-line.lb-comparison { stroke: var(--series-2); stroke-dasharray: 4 4; }
 .lb-point { fill: var(--accent); cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform 150ms; outline: none; }
 .lb-point.lb-comparison { fill: var(--series-2); cursor: default; }
@@ -191,7 +194,7 @@ tr:hover .lb-medal .lb-disc { animation: lb-glow .9s ease-in-out .25s; }
   .lb-picks .lb-pick { flex: 1 1 100%; }
   .lb-picks select, .lb-picks .ui-select-trigger { flex: 1; width: auto; }
   .lb-picks > .muted { display: none; }
-  .lb-srow { grid-template-columns: 96px minmax(0, 1fr) 40px; }
+  [data-chart^="strips-"] { grid-template-columns: minmax(96px, min-content) minmax(0, 1fr) 40px; }
 }
 @media (max-width: 380px) {
   /* a narrow phone: tighter cells and a smaller logo keep Overall whole and a name on one line */

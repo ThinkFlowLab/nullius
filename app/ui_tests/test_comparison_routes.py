@@ -724,6 +724,28 @@ class ScoredRunsCompared(unittest.TestCase):
         self.assertEqual([g["group"] for g in a.score_by_group], ["1", "2"])
 
 
+class LatencyCompared(unittest.TestCase):
+    """The Latency rows read each column's calls as the command's totals do, the lower one best."""
+
+    def test_the_latency_rows_say_what_the_command_says_and_none_measured_is_no_row(self):
+        import os, tempfile
+        from nullius.compare import cli as compare_cli
+        from nullius.runs import parse
+        from tests.test_comparison import timed
+        from web import compare as web_compare
+        tmp = tempfile.TemporaryDirectory(prefix="nullius-compare-latency-")
+        self.addCleanup(tmp.cleanup)
+        a = job([trial("a", dir=timed(os.path.join(tmp.name, "slow"), (0.2, 0.4)))], job_id="slow")
+        b = job([trial("a", dir=timed(os.path.join(tmp.name, "fast"), (0.1,)))], job_id="fast")
+        rows = {r["label"]: r for r in web_compare.summary_rows([a, b])}
+        self.assertEqual(rows["TTFT p50"]["cells"], ["300.00ms", "100.00ms"])
+        for name, label in (("ttft_p50", "TTFT p50"), ("ttft_p99", "TTFT p99"), ("duration_p50", "Duration p50")):
+            self.assertEqual(rows[label]["cells"], [parse.lasted(compare_cli.latency_of(j)[name]) for j in (a, b)], label)
+        self.assertIn("best", rows["TTFT p50"]["classes"][1])
+        self.assertNotIn("TPOT p50", rows)                                             # no call measured it
+        self.assertFalse({"TTFT p50", "Duration p50"} & {r["label"] for r in web_compare.summary_rows([job([trial("a")]), job([trial("a")])])})
+
+
 class ChartAxes(unittest.TestCase):
     """Every axis of every chart kind writes its ticks in one format, each label its own, within the metric's range;
     the origin keeps its unit and drops its decimals, and a rate or a token count takes the fewest decimals."""

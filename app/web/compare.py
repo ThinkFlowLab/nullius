@@ -7,7 +7,8 @@ from functools import partial
 from itertools import zip_longest
 from flask import abort, flash, g, has_request_context, jsonify, redirect, render_template, request, url_for
 from nullius.traces import behavior, charts, trace, trajectory
-from nullius.runs import classify, failure_analysis
+from nullius.compare import cli as compare_cli
+from nullius.runs import classify, failure_analysis, parse
 from nullius.runs import verifier
 from nullius import charts as figures
 from nullius import workspace
@@ -177,6 +178,11 @@ def summary_rows(jobs, baseline=True):
         scored.append(row("score_" + re.sub(r"\W+", "_", str(g).lower()), f"{by.capitalize()} {g}", ["—" if m is None else f"{m:.2f}" for m in means], means, "higher",
                           f"The mean score of the parts with {by} {g}", unit=SCORE))
     cached = [_ratio(j.total_cache_tokens, j.total_input_tokens) for j in jobs]
+    # how fast each column's model answered, over the calls of its trials: a row where one measured it
+    timed, names = [compare_cli.latency_of(j) for j in jobs], {key: label for key, label, _ in parse.LATENCY}
+    latency = [row(name, f"{names[key]} {stat}", ["—" if t[name] is None else parse.lasted(t[name]) for t in timed],
+                   [t[name] for t in timed], "lower", unit=parse.lasted)
+               for name, key, stat in compare_cli.LATENCY if any(t[name] is not None for t in timed)]
     # a count only where the benchmark reads held tests, as the Runs page shows it
     broke = [j.n_regressions if j.reports_regressions else None for j in jobs]
     return [
@@ -225,6 +231,7 @@ def summary_rows(jobs, baseline=True):
                 [f"{j.duration_min:.0f}m" if j.duration_min else "—" for j in jobs],
                 [j.duration_min for j in jobs], "lower", unit=MINUTES),
         ]),
+        *group("Latency", latency),
     ]
 
 
@@ -307,7 +314,7 @@ def compare_detail(row, jobs):
         field("Env / Verify", [fmt_phase(t) for t in row],
              [phase_total(t) for t in row], "lower",
              "Container build / verifier run"),
-        field("Trace steps", [_dash(s.get("steps")) for s in stats],
+        field("Steps", [_dash(s.get("steps")) for s in stats],
              hint="Trajectory steps; not ranked, fewer isn't inherently better"),
         field("Tool calls", [_dash(s.get("calls")) for s in stats],
              hint="Real calls; writer placeholders excluded; not ranked"),
@@ -370,6 +377,7 @@ def _axis(*units, fewest=False):
 # A row's axis, by its difference's unit, as its cells read: a rate's ticks are rates, a short run's in seconds.
 AXIS = {COUNT: _axis((1, "{}", 0)), SCORE: _axis((1, "{}", 2)), POINTS: _axis((0.01, "{}%", 0), fewest=True),
         MINUTES: _axis((1, "{}m", 0), (1 / 60, "{}s", 0)), filters._usd: _axis((1, "${}", 2)),
+        parse.lasted: _axis((60, "{}m", 0), (1, "{}s", 0), (1e-3, "{}ms", 0), (1e-6, "{}µs", 0)),
         filters._tokens: _axis((1e6, "{}M", 0), (1e3, "{}k", 0), (1, "{}", 0), fewest=True)}
 BOUNDS = {POINTS: (0, 1)}
 
@@ -649,7 +657,7 @@ def trace_panel(t, chart_filter=None):
     """One side's trace on the task page: its charts and strips, or why not.
 
     Reads the producer's own ``trace.json`` unfiltered — the compare page has no
-    ``hide`` control, so there is nothing for a saved view to differ by. The
+    ``hide`` control. The
     charts go through :func:`charts.charts_for`, which is :func:`charts.charts_of`
     over that trace's own samples, so a side here shows the numbers the trial's
     own page shows for it. Each side is loaded on its own and never pooled: two trials never

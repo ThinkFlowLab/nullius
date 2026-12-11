@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from tests.test_comparison import job, trial
-from nullius.leaderboard import board, labels, weighting
+from nullius.leaderboard import board, labels, weighting, weights
 
 KEYS = ("one", "two", "three", "four")
 AGENTS = [{"key": key, "label": key.capitalize(), "_version": "1", "_default": "1"} for key in ("codex", "goose")]
@@ -64,6 +64,12 @@ class Weights(unittest.TestCase):
         patcher = patch.dict(os.environ, NULLIUS_HOME=folder.name)
         patcher.start()
         self.addCleanup(patcher.stop)
+
+    def test_percent_uses_the_same_tie_rounding_as_the_page(self):
+        for value, shown in ((1 / 16, "6.3%"), (5 / 16, "31.3%"), (3 / 16, "18.8%"),
+                             (0.0015, "0.1%"), (1, "100%"), (0, "0%"), (None, "–")):
+            with self.subTest(value=value):
+                self.assertEqual(weights.percent(value), shown)
 
     def test_counts_matrix_and_vector_on_one_board(self):
         # codex shares 8 Memory tasks, 4 resolved: 1/4, 2/2, 0/1 and 1/1; the 4 of ``one`` are Safety's too

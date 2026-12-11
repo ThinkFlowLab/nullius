@@ -23,16 +23,24 @@ runs the check the same way. What it costs is that a download must honour the
 proxy variables and a
 name cannot be resolved inside, which a client using the proxy never needs.
 
+A run's network tier narrows it (``--allow``, ``requirements.network_requirements``):
+only the listed destinations, ``host:port`` each, a ``*.domain`` standing for
+that domain's subdomains; an empty list lets nothing through. A destination not
+listed is refused before its name is resolved, so a refused name asks no DNS.
+
 Run as a file on its own (``python3 egress.py --listen 0.0.0.0:3128``),
 mounted alone into the base image: it imports nothing of this application. One
 JSON line per request on its output (``allowed`` or ``refused``, host and
-port), which the trial keeps (``verifier/egress.log``).
+port; ``why: not listed`` for the tier's refusal; ``quiet`` once after
+``REFUSALS`` refusals, the later ones unsaid), which the trial keeps
+(``verifier/egress.log``).
 """
 from __future__ import annotations
 
 import argparse
 import ipaddress
 import json
+import re
 import socket
 import ssl
 import sys
@@ -41,8 +49,16 @@ from typing import List, Optional, Tuple
 from urllib.parse import urlsplit
 
 HEAD_LIMIT = 65536
+ALLOW: Optional[List[str]] = None       # the run's tier: the only destinations let through; None for any public one
 HOP = ("connection", "proxy-connection", "keep-alive", "proxy-authorization", "te", "trailer", "upgrade")
 REFUSED: tuple = ()     # the machine's own networks, though global (``--refuse``)
+# a destination's name or address as a request may give it: no other character reaches the list, the lookup or the log
+# (a NUL would end the name the lookup reads before the suffix the list read)
+HOST = re.compile(r"[A-Za-z0-9._:-]{1,253}")
+# the refusals a proxy says before it goes quiet about them (said once, ``quiet``): a unit that asks on and on
+# cannot bury what it reached under them, nor make the record too long to keep
+REFUSALS = 2000
+_refused, _counting = 0, threading.Lock()
 
 
 def public(address: str) -> bool:
@@ -55,6 +71,16 @@ def public(address: str) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
         ip = ip.ipv4_mapped
     return ip.is_global and not ip.is_multicast and not any(ip in net for net in REFUSED)
+
+
+def listed(host: str, port: int, allow: List[str]) -> bool:
+    """Whether ``host:port`` is one of ``allow``: the name itself, or a subdomain of a ``*.domain`` entry."""
+    host = host.lower().rstrip(".")
+    for entry in allow:
+        name, _, p = entry.rpartition(":")
+        if p == str(port) and (host == name or name.startswith("*.") and host.endswith(name[1:])):
+            return True
+    return False
 
 
 def resolve(host: str, port: int) -> Tuple[Optional[tuple], List[str]]:
@@ -89,6 +115,15 @@ def _pump(src: socket.socket, dst: socket.socket) -> None:
 
 
 def _say(event: str, **kw) -> None:
+    global _refused
+    if event == "refused":
+        with _counting:
+            _refused += 1
+            said = _refused
+        if said > REFUSALS:
+            if said == REFUSALS + 1:
+                print(json.dumps({"event": "quiet", "refused": REFUSALS}), flush=True)
+            return
     print(json.dumps(dict(event=event, **kw)), flush=True)
 
 
@@ -127,8 +162,13 @@ def target(head: bytes) -> Tuple[str, str, int, bytes, bool]:
     if u.scheme not in ("http", "https") or not u.hostname:
         raise ValueError("an absolute HTTP(S) URL, or CONNECT host:port")
     path = (u.path or "/") + ("?" + u.query if u.query else "")
-    kept = [l for l in lines[1:] if l and l.split(":", 1)[0].strip().lower() not in HOP]
-    out = "\r\n".join([f"{method} {path} {version}"] + kept + ["Connection: close", "", ""])
+    if any("\r" in l or "\n" in l for l in lines):
+        raise ValueError("header lines end with CRLF")
+    # the origin is named by the request's target alone, never by the client's own Host: a listed name's address
+    # may serve other sites too
+    at = (f"[{u.hostname}]" if ":" in u.hostname else u.hostname) + (f":{u.port}" if u.port else "")
+    kept = [l for l in lines[1:] if l and l.split(":", 1)[0].strip().lower() not in (*HOP, "host")]
+    out = "\r\n".join([f"{method} {path} {version}", f"Host: {at}"] + kept + ["Connection: close", "", ""])
     return method, u.hostname, u.port or (443 if u.scheme == "https" else 80), out.encode("iso-8859-1"), u.scheme == "https"
 
 
@@ -139,10 +179,14 @@ def _serve(conn: socket.socket) -> None:
         head, rest = _read_head(conn)
         try:
             method, host, port, origin_head, tls = target(head)
-            if not 0 < port < 65536:
-                raise ValueError("a port")
+            if not 0 < port < 65536 or not HOST.fullmatch(host):
+                raise ValueError("a host and a port")
         except (ValueError, IndexError):
             _reply(conn, "400 Bad Request", "not a proxy request")
+            return
+        if ALLOW is not None and not listed(host, port, ALLOW):
+            _say("refused", host=host, port=port, why="not listed")
+            _reply(conn, "403 Forbidden", f"{host}:{port} is not allowed in this run")
             return
         found, seen = resolve(host, port)
         if found is None:
@@ -186,9 +230,11 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="egress", description=__doc__.split("\n\n")[0])
     ap.add_argument("--listen", required=True, help="address:port to listen on")
     ap.add_argument("--refuse", default="", help="networks to refuse though global, comma-separated")
+    ap.add_argument("--allow", help="only these destinations, host:port each, separated by commas; an empty list for none")
     a = ap.parse_args(argv)
-    global REFUSED
+    global REFUSED, ALLOW
     REFUSED = tuple(ipaddress.ip_network(n, strict=False) for n in a.refuse.split(",") if n)
+    ALLOW = None if a.allow is None else [x for x in a.allow.split(",") if x]
     host, _, port = a.listen.rpartition(":")
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

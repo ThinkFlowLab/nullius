@@ -4,13 +4,15 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 from flask import abort, jsonify, request, url_for
-from nullius import execution, hosts, prerequisites, prices, providers, settings, workspace
+from nullius import execution, hosts, ondisk, prerequisites, prices, providers, settings, workspace
 from nullius.harbor import source as harbor_source
 from nullius.standard.backends import boat
 from nullius.standard.calls import ledger
 from nullius.standard.pages import recipe as standard_recipe
+from nullius.standard.requirements import network_requirements
 from nullius.standard.runner import rerun
 
 from .core import app
@@ -152,7 +154,7 @@ def standard_plans(recipe: dict, out: dict, known) -> tuple:
         plans.append(execution.Plan(name=sh["name"], script=sh["script"], host=host, runner=standard_recipe.HARNESS,
                                     **credentials_for(*run_provider(recipe, out)), roles=roles_for(out), model=out["model"], jobs=sh["jobs"],
                                     parts=sh["parts"], recipe=recipe, docker=bool(out.get("docker")), keyless=bool(out.get("keyless")),
-                                    licences=dict(out.get("licences") or {}) if host else {}))
+                                    licences=(out.get("licences") or {}) if host else {}))
     return plans, ""
 
 
@@ -163,7 +165,7 @@ def _start_standard(recipe: dict, into: str = ""):
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=boat_size_problem, unpriced=unpriced)
+                                  boat_size_problem=boat_size_problem, unpriced=unpriced, endpoint_outside=endpoint_outside)
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # a run of controls calls no model: it is handed no key, so none need be set
@@ -191,6 +193,25 @@ def unpriced(models: list) -> list:
     if time.monotonic() - _PRICED["at"] > 5:     # the builder asks at every keystroke: the list is read at most every five seconds
         _PRICED.update(at=time.monotonic(), rows=prices.table())
     return [m for m in models if m not in _PRICED["rows"]]
+
+
+_OUTSIDE = {}
+
+
+def endpoint_outside(choice: str):
+    """Why an Offline run on this machine refuses a provider's endpoint (``network_requirements.outside``), or
+    None: what its recipe is told at the Where step. The builder asks at every change: an answer is kept a
+    minute, and a name not answered within two seconds is left to the run."""
+    base = providers.record(choice, os.environ)["base"]
+    at, why = _OUTSIDE.get(base, (None, None))
+    if base and (at is None or time.monotonic() - at > 60):
+        said = []
+        asked = threading.Thread(target=lambda: said.append(network_requirements.outside(base)), daemon=True)
+        asked.start()
+        asked.join(2)
+        why = said[0] if said else None
+        _OUTSIDE[base] = (time.monotonic(), why)
+    return why
 
 
 _BOAT = {"at": 0.0, "key": None, "account": {}}
@@ -233,12 +254,10 @@ def begin(plans: list, into: str = "") -> tuple:
     if into:
         dest = os.path.join(shared.WS_HOME, into)
         manifest = os.path.join(dest, "workspace.json")
-        lock = os.path.join(shared.WS_HOME, f".{into}.lock")
         home = os.path.realpath(shared.WS_HOME)
         if any(os.path.islink(path) or os.path.commonpath([home, os.path.realpath(path)]) != home for path in (dest, manifest)):
             return [], "A launch workspace must be inside the workspaces folder and cannot be a symbolic link.", 400
-        if ((os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest))
-                or os.path.islink(lock) or (os.path.exists(lock) and not os.path.isfile(lock))):
+        if (os.path.exists(dest) and not os.path.isdir(dest)) or (os.path.exists(manifest) and not os.path.isfile(manifest)):
             return [], "The launch workspace conflicts with an existing file or folder.", 400
     for plan in plans:
         problem = plan.check()
@@ -393,7 +412,7 @@ def job_rerun(job_id):
                  settle=settle)              # with the record that starts it, as the run holds the cap then
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 409
-    except execution.Unreadable as e:
+    except (execution.Unreadable, ondisk.Busy) as e:
         return jsonify(ok=False, error=f"{e}. Nothing was started."), 503
     except OSError as e:
         return jsonify(ok=False, error=f"The run's record could not be saved ({e.strerror or e}): nothing was started. "
@@ -466,7 +485,7 @@ def run_status(run_id):
     job_id = request.args.get("job")
     if job_id is not None and job_id not in {str(j.get("name")) for j in ex.plan.jobs}:
         abort(404)
-    return jsonify(**ex.summary(job_id), log=ex.tail(since))
+    return jsonify(**ex.summary(job_id), log=ex.tail(since, job_id))
 
 
 @app.route("/run/<run_id>/continue", methods=["POST"])
@@ -507,6 +526,8 @@ def run_copy_back(run_id):
         ex.copy_back()
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 409
+    except ondisk.Busy as e:
+        return jsonify(ok=False, error=str(e)), 503
     return jsonify(ok=True, **ex.summary())
 
 

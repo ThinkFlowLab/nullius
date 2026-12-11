@@ -33,10 +33,9 @@
           {%- if j and j.runner %} {{ what_ran(j) }}{% elif j and j.agent_version %} <span class="la-ver mono">{{ j.agent_version }}</span>{% endif %}
           {%- endif %}</span>
           {% if j and j.configuration_name %}<small class="mono">{{ j.model_label }}</small>{% endif %}
+          <small class="mono">{{ r.job_id }}</small>
           {%- if part == 'fold' %}
-          <small>{{ r.shards|length }} shards{% if r.note %} · <span class="la-note" title="{{ r.notes|join('; ') }}"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ r.note }}</span>{% endif %}</small>
-          {%- else %}
-          <small class="mono">{{ r.job_id }}</small>{% endif %}</div>{% if part == 'fold' %}</div>{% endif %}</td>
+          <small>{{ r.shards|length }} shards{% if r.note %} · <span class="la-note" title="{{ r.notes|join('; ') }}"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ r.note }}</span>{% endif %}</small>{% endif %}</div>{% if part == 'fold' %}</div>{% endif %}</td>
         {%- endif %}
         {%- if kind == 'control' %}
         <td class="lh-state"><span class="la-state {{ r.state|replace(' ', '-') }}"><i aria-hidden="true"></i>{{ r.state }}</span></td>
@@ -112,9 +111,9 @@
   {% for g in launches %}{% set L = g.launch %}
   <section class="launch" data-launch="{{ L.key }}" id="{{ L.key|replace(':', '-') }}" aria-label="Launch {{ L.title }}">
     {% set by_runner = g.agents|map(attribute='job')|select|map(attribute='runner')|select|first %}
-    {% set words = (g.agents + g.controls)|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
+    {% set words = None if g.suite_title else (g.agents + g.controls)|map(attribute='job')|select|map(attribute='runner_items')|select|first %}
     <header class="launch-head">
-      <h2>{{ g.dataset_title if L.dataset else (L.name or g.dataset_title) }}{% if g.n_tasks %} · {{ g.n_tasks }} {% if words %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
+      <h2>{{ g.suite_title or (g.dataset_title if L.dataset else (L.name or g.dataset_title)) }}{% if g.n_tasks %} · {{ g.n_tasks }} {% if words %}{{ words[0] if g.n_tasks == 1 else words[1] }}{% else %}task{{ '' if g.n_tasks == 1 else 's' }}{% endif %}{% endif %}</h2>
       <span class="launch-id mono" title="{{ 'Launched together by one Run from the builder' if L.source == 'record' and not L.launch_ids else 'Shards of one launch, run on several machines' if L.launch_ids else 'Grouped: the same dataset, started within half an hour of the first' }}">{{ L.title }}</span>
       <span class="launch-when">{% if L.started %}{{ L.started|dt }} · {% endif %}{{ g.n_runs }} run{{ '' if g.n_runs == 1 else 's' }}{% if g.n_checks %} · {{ g.n_checks }} check{{ '' if g.n_checks == 1 else 's' }}{% endif %}</span>
     </header>
@@ -145,12 +144,20 @@
       {% if g.recipe %}<a href="{{ url_for('new_run', run=g.recipe, workspace=workspace.name) }}">Recipe</a>{% endif %}
       {% if g.compare|length >= 2 %}<a class="btn sm" href="{{ url_for('compare', job=g.compare) }}">Compare {{ g.compare|length }}</a>
       {% elif g.agents %}<span class="faint" title="Two finished agents with a verdict are needed">Compare needs two finished agents</span>{% endif %}
+      {#- a suite's launch that ended with members not begun: its command once more, which skips the members with a job #}
+      {% if g.again %}<button type="button" class="btn ghost sm launch-again-btn" aria-haspopup="dialog">Run again</button>
+      <template class="launch-again"><div class="std-how-head"><h2 id="launch-delete-h">Run {{ L.title }} again</h2></div>
+        <form method="post" action="{{ url_for('launch_again', key=L.key) }}">
+          <input type="hidden" name="csrf" value="{{ csrf_token() }}">
+          <ul>{% for n in g.again %}<li class="mono">{{ n }}</li>{% endfor %}</ul>
+          <div class="launch-delete-acts"><button type="submit" formmethod="dialog" class="btn ghost" autofocus>Cancel</button><button type="submit" class="btn">Run again</button></div>
+        </form></template>{% endif %}
       {#- every row is of runs Nullius made: the launch goes as one, its shards with it, asked first in the dialog below #}
       {% if g.gone %}{% call delete_ask(L, g.gone) %}{% for r in g.controls + g.agents %}<li>{{ row_name(r, L) }}{% if r.shards %} ({{ r.shards|length }} shards){% endif %}</li>{% endfor %}{% endcall %}{% endif %}
     </footer>
   </section>
   {% endfor %}
-  {{ dialogs() }}
+  {{ dialogs({'launch-delete-btn': 'launch-ask', 'launch-again-btn': 'launch-again'}) }}
 </div>
 
 {#- All runs' own buttons in its controls row: the density, and Compare, greyed until two runs are ticked. #}

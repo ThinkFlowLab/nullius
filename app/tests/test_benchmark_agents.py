@@ -175,7 +175,7 @@ class Recipes(unittest.TestCase):
         self.assertEqual(said, ["Choose an agent for OSWorld1: osworld1:nope is not one of its own."])
 
     def test_two_of_its_agents_are_two_jobs_named_by_their_keys(self):
-        out = self.compiled(others=["osworld1:m3", "osworld1:openai-cua"], model="MiniMax-M3", model_choice="any")
+        out = self.compiled(others=["osworld1:m3", "osworld1:openai-cua"], model="minimax/minimax-m3", model_choice="any")
         self.assertEqual(out["errors"], [])
         self.assertEqual([j["name"] for j in out["jobs"]], ["os-m3", "os-openai-cua"])
         self.assertIn("--bench-option agent=m3 ", out["shards"][0]["command"])

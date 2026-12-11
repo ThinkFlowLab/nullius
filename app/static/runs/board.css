@@ -395,7 +395,7 @@ dialog.std-how.rerun-ask { width: min(520px, calc(100vw - 32px)); }
 .rp .more > details > summary:hover { color: var(--text); }
 .rp .more summary .end { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; font-size: 12px; color: var(--text-faint); }
 .rp .more summary .end .off { font: 11.5px var(--mono); color: var(--text); }
-.rp .more > details { grid-column: 1 / -1; }
+.rp .more > details { grid-column: 1 / -1; min-width: 0; }
 .rp .rcmd { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 6px; }
 .rp .rcmd code { flex: 1; min-width: 0; white-space: pre-wrap; padding: 7px 10px; border-radius: 6px; background: var(--rail); border: 1px solid var(--hair); font: 11.5px/1.5 var(--mono); color: var(--text-dim); overflow-wrap: anywhere; }
 .rp dl.gl { margin: 12px 0 4px; display: grid; grid-template-columns: 13rem minmax(0, 54rem); gap: 12px 20px; }

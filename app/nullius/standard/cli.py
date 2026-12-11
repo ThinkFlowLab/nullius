@@ -7,8 +7,9 @@
     PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|module KEY [--family F] [--port P]
     PYTHONPATH=app python3 -m nullius.standard.cli new version KEY VERSION
     PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
-    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container | --backend boat [--boat-size SIZE]]
+    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
+    PYTHONPATH=app python3 -m nullius.standard.cli run SUITE[@VERSION] AGENT|MODULE|nop|oracle [--model M] [--launch ID] ...
     PYTHONPATH=app python3 -m nullius.standard.cli prove BENCHMARK[@VERSION] [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop|oracle=JOB_DIR ...]
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --shard I/N [--launch ID]
     PYTHONPATH=app python3 -m nullius.standard.cli merge JOB_DIR... -o OUT [--force]
@@ -44,7 +45,8 @@ version of an agent or a Module (``new version``: the default's pins, with
 the version replaced, and nothing proven); ``fit`` says, for one benchmark, what can run it and
 why the rest cannot; ``conform`` runs the kits and writes what passed into
 ``proofs.json`` - the port, and each skill of its kit shown or not (``--attempts K``:
-each check K times, held by a majority); ``run`` runs a benchmark into a job under ``--jobs`` (``jobs_standard/``);
+each check K times, held by a majority); ``run`` runs a benchmark into a job under ``--jobs`` (``jobs_standard/``),
+or a suite, a run of each member one after the other (``_run_suite``);
 ``fidelity`` drives an agent over
 ACP and through its own command, compares the requests its model was sent, and
 writes the verdict into ``proofs.json`` (``standard/proofs/fidelity.py``); ``replay`` sends one
@@ -92,6 +94,7 @@ provider's variable (``HF_TOKEN``) from the environment first.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -111,7 +114,8 @@ from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges, relay
 from nullius.standard.contract import definitions, match, ports, proofs
 from nullius.standard.proofs import conform, fidelity, pins, prove
-from nullius.standard.runner import job, merge, rerun, run, sets, shard
+from nullius.standard.requirements import network_requirements
+from nullius.standard.runner import job, merge, rerun, run, sets, shard, suites
 from nullius.standard.runner import units as unit_list
 
 ENV_FILE = paths.settings_file()
@@ -247,6 +251,12 @@ def cmd_list(a):
                 print(f"  {'':<18}   and the skills " + "; ".join(f"{', '.join(s)} of {p}" for p, s in d["needs_skills"].items()))
             for note in ([] if kind == "benchmark" else older(d) + skills(d)):
                 print(f"  {'':<18}   {note}")
+    found, bad_suites = suites.load()
+    bad += bad_suites
+    if found:
+        print("suites:")
+    for s in found:
+        print(f"  {s['ref']:<18} {suites.tasks(s)} tasks of {len({m['benchmark'] for m in s['members']})} benchmarks")
     t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():
@@ -566,6 +576,17 @@ def prices(given) -> dict:
     return out
 
 
+def _at_least_one(value: str) -> int:
+    """``-j`` and ``--attempts``: a whole number of at least 1, as the run builder takes them."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number")
+    if n < 1:
+        raise argparse.ArgumentTypeError(f"{n} is not at least 1")
+    return n
+
+
 def _retries(value: str) -> int:
     """``--retries``: a whole number from 0 to ``MAX_RETRIES``."""
     try:
@@ -604,7 +625,95 @@ def _bench(key):
     return b
 
 
+# the options a suite refuses (``suites.FIXED``), by their name in the command's namespace
+_NOT_FOR_SUITE = (("dataset", "--dataset"), ("task_set", "--set"), ("units", "--units"), ("bench_option", "--bench-option"))
+
+
+def _for_member(given, a, roles):
+    """``--reasoning`` or ``--served-by`` as one member takes it: without the entries that name the model of a
+    judge or a simulator (``--judge-model``, ``--simulator-model``) the member does not call."""
+    called = {a.model} | {getattr(a, f"{r}_model") for r in roles}
+    gone = {getattr(a, f"{r}_model") for r in ("judge", "simulator") if r not in roles} - called
+    return [x for x in given or [] if "=" not in x or x.partition("=")[0] not in gone] or None
+
+
+def _run_suite(a, s) -> int:
+    """``run SUITE PARTICIPANT``: one ordinary ``run`` per member the participant runs (``suites.plan``), one after the
+    other, into ``--jobs``, with the command's options as typed (``--limit`` and ``--start-with`` are then each
+    member's, and an option a run refuses is refused by each) plus the member's dataset and tasks, its benchmark's
+    options in the suite, its job's name, the one launch id of the suite run (``--launch``, else ``--name``, else
+    the day's), and the suite's record in its config: the suite, its version, the member, the participant and its
+    model, and the members unsupported for it, which are said first, and those run by their own procedure. A task its
+    benchmark no longer has is said and recorded (``missing``), and the member's other tasks run. A member whose job's config.json is there is skipped
+    and said (``rerun --unfinished`` finishes one), one whose folder has none starts again into it; a folder that holds another run fails its member. A member that
+    fails never stops the next: exit 2 when refused before any member, 3 when a member failed, else 0."""
+    said = suites.fixed({flag: getattr(a, field) for field, flag in _NOT_FOR_SUITE})
+    if said:
+        print("refused:", said[0])
+        return 2
+    d = _all()[0]
+    try:
+        p = suites.plan(s, d, a.other, model=a.model or "", provider=a.provider, backend=a.backend, judge_model=a.judge_model or "")
+        if a.other not in definitions.CONTROLS and not a.model:
+            raise run.Refused("--model: the model the agent or the Module is run with")
+    except (run.Refused, suites.Refused) as e:
+        print("refused:", e)
+        return 2
+    runs, ref = p["runs"], f"{s['key']}@{s['version']}"
+    for x in p["unsupported"]:                   # said first: no run takes them
+        print(f"unsupported: {x['member']}: {x['why']}")
+    launch = a.launch or a.name or shard.launch_id(ref, p["word"], a.model or "")
+    part = _shard(a.shard)
+    # a member run by its own procedure runs, and is recorded unsupported for the participant: its result is not theirs
+    own = [{"member": r["member"], "why": "run by its own procedure"} for r in runs if r["who"] in definitions.SETUPS]
+    record = {"key": s["key"], "version": s["version"], "participant": p["participant"], **({"model": a.model} if a.model else {}),
+              "unsupported": p["unsupported"] + own}
+    failed = []
+    handed = os.environ.pop(secrets.HANDED, None)      # a host's licences, every member's: each run takes its own (``licences``)
+    for i, r in enumerate(runs, 1):
+        if handed:
+            os.environ[secrets.HANDED] = handed
+        name = suites.job_name(launch, r["member"], part)
+        job_dir, mine = os.path.join(a.jobs, name), dict(record, member=r["member"])
+        try:
+            there = merge._read(os.path.join(job_dir, "config.json")) if os.path.isfile(os.path.join(job_dir, "config.json")) else None
+            said = ((there or {}).get("standard") or {}).get("suite") or {}
+            if there is not None and all(said.get(k) == mine.get(k) for k in ("key", "version", "member", "participant", "model")):
+                print(f"run {i} of {len(runs)}: {name}: its job is there, skipped (nullius standard rerun {job_dir} --unfinished finishes one)")
+                continue
+            if there == {}:
+                print(f"run {i} of {len(runs)}: refused: {job_dir}: its config.json cannot be read: move the folder aside or give another --name")
+                code = 2
+            elif there is not None:
+                by = p["participant"] + (f" with {a.model}" if a.model else "")
+                print(f"run {i} of {len(runs)}: refused: {job_dir} holds another run than {r['member']} of {ref} by {by}: give another --name")
+                code = 2
+            else:
+                print(f"run {i} of {len(runs)}: {name}", flush=True)
+                listed = {"name": ref, "sha256": hashlib.sha256("\n".join(r["units"]).encode()).hexdigest(), "units": r["units"]}
+                code = cmd_run(argparse.Namespace(**dict(vars(a), benchmark=r["benchmark"], other=r["who"], dataset=r["dataset"], model=r.get("model") or a.model,
+                                                         bench_option=[f"{k}={v}" for k, v in r["bench_options"].items()] or None,
+                                                         name=name, launch=launch, suite_record=mine, suite_units=listed,
+                                                         # a judge's or simulator's options reach the members that call one alone
+                                                         reasoning=_for_member(a.reasoning, a, r["roles"]),
+                                                         served_by=_for_member(a.served_by, a, r["roles"]),
+                                                         **{f"{role}_{k}": None for role in ("judge", "simulator")
+                                                            if role not in r["roles"] for k in ("model", "provider")})))
+        except OSError as e:                     # its job's folder: this member's alone, the next one still runs
+            print(f"refused: {name}: {e.strerror or e}" + (f": {e.filename}" if e.filename else ""))
+            code = 3
+        if code:
+            failed.append(name)
+    os.environ.pop(secrets.HANDED, None)
+    if failed:
+        print("failed:", ", ".join(failed))
+    return 3 if failed else 0
+
+
 def cmd_run(a):
+    s = suites.find(a.benchmark)
+    if s:
+        return _run_suite(a, s)
     b = _bench(a.benchmark)
     task_set, dataset, bench_options = None, a.dataset, options(a.bench_option)
     if a.task_set is not None:
@@ -637,7 +746,16 @@ def cmd_run(a):
     if why:
         print("refused: constraints:", why)
         return 2
+    try:
+        network = network_requirements.tier(a.network, a.allow)
+    except ValueError as e:
+        print("refused:", e)
+        return 2
     if a.backend == "boat" and definitions.boots_vms(b):
+        if network:
+            print(f"refused: --network {a.network}: a whole-task Boat VM is not on a network Nullius holds: "
+                  "run it with --backend container")
+            return 2
         return _boat_units(a, b, other)
     # a cap counts each call at its model's price: the public list fetched first (Settings, Model prices); a machine
     # that cannot reach it runs uncapped where a model has no price, and says so (run.Run)
@@ -657,19 +775,22 @@ def cmd_run(a):
         job, failed = run.run_and_report(b, other, model=a.model or "", provider=a.provider, dataset=dataset, limit=a.limit,
                       concurrency=a.concurrency, jobs_root=a.jobs, name=a.name, unsandboxed=a.unsandboxed, judge_model=a.judge_model, backend=a.backend,
                       boat_size=a.boat_size, relay_container=a.relay_container, simulator_model=a.simulator_model, options=options(a.option), shard=_shard(a.shard), launch=a.launch,
+                      suite=getattr(a, "suite_record", None),
                       shard_by=a.shard_by, licences=held, bench_options=bench_options, repeat=a.repeat, retries=a.retries,
                       remove_images=a.remove_images,
                       prices=prices(a.price), max_usd=a.max_usd, max_usd_per_unit=a.max_usd_per_unit, prices_unreachable=unreachable,
                       constraints=given,
                       timeouts=timeouts(a.timeout), max_turns=a.max_turns, max_calls=a.max_calls,
                       exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
-                      **({"units_file": run.units_file(a.units)} if a.units is not None else {}),
+                      **({"units_file": run.units_file(a.units)} if a.units is not None else
+                         {"units_file": a.suite_units} if getattr(a, "suite_units", None) else {}),
                       **({"task_set": task_set} if task_set else {}),
                       **({"start_with": start} if start else {}),
                       **({"served_by": run.served_by(a.served_by, a.model or "")} if a.served_by else {}),
                       **({"reasoning": run.reasoning(a.reasoning, a.model or "")} if a.reasoning else {}),
                       judge_provider=a.judge_provider, simulator_provider=a.simulator_provider,
                       role_env=role_env({"judge": a.judge_provider, "simulator": a.simulator_provider}, a.from_run),
+                      network=network,
                       **({"env": run_env(a.provider)} if a.from_run else {}))
     except run.Refused as e:
         print("refused:", e)
@@ -1589,6 +1710,15 @@ def main(argv=None):
                            help="run the relay in a separate container while task processes run on this host")
             p.add_argument("--boat-size", default=boat.SIZE, choices=list(boat.SIZES),
                            help="on the boat backend, its VMs' machine type (default small: 2 vCPU, 4 GB)")
+            p.add_argument("--network", choices=list(network_requirements.TIERS),
+                           help="on the container backend, narrow what the benchmark grants a unit beyond the model route: "
+                                "offline (nothing, and the model on this machine or a private network), model (nothing), "
+                                "allowlist (what --allow lists), an agent's web tools off; the job records it, each trial "
+                                "what it narrowed")
+            p.add_argument("--allow", action="append", metavar="HOST[:PORT]",
+                           help="with --network allowlist, a destination the units' proxies let through (repeatable): a host "
+                                "(its ports 80 and 443, or the one given), *.DOMAIN for a domain's subdomains, or a preset: "
+                                "registries (the package registries), licences (the benchmark's licence servers)")
         p.add_argument("--from-run", action="store_true",
                        help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
         p.add_argument("--option", action="append", metavar="NAME=VALUE",
@@ -1616,7 +1746,7 @@ def main(argv=None):
                            help="plan the whole (the dataset, or what --units, --set, --limit name) and start with some of it: "
                                 "its first N units, the units a file lists, a task set's, or the units named after ids:, "
                                 "separated by commas; the rest stay planned with no attempt, for rerun to run in the job later")
-            p.add_argument("-j", "--concurrency", type=int, default=4)
+            p.add_argument("-j", "--concurrency", type=_at_least_one, default=4)
             p.add_argument("--judge-model", help="a benchmark scored by a model: this judge instead of its official one; "
                                                  "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
@@ -1626,7 +1756,7 @@ def main(argv=None):
                                     f"{', '.join(sorted(providers.PROVIDERS))}, or custom:ID for a named endpoint")
                 p.add_argument("--simulator-provider", type=_role_provider, metavar="PROVIDER",
                                help="the user simulator's provider, its own key (default: --provider); as --judge-provider")
-            p.add_argument("--attempts", "--repeat", dest="repeat", type=int, default=1, metavar="K",
+            p.add_argument("--attempts", "--repeat", dest="repeat", type=_at_least_one, default=1, metavar="K",
                            help="run each unit K times, each an attempt counted whatever its result "
                                 "(the upstream's --num-trials, pass^k); default 1")
             p.add_argument("--retries", type=_retries, metavar="N",
@@ -1678,7 +1808,7 @@ def main(argv=None):
     v.add_argument("--limit", type=int, help="the first N units of each dataset (the record says so)")
     v.add_argument("--provider", default="openai", choices=sorted(providers.PROVIDERS), help="a judged benchmark's: the judge's provider")
     v.add_argument("--judge-model", help="a judged benchmark: this judge instead of its official one")
-    v.add_argument("-j", "--concurrency", type=int, default=4)
+    v.add_argument("-j", "--concurrency", type=_at_least_one, default=4)
     v.add_argument("--jobs", default="jobs_standard", help="where the control jobs are written (default jobs_standard/)")
     v.add_argument("--stamp", help="the time stamp the control jobs are named with (default: now)")
     v.add_argument("--shard", metavar="I/N", help="the controls and the leak check on shard I of N only")

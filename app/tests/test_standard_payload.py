@@ -185,11 +185,12 @@ class Snapshot(unittest.TestCase):
 
     def test_declared_templates_images_and_locally_imported_helpers_travel(self):
         entry = self.bench(self.catalogue)
-        self.write(entry / "standard.json", {"driver": {"command": ["python3", "{here}/driver.py"]},
+        self.write(entry / "standard.json", {"driver": {"command": ["python3", "{here}/driver.py"],
+                                                        "install": {"wheels": [{"path": "dist/lib-1-py3-none-any.whl"}]}},
                   "versions": {"one": {"model": {"files": {"{home}/config": "templates/config.txt"}}}},
                   "environments": {"sandbox": {"dockerfile": "Dockerfile", "files": ["setup.sh"]}},
                   "mcp_servers": {"tools": {"command": ["python3", "{here}/tools.py"]}}})
-        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py"):
+        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py", "dist/lib-1-py3-none-any.whl"):
             self.write(entry / name, "# resource\n")
         self.write(entry / "driver.py", "from helpers import value\n")
         self.write(entry / "helpers/__init__.py", "from .value import value\n")
@@ -197,9 +198,27 @@ class Snapshot(unittest.TestCase):
         self.write(entry / "helpers/unused.py", "# unrelated\n")
         _, here = self.build()
         copied = Path(here) / "app/nullius/catalogue/benchmarks/sample"
-        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py", "helpers/__init__.py", "helpers/value.py"):
+        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py", "helpers/__init__.py", "helpers/value.py",
+                     "dist/lib-1-py3-none-any.whl"):
             self.assertTrue((copied / name).is_file(), name)
         self.assertFalse((copied / "helpers/unused.py").exists())
+        # a wheel not built yet stops no snapshot: its entry travels without it, and is refused where it is read
+        (entry / "dist/lib-1-py3-none-any.whl").unlink()
+        _, here = self.build()
+        copied = Path(here) / "app/nullius/catalogue/benchmarks/sample"
+        self.assertEqual(((copied / "dist").exists(), (copied / "tools.py").is_file()), (False, True))
+        # nor does one no snapshot takes: a link, a folder of that name, a name that never travels
+        wheel, outside = entry / "dist/lib-1-py3-none-any.whl", self.tmp / "outside.whl"
+        self.write(outside, "# elsewhere\n")
+        for put, clear in ((lambda: wheel.symlink_to(outside), wheel.unlink), (wheel.mkdir, wheel.rmdir)):
+            put()
+            self.assertFalse((Path(self.build()[1]) / "app/nullius/catalogue/benchmarks/sample/dist").exists())
+            clear()
+        document = json.loads((entry / "standard.json").read_text())
+        document["driver"]["install"]["wheels"] = [{"path": "secrets/lib-1-py3-none-any.whl"}]
+        self.write(entry / "standard.json", document)
+        self.write(entry / "secrets/lib-1-py3-none-any.whl", "# resource\n")
+        self.assertFalse((Path(self.build()[1]) / "app/nullius/catalogue/benchmarks/sample/secrets").exists())
 
     def test_local_dataset_survives_snapshot_and_its_bytes_change_the_content_id(self):
         entry = self.bench(self.catalogue)

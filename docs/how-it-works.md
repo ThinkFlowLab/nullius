@@ -54,7 +54,7 @@ are excluded.
 | Trial `result.json` | Outcome, reward, exception, phase timings |
 | `agent/trajectory.json` | Conversation, tool calls, tokens |
 | `agent/gateway.log`, `agent/direct.log` | Trace evidence, provider errors |
-| Other `agent/*.json` | Trace documents, saved trace views |
+| Other `agent/*.json` | Trace documents |
 | `verifier/` | Reward, test output |
 | `lock.json` | Which Harbor ran |
 
