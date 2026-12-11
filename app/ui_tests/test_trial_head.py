@@ -147,7 +147,7 @@ class TrialHead(unittest.TestCase):
         panel = lambda html: html.partition('id="trial-network"')[2].partition('<div class="panel"')[0]
         rows = lambda html: [text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
         self.assertEqual(rows(panel(logged)), ["Tier Allowlist", "Narrowed Public web", "Phase Destination Allowed Refused",
-                                               "Agent pypi.org:443 1 —", "Agent example.com:443 — 2"])
+                                               "Execution pypi.org:443 1 —", "Execution example.com:443 — 2"])
         self.assertIn("Later refusals were not recorded", panel(logged))
         self.assertEqual(rows(panel(quiet)), ["Tier Allowlist", "Narrowed Public web"])       # no proxy log: no table, no line
         self.assertNotIn("recorded", panel(quiet))
@@ -163,7 +163,7 @@ class TrialHead(unittest.TestCase):
             self.addCleanup(page.close)
         late, lost = (panel(page.get_data(as_text=True)) for page in later)
         self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 —"])
-        self.assertEqual((rows(lost), "Agent: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
+        self.assertEqual((rows(lost), "Execution: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
         self.assertRegex(text_of(whole), r"Network Allowlist: Package registries Narrowed Public web")
         self.assertNotIn('id="trial-network"', plain)
 
@@ -178,11 +178,25 @@ class TrialHead(unittest.TestCase):
     def test_a_swe_bench_trial_shows_the_checks_it_ran_and_none_it_did_not(self):
         held, fix = ["tests/test_a.py::test_ok", "tests/test_b.py::test_ok"], "tests/test_fix.py::test_it"
         job = write_job(self.tmp.name, "swe-agent", "my-agent", {"fixed": swe_report(resolved=True, f2p=([fix], []), p2p=(held, [])),
-                                                                 "bare": swe_report()}, dataset="../datasets/swebench-verified")
+                                                                 "bare": swe_report(),
+                                                                 "mixed": swe_report(f2p=([fix] * 3, ["tests/test_no.py::test_it"]), p2p=(held, []))}, dataset="../datasets/swebench-verified")
         os.remove(os.path.join(self.tmp.name, "swe-agent", "bare__x", "verifier", "report.json"))     # a trial that ended before its report
         job = parse.parse_job(os.path.join(self.tmp.name, "swe-agent"))
         said, _ = self.head(job, "fixed__x")
-        self.assertIn("Fail → Pass 1 /0 Pass → Pass 2 /0 Patch applied Yes Reward 1.0", said)
+        self.assertIn("Fail → Pass 1 of 1 Pass → Pass 2 of 2 Patch applied Yes Reward 1.0", said)
+        # a count with a failed check is red, an all-passing one green, in the trial head and the job table
+        _, ok_html = self.head(job, "fixed__x")
+        said, bad_html = self.head(job, "mixed__x")
+        self.assertIn("Fail → Pass 3 of 4 Pass → Pass 2 of 2", said)
+        self.assertRegex(bad_html, r'<span class="bad">3</span><small> of 4')
+        self.assertRegex(bad_html, r'<span class="ok">2</span><small> of 2')
+        self.assertRegex(ok_html, r'<span class="ok">1</span><small> of 1')
+        with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
+            page = self.client.get("/job/swe-agent")
+        self.addCleanup(page.close)
+        table = page.get_data(as_text=True)
+        self.assertRegex(table, r'<span class="bad">3</span><span class="faint"> of 4')
+        self.assertRegex(table, r'<span class="ok">1</span><span class="faint"> of 1')
         bare, _ = self.head(job, "bare__x")
         self.assertNotIn("Fail → Pass", bare); self.assertNotIn("Pass → Pass", bare); self.assertNotIn("Patch applied", bare)
         self.assertNotIn("—", bare)

@@ -34,7 +34,7 @@ Long-term chat memory: questions over timestamped chat histories.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `longmemeval` | Original · Original memory · Like the paper or Any of your choice | `expansion_join`, `gen_length`, `history_format`, `merge_key_expansion`, `question_type`, `reading`, `recalled_as`, `retriever`, `separate_notes`, `session_expansion`, `topk`, `turn_expansion`, `useronly` |
+| `longmemeval` | Benchmark pipeline · Like the paper or Any of your choice | `expansion_join`, `gen_length`, `history_format`, `merge_key_expansion`, `question_type`, `reading`, `recalled_as`, `retriever`, `separate_notes`, `session_expansion`, `topk`, `turn_expansion`, `useronly` |
 
 ## Options
 

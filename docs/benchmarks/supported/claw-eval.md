@@ -33,7 +33,7 @@ Personal-assistant tasks over mock services, the web, media and a sandbox.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `claw-eval` | Original · Claw-Eval agent · Like the paper, Like the leaderboard or Any of your choice | `input_modalities`, `reasoning_effort`, `reasoning_field`, `sandbox`, `temperature` |
+| `claw-eval` | Claw-Eval agent · Like the paper, Like the leaderboard or Any of your choice | `input_modalities`, `reasoning_effort`, `reasoning_field`, `sandbox`, `temperature` |
 
 ## Options
 

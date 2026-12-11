@@ -33,7 +33,7 @@ Clinical tasks in an electronic health record: look up patients, record vitals, 
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `medagentbench` | Original · MedAgentBench agent · Any of your choice | `fhir_server`, `max_round`, `max_tokens`, `temperature` |
+| `medagentbench` | MedAgentBench agent · Any of your choice | `fhir_server`, `max_round`, `max_tokens`, `temperature` |
 
 ## Options
 

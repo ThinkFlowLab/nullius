@@ -47,7 +47,7 @@ GSMA's eight telecom tests, from 3GPP standards and maths to 5G root-cause analy
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `open-telco` | Original · No agent · Any of your choice | `difficulty`, `eval_type`, `subject`, `task_id`, `temperature` |
+| `open-telco` | Model only · Any of your choice | `difficulty`, `eval_type`, `subject`, `task_id`, `temperature` |
 
 ## Options
 

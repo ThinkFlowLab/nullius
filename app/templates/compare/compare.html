@@ -101,8 +101,8 @@
   {% if n_agents > 1 %}<div class="menu-wrap">
     <button class="btn ghost sm" type="button" data-order-btn aria-haspopup="true" aria-expanded="false" title="Order columns"><svg class="ic" aria-hidden="true"><use href="#i-reorder"/></svg>Order</button>
     <div class="menu tools-menu" hidden>
-      <a href="{{ url_for('compare', pick=order_grouped, cohort=cohort, view=view, **keep) }}">Group by agent</a>
-      <a href="{{ url_for('compare', pick=order_alternating, cohort=cohort, view=view, **keep) }}">Alternate agents</a>
+      <a href="{{ url_for('compare', pick=order_grouped, cohort=cohort, view=view, **keep) }}">Group by setup</a>
+      <a href="{{ url_for('compare', pick=order_alternating, cohort=cohort, view=view, **keep) }}">Alternate setups</a>
     </div>
   </div>{% endif %}{% endmacro %}
 {% macro side_actions() %}{% if view == 'chart' %}<a class="btn ghost sm" href="{{ add_chart }}" id="chart-add"><svg class="ic" aria-hidden="true"><use href="#i-chart"/></svg>Add chart</a>{% endif %}<a class="btn ghost sm" href="{{ add }}" id="compare-add"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>Add a run</a>{% endmacro %}
@@ -182,7 +182,7 @@
     {% endmacro %}
 
     <tr data-sticky>
-      <th{{ classes(METRIC, true, 'rowhead') }}>Agent</th>
+      <th{{ classes(METRIC, true, 'rowhead') }}>Setup</th>
       {% call(i) each() %}{% set j = jobs[i] %}
       <td><span class="strong">{{ j.agent_label or '—' }}</span>
         {%- if j.is_control %} <span class="chip-control"

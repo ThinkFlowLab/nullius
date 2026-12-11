@@ -324,7 +324,7 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.locator('[data-tools-btn="sort"]').click()
         listed = [t.strip() for t in self.page.locator('[data-tools="sort"] fieldset').first.locator('label:visible').all_inner_texts()]
         # the columns the table shows, and columns only: a domain with no shared task keeps its column
-        self.assertEqual(listed, ['Default', '#', 'Agent', 'Overall', 'Mean score', 'pass^3', 'Travel', 'Dining', 'Shopping', 'Finance', 'Health', 'Home', 'Work', 'Mathematics', 'Natural sciences', 'Telecommunications', 'Software engineering',
+        self.assertEqual(listed, ['Default', '#', 'Setup', 'Overall', 'Mean score', 'pass^3', 'Travel', 'Dining', 'Shopping', 'Finance', 'Health', 'Home', 'Work', 'Mathematics', 'Natural sciences', 'Telecommunications', 'Software engineering',
                                   'Steps', 'Time', 'Tool calls', 'Cost'])
         # Columns lists the shown family's axes and never the other's
         columns = lambda: {t.strip() for t in self.page.locator('[data-tools="columns"] label:visible').all_inner_texts()}
@@ -775,6 +775,24 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertEqual(medals.evaluate_all("e=>e.map(m=>m.getAttribute('aria-label'))"),
                          ["Rank 1, gold", "Rank 1, gold", "Rank 3, bronze", "Rank 4, chocolate"])
         self.assertEqual(self.page.get_by_role('img', name='Rank 4, chocolate').count(), 1)
+        self.assertFalse(self.errors)
+
+    def test_keyboard_focus_rings_a_card_and_a_sticky_header_in_the_accent(self):
+        ring = """(e, pseudo) => { const s = getComputedStyle(e, pseudo), probe = document.createElement('i');
+            probe.style.color = 'var(--accent)'; document.body.append(probe);
+            const accent = getComputedStyle(probe).color; probe.remove();
+            return [document.activeElement === e && e.matches(':focus-visible'), s.outlineStyle, s.outlineWidth, s.outlineColor === accent]; }"""
+        for path, selector, pseudo in (('/benchmarks', '.bench-card .card-link', '::after'),
+                                       ('/leaderboard', '.grid.sortable thead th.sticky-col.sticky-edge', None)):
+            for theme, palette in (('light', 'charcoal'), ('dark', 'midnight')):
+                with self.subTest(path=path, theme=theme):
+                    self.open(path)
+                    self.page.evaluate("([t, p]) => Object.assign(document.documentElement.dataset, {theme: t, palette: p})", [theme, palette])
+                    target = self.page.locator(selector).first
+                    target.focus()
+                    self.page.keyboard.press('Shift+Tab')
+                    self.page.keyboard.press('Tab')     # reached from the keyboard, so :focus-visible
+                    self.assertEqual(target.evaluate(ring, pseudo), [True, 'solid', '2px', True])
         self.assertFalse(self.errors)
 
 

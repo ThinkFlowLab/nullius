@@ -634,8 +634,8 @@ and stated gaps. Model-backed checks incur provider charges.
 
 ## Setups: as published, your model, your agent or Module
 
-One **Original** procedure, with participant and model chosen independently in
-the builder.
+The **Setup** step selects a model-only procedure, a reference agent, a benchmark
+pipeline, or a compatible agent or Module. Model choice is independent.
 
 Recipes use `others: ["original"]` for the upstream pipeline and a single
 `model` field. `model_choice: "paper"` restricts it to the benchmark's declared
@@ -664,12 +664,13 @@ already accepts arbitrary models needs only the `original` method.
 
 | Rule | Detail |
 | --- | --- |
-| `original` driver method | A model of `models` only, by the name the upstream knows; the relay sends a string `served_as` value with the prefix `providers` gives, or a `{provider: exact served name}` value without a prefix. A missing provider mapping uses the upstream name with the provider prefix. When a served ID matches several configurations, the first listed wins; an explicit configuration name is kept. A provider not in `providers` is refused. A model the upstream asks besides the answerer is a `side_models` entry. Without `models`, any model: its own agent runs as the run's model. `apis`: the protocols its code speaks (default `chat`) |
+| `answerer` | `setups.original.answerer`: `model` for model calls without an agent, `agent` for a reference agent, `pipeline` for other upstream processing. `reference_agent` names an agent. Without `answerer`, a named reference agent implies `agent`; otherwise `pipeline`. Applies to both driver methods |
+| `original` driver method | A model of `models` only, by the name the upstream knows; the relay sends a string `served_as` value with the prefix `providers` gives, or a `{provider: exact served name}` value without a prefix. A missing provider mapping uses the upstream name with the provider prefix. When a served ID matches several configurations, the first listed wins; an explicit configuration name is kept. A provider not in `providers` is refused. A model the upstream asks besides the answerer is a `side_models` entry. Without `models`, any model: its procedure uses the run's model. `apis`: the protocols its code speaks (default `chat`) |
 | `model` driver method | The upstream is told `runs_as` (its window, batching and token budget) while the relay sends the model chosen. A model that reasons by default can spend that budget thinking: a last reply with neither text nor a tool call is `OutputLengthExceededError`. A last Responses reply that `failed` is an API error. A runner that fails after the unit is asked to stop is `CancelledError` |
 | `units` | A setup may count its own units; `units` is sent `setup` |
 | `answer` | Runs the upstream's answerer through the unit's relay; `score` is sent `setup` too. Local processes or the Original setup driver container |
 | `comparable` | `false` when no model of `models` is the paper's, so its runs compare with each other only; or the list of those models whose runs compare with the paper's (`paper`), when the setup runs several agents and only some are the paper's: the builder offers those alone as Like the paper, the others as Any of your choice; or `[]` when none can be run any more: Like the paper is greyed out, and `run BENCHMARK original` refused. Without `models`, `[]` says the paper's judge or user simulator is retired: Original still takes any model |
-| Recorded | `standard.setup` in the config and each trial: its name, the model `asked` and `sent`, `comparable_with_paper`, and the benchmark's own agent that ran (`agent`), whose key is also the job's agent (`agent_info.name`) |
+| Recorded | `standard.setup` in the config and each trial: its method name, `answerer` kind and display `label`, the model `asked` and `sent`, `comparable_with_paper`, and the benchmark's own agent that ran (`agent`), whose key is also the job's agent (`agent_info.name`) |
 | Attempts | `cli run --attempts K` runs each unit K times; `result.json` carries [`pass_hat_k` for pass/fail, `score_summary` for graded scores](field-guide.md#attempts) |
 | Retries | `cli run --retries N` runs a failed attempt again: [which failures](cli/run.md#retries) |
 | Run again by hand | `cli rerun JOB_DIR` runs chosen or unfinished tasks of an ended job again in it ([Run tasks again](cli/rerun.md)) |

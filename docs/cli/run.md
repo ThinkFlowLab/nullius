@@ -19,6 +19,7 @@ nullius standard run humaneval oracle --limit 6
 nullius standard run humaneval oracle --units tasks.txt
 nullius standard run humaneval oracle --set first-ten
 nullius standard run humaneval oracle --start-with 10
+nullius standard run open-telco original --model gpt-4.1 --dataset teleqna-lite
 nullius standard run locomo original --model gpt-3.5-turbo-4k
 nullius standard run locomo model --model gpt-4o-mini
 ```
@@ -78,7 +79,7 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 | --- | --- | --- |
 | `setup` | The benchmark's `limits.setup_seconds`, else 600 s; an own image's `prepare` step its `seconds` | Environment setup error |
 | `image` | 3600 s: an own image's pull or build | Environment setup error |
-| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the agent's whole work on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a Module (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Agent timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
+| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the setup's whole execution on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a Module (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Execution timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
 | `verify` | The verify step's `seconds`, else the agent's default | Verifier error |
 | `score` | The benchmark's `limits.score_seconds`, else 600 s: the driver's `score` | Verifier error |
 
@@ -121,7 +122,7 @@ A benchmark grants a unit's containers a network beyond the model route. `--netw
 | Rule | Detail |
 | --- | --- |
 | What is counted | Each call the provider answered on the unit's agent route. A refused call (a 429, an error) is not one; the judge's and the simulated user's never are |
-| Past it | The unit ends as `UnitCallCapError`, an Agent error, and is not checked, unless the benchmark [scores the cut](#a-unit-cut-at-a-limit). The run goes on |
+| Past it | The unit ends as `UnitCallCapError`, an execution error, and is not checked, unless the benchmark [scores the cut](#a-unit-cut-at-a-limit). The run goes on |
 | Not exact | Calls in flight together may pass it by the few already sent |
 | The upstream's own | A step limit of the benchmark's (τ³-bench's `--max-steps`, an OSWorld agent's `--max_steps`) still holds; this cap is on top |
 | The result | `config.json` records it under `standard.max_calls` |
@@ -159,7 +160,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | What is counted | Each reply's cost, and an estimate for each call in flight |
 | At the run's cap | The call that does not fit is refused by the relay (HTTP 402), and every call after it |
 | Its units | One cut off is the outcome Spending cap, outside the adjusted rate; those not begun are not run |
-| At a unit's cap | Its own calls and its simulated user's count, over all its tries; its judge's do not. A unit that reaches its cap is an Agent error; the run goes on |
+| At a unit's cap | Its own calls and its simulated user's count, over all its tries; its judge's do not. A unit that reaches its cap is an execution error; the run goes on |
 | Not exact | A call that costs more than its estimate can take the spend past a cap by up to the difference |
 | Cached input | Estimated as if not cached, so a unit can be cut off short of its cap |
 | The result | `result.json` carries `budget` |

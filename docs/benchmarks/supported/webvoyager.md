@@ -31,7 +31,7 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `webvoyager` | Original · WebVoyager · Like the paper or Any of your choice | `observation` |
+| `webvoyager` | WebVoyager · Like the paper or Any of your choice | `observation` |
 
 ## Options
 

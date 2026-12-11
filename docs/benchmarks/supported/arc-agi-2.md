@@ -32,7 +32,7 @@ Grid puzzles: infer the rule from a few example input and output grids, then giv
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `arc-agi-2` | Original · No agent · Like the paper or Any of your choice | `num_attempts`, `temperature` |
+| `arc-agi-2` | Model only · Like the paper or Any of your choice | `num_attempts`, `temperature` |
 
 ## Options
 

@@ -78,7 +78,7 @@ class OriginTags(PageCase):
         self.assertIn('href="/benchmarks?q=1" aria-label="Cards" title="Cards" aria-current="false"', html)   # the default has no view
         self.assertNotIn("data-cards", html); self.assertNotIn('class="bench-card"', html)
         heads = re.findall(r'<th data-col="(\w+)"', html)
-        self.assertEqual(heads[:3], ["title", "category", "origin"])
+        self.assertEqual(heads[:4], ["title", "evaluates", "category", "origin"])
         self.assertNotIn("icon", heads)                                                     # the mark is in the name cell
         row = re.search(r'<tr data-search="[^"]*"[^>]*data-f-origin="official&#10;"[^>]*>(?:(?!</tr>).)*href="/benchmarks/swe-bench-verified".*?</tr>', html, re.S).group(0)
         self.assertIn('data-f-runs="standard&#10;harbor&#10;"', row)

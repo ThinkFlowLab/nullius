@@ -107,7 +107,7 @@ class Agreement(unittest.TestCase):
         code, out = cli(runs_cli.main, ["show", str(JOBS), "liveboard-oracle-x4", trial.trial_name])
         self.assertEqual(code, 0)
         page = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", self.page(f"/trial/liveboard-oracle-x4/{trial.trial_name}"))).split())
-        for chip, word in (("Env", "env"), ("Agent", "agent"), ("Verify", "verifier")):
+        for chip, word in (("Env", "env"), ("Execution", "execution"), ("Verify", "verifier")):
             shown = re.search(rf"{chip} (\d+\.\d\ds)", page)
             self.assertIsNotNone(shown, chip)
             self.assertIn(f"{word} {shown.group(1)}", out)

@@ -35,7 +35,7 @@ Real-world questions needing reasoning, web research and file understanding.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `gaia` | Original · No agent · Any of your choice | `temperature` |
+| `gaia` | Model only · Any of your choice | `temperature` |
 
 ## Options
 

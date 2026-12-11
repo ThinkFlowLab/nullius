@@ -215,6 +215,7 @@
   },
   "setups": {
     "original": {
+      "answerer": "agent",
       "summary": "The upstream's own runner, run_eval_parallel.py, runs the chosen agent on the task: it starts the app, the agent works in a headless Chromium, then the task's verifier reads the app's state.",
       "reference_agent": "Browser Use",
       "models": [

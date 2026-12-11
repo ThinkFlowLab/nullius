@@ -107,8 +107,9 @@ class ReconcilePage(unittest.TestCase):
         badge = 'title="Judged under an earlier question vocabulary"'
         self.assertNotIn(badge, self.get("/job/r-agent/reconcile"))                       # asked under the current version
         from nullius.judge import questions
+        current = questions.VERSION
         with patch.object(questions, "VERSION", "judgement.questions.v99"), \
-             patch.object(questions, "EARLIER", ("judgement.questions.v2",) + questions.EARLIER):   # a later bump keeps v2 readable
+             patch.object(questions, "EARLIER", (current,) + questions.EARLIER):   # a later bump keeps the current records readable
             html = self.get("/job/r-agent/reconcile")
         self.assertIn(badge, html)
 

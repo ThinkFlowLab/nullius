@@ -33,7 +33,7 @@ Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet 
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `triggerbench` | Original · its own agents · Like the paper or Any of your choice | `agent`, `category`, `reasoning`, `variant` |
+| `triggerbench` | its own agents · Like the paper or Any of your choice | `agent`, `category`, `reasoning`, `variant` |
 
 ## Options
 

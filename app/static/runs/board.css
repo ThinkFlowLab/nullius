@@ -339,7 +339,7 @@
 .rp .ins { color: var(--text-dim); }
 .rp .ins small { color: var(--hush); font-size: 11px; }
 .rp .tt td.tot { color: var(--text); }
-.rp .chk .ok { color: var(--ok); } .rp .chk .bad { color: var(--bad); }
+.rp .chk { white-space: nowrap; } .rp .chk .ok { color: var(--ok); } .rp .chk .bad { color: var(--bad); }
 /* Tokens and Total: a thin zero-based bar under the value on a faint track the width of the cell: one scale per column */
 .rp .mg { position: relative; display: block; }
 .rp .mg::before, .rp .mg::after { content: ""; position: absolute; left: 0; top: calc(100% + 4px); height: 4px; }

@@ -32,7 +32,7 @@ Python functions written from their signature and docstring, each checked by its
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `humaneval` | Original · No agent · Any of your choice | `temperature` |
+| `humaneval` | Model only · Any of your choice | `temperature` |
 
 ## Options
 

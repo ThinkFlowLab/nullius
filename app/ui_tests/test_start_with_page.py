@@ -295,7 +295,7 @@ process.stdout.write(JSON.stringify(out));
         self.assertEqual(sorted(rows), [name(k) for k in range(5)])               # t-5 is outside the run: no row
         self.assertEqual(rows[name(4)], "t-4 Queued —")                          # its name, less the runner's tag
         self.assertIn('class="lb-row lb-queued"', out["flight"])
-        self.assertTrue(rows[name(3)].startswith("t-3 agent run"), rows[name(3)])
+        self.assertTrue(rows[name(3)].startswith("t-3 execution"), rows[name(3)])
         self.assertEqual(text(out["stats"], r".*").split(" Rate")[0], "Done 3 /6 Running 1 Queued 1 Not run 1")
         # a later run that runs a task again beside one never run: the one never run is counted queued, as its row says
         events[-4:] = [("job.end", None, {}), ("job.start", None, dict(n_total=6, tasks=["t-2", "t-4"])),

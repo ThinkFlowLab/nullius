@@ -430,7 +430,9 @@ constraints, in two lists: `upstream_limitations` (**Upstream limitations**:
 what the benchmark as published gets wrong or leaves out, a fix for its
 maintainers) and `limitations` (**Nullius limitations**: where running it here
 differs, or what Nullius does not offer or should fix). Never describe an
-upstream rule as a Nullius defect. Show one **Original** procedure. Do not invent paper models. Declare `reference_agent` on
+upstream rule as a Nullius defect. Declare `setups.original.answerer`: `model` for direct Q&A, `agent` for an agent loop,
+`pipeline` for other published processing. The builder names that default **Model only**,
+the benchmark agent, or **Benchmark pipeline** on **Setup**. Do not invent paper models. Declare `reference_agent` on
 `setups.original` when upstream runs a named agent. An
 upstream that ships several agent scripts brings them as its own agents:
 `agents.json` beside `standard.json`, each entry an agent with `start.driver`

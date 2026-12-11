@@ -46,7 +46,7 @@ nullius standard traces <dir> [--dry-run]
 | `nullius compare <root> <id> <id>... [--matched] [--exclude KIND]...` | `/compare`'s cohort: whole, or matched on the tasks every job ran, without the trials a KIND flag (`flawed`, `ambiguous`) covers |
 | `nullius workspace list [--home DIR]` | The workspaces, as `/workspaces` lists them |
 
-Runs and Compare show a recorded Original configuration beside its served model, with any reasoning effort override. JSON keeps `model` as the served ID and adds `configuration`, `model_label` and `reasoning_effort`.
+Runs and Compare show a recorded Original configuration beside its served model, with any reasoning effort override. JSON keeps `model` as the served ID and adds `configuration`, `model_label` and `reasoning_effort`. The `setup` display label also remains available as `agent` for existing clients. Stored `agent_*` fields and paths keep their names for compatibility.
 
 <div class="grid cards" markdown>
 

@@ -383,7 +383,7 @@
     else if (s.state === 'failed') html = `<p class="nb-error"><svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ${esc(s.error || 'the scan failed')}</p><p class="nb-note">The builder offers its own agents until this Harbor answers.${ask('Try again')}</p>`;
     else if (s.state === 'ready') {
       const n = (s.agents || []).length;
-      html = `<p class="nb-note"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> ${esc(C.harborLabel({...pin, extras: []}))} installed · ${n} agent${n === 1 ? '' : 's'} on the Agent step</p>`;
+      html = `<p class="nb-note"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> ${esc(C.harborLabel({...pin, extras: []}))} installed · ${n} agent${n === 1 ? '' : 's'} on the Setup step</p>`;
     } else html = `<p class="nb-note">${esc(C.harborLabel({...pin, extras: []}))} is not installed here yet.${schema.local ? ask(pin.kind === 'repo' ? 'Build and install' : 'Install') : ' It is installed from a browser on the application host.'}</p>`;
     return html;
   };
@@ -551,7 +551,7 @@
   // A control or a check as a plain chip: its name and its proof; where the control comes from is in its title.
   const controlChip = (c, proof = true, of = '') => `<span class="std-ctl" title="${of ? esc(of) + ' · ' : ''}${esc((c.key === 'nop' ? 'no answer at all' : c.key === 'oracle' ? 'the reference answers' : '') + ': must score ' + (c.must || (c.key === 'nop' ? 'nothing' : 'everything')))} - ${esc(SOURCE_SAYS[c.source] || c.source)}: ${esc(c.from)}"><b>${esc(c.key)}</b>${of ? `<em>${esc(of)}</em>` : ''}`
     + (proof ? proofSpan(proofOf(c.proven, c.failed, c.expect, c.short)) : '') + '</span>';
-  // A check's chips on the Agent step: its proof on each chosen dataset (the first when none is), never a sum,
+  // A check's chips on the Setup step: its proof on each chosen dataset (the first when none is), never a sum,
   // since a proof is a dataset's own and datasets can share tasks (GSM8K-Platinum is GSM8K test, cleaned).
   // Several: one row each, named by its dataset.
   const controlChips = (o, b, ids) => { if (b.suite) return ''; const chosen = b.datasets.filter(x => ids.includes(x.id)), ds = chosen.length ? chosen : b.datasets.slice(0, 1);
@@ -705,7 +705,7 @@
     renderForm();
   }
   // A benchmark's own options (a search, a mode), for the chosen datasets they apply to, and what a value needs of this
-  // machine. Those an agent's or Module's run takes ('yours') on the Agent step, with the agents; those only a setup
+  // machine. Those an agent's or Module's run takes ('yours') on the Setup step, with the agents; those only a setup
   // takes (a retriever, a top-k of the paper's pipeline) in the procedure's tab, while it runs.
   // A benchmark with agents of its own: its agent option is each one's own choice, and an option whose `when` names
   // agents is in the tab of each of them (scope 'own', `agent` the one); else the options of `scope`.
@@ -789,7 +789,7 @@
   const machineTile = (attr, v, t, sub, on) => tile({attr, key: v, on, mark: v === 'local' ? icon('machine') : icon('network'), title: t, tip: sub,
     foot: v !== 'local' ? `<span class="nb-state nb-hoststate" data-host-state="${esc(v)}"></span>` : ''});
   // The grids drawn by the server and run by the card toolkit (tables.js): the Benchmark step's (/new-run/benchmarks,
-  // one choice) and the standard's Agent step's for its benchmark (/new-run/agents, from the Agents page's entries).
+  // one choice) and the standard's Setup step's for its benchmark (/new-run/agents, from the Agents page's entries).
   // Each is kept while what it draws is the same, so a search or a filter survives each render, and its cards are
   // pressed as the recipe chooses (nullius-pick changes the recipe).
   const grids = [
@@ -818,6 +818,8 @@
       g.node.dataset.wired = '1';
       const cards = g.node.querySelector('[data-cards]'), table = g.node.querySelector('table[data-table]');
       if (cards) NulliusTable.cards(cards);
+      const setups = g.node.querySelector('[data-setup-picks]');
+      if (setups) NulliusTable.picks(setups);
       if (table) { NulliusTable.sticky(table); NulliusTable.wire(table); }
       g.node.querySelectorAll('.seg-toggle a').forEach(a => a.addEventListener('click', e => {
         e.preventDefault();
@@ -899,15 +901,14 @@
             : `<label class="nb-field std-optselect" title="${esc(x.summary)}${x.example ? esc(' e.g. ' + x.example) : ''}">${esc(label)}<input data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}" value="${esc(mine[n] ?? '')}" placeholder="${esc(x.default ?? '')} (its default)" spellcheck="false" autocomplete="off"></label>`;
         }).join('') + '</div>'; };
       // the chosen ones' settings, one tab each: the benchmark's own way, the benchmark's settings every agent takes, each one's own
-      const yoursWord = agent ? 'agent' : (b.kind || 'Module');
       const controlTile = o => tile({attr: 'std-other', key: o.key, on: C.chosenOf(rec).includes(o.key), mark: o.key === 'nop' ? '<span class="brand-mark" aria-hidden="true"></span>' : icon('oracle'), title: o.label,
         tip: o.summary + (b.judged ? ' The judge still runs.' : ''), foot: controlChips(o, b, C.datasetsOf(rec))});
       const onSetups = setups.filter(o => C.chosenOf(rec).includes(o.key)).concat(chosen.some(o => o.own) ? [{label: b.procedure}] : []);
-      return `<div class="nb-sectionhead"><h2>Who runs it?</h2></div>`
+      return `<div class="nb-sectionhead"><h2>How should it answer?</h2></div>`
         + '<div id="nb-agent-grid"></div>'
         + (others.length || setups.length ? '' : note('None yet', 'Bring one in with the /import-standard skill, or by hand: docs/standard.md.'))
         + settingsTabs([
-            ...(chosen.length || onSetups.length ? [['shared', 'Every ' + yoursWord, benchOptions(rec, b, 'shared')]] : []),
+            ...(chosen.length || onSetups.length ? [['shared', 'Every setup', benchOptions(rec, b, 'shared')]] : []),
             ...(C.runsOf(rec).includes('original') ? [['setup', b.procedure, benchOptions(rec, b, 'setup')]] : []),
             ...(mine.length ? [['yours', agent ? 'Selected agents' : 'Selected Modules', benchOptions(rec, b)]] : []),
             ...chosen.map(o => [o.key, o.label, o.own ? benchOptions(rec, b, 'own', o) : optionsOf(o)])])
@@ -920,7 +921,7 @@
       const lb = rec.model_choice === 'leaderboard' ? C.leaderboard(rec) : null, paper = rec.model_choice === 'paper' || !!lb;
       // a line per role: the agent's model, the user simulator its conversations need, the judge that grades - each its
       // official one unless named; like the paper, the official one; like the leaderboard, its own and the options it fixes
-      const who = b.family === 'agent' ? 'Agent' : b.kind || 'Module';
+      const who = 'Main model';
       const lines = [roleLine(rec, 'model', who, '', modelInput(rec, 'model', 'model', rec.model, paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', who), who)];
       if (b.simulator) lines.push(roleLine(rec, 'simulator', 'User simulator', (b.needs.includes('agent.conversation/v1') ? 'Plays the user in every conversation.' : 'Plays the desktop’s chat contacts.') + ' Empty: ' + b.label + "'s official one; another compares only with runs that used it.",
         paper ? fixedModel(lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : modelInput(rec, 'simulator', 'simulator_model', rec.simulator_model || '', b.simulator + ' (official)', 'User simulator'), who));
@@ -1116,7 +1117,7 @@
     const m = s => String(+(s / 60).toFixed(2));
     // [placeholder, declared]: the benchmark's or the agent's own reads as a value, Nullius's default stays grey
     const def = {setup: [m(d.setup), (d.catalogue || []).includes('setup')], image: [m(d.image), false], agent: agentDefault(rec, b), verify: ['per task', true], score: [m(d.score), (d.catalogue || []).includes('score')]};
-    const label = (k, l) => k === 'agent' ? 'Agent, whole ' + u.noun : l;
+    const label = (k, l) => k === 'agent' ? 'Execution, whole ' + u.noun : l;
     return '<div class="nb-sectionhead nb-sectionnext"><h2>Time limits</h2></div>'
       + C.STANDARD_PHASES.map(([k, l]) => minutesRow(k, label(k, l), t[k], def[k])).join('');
   }
@@ -1176,7 +1177,7 @@
         const tau3=rec.benchmark==='tau3-bench';
         html+=providerField(rec,C.providersOf(rec));
         if(tau3&&controlOnly)html+=`<div class="nb-two">${field('Model · customer','userModel',rec.userModel,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'})}${field('Model · evaluator','evalModel',rec.evalModel,{list:'nb-models',placeholder:'same as the customer'})}</div>`;
-        else if(tau3)html+=field('Model · agent','model',rec.model,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'})+`<div class="nb-two">${field('Model · customer','userModel',rec.userModel,{list:'nb-models',placeholder:'same as the agent'})}${field('Model · evaluator','evalModel',rec.evalModel,{list:'nb-models',placeholder:'same as the customer'})}</div>`;
+        else if(tau3)html+=field('Main model','model',rec.model,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'})+`<div class="nb-two">${field('Model · customer','userModel',rec.userModel,{list:'nb-models',placeholder:'same as main model'})}${field('Model · evaluator','evalModel',rec.evalModel,{list:'nb-models',placeholder:'same as the customer'})}</div>`;
         else html+=field('Model','model',rec.model,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'});
         html+=keyLine(rec);
       }else html+=note('No model connection needed','The selected control agents and benchmark do not require one.');
@@ -1244,7 +1245,7 @@
     keepFocus($('#nb-form'),()=>{$('#nb-form').innerHTML=html+'<p id="nb-localerrors" class="nb-error" role="status"></p>';placeGrids();});
     if(step===REVIEW&&schema.local){drawPrereq();checkPrereq();}
     $('#nb-back').hidden=step===S.benchmark;
-    $('#nb-next').innerHTML=step===REVIEW?'Export recipe JSON':esc(stepName(steps[nextShown(step,1)],nextShown(step,1)))+' <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>';
+    $('#nb-next').innerHTML=step===REVIEW?'Export recipe JSON':esc(steps[nextShown(step,1)])+' <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>';
     placeThumb();
   }
   // The open step's errors. The Model step says none over a model being typed, nor before one is chosen or its field left.
@@ -1298,8 +1299,6 @@
   // the window's: the Getting started panel narrows the page without a resize event.
   const moveUnderline=()=>{const nav=$('.nb-steps'),on=nav.querySelector('.nb-step[aria-pressed=true]'),bar=nav.querySelector('.nb-stepbar');if(!on||!bar)return;const u=underlineAt(on,[...nav.querySelectorAll('.nb-step')].pop());bar.style.left=u.left+'px';bar.style.bottom=u.bottom+'px';bar.style.width=u.width+'px';};
   new ResizeObserver(moveUnderline).observe($('.nb-steps'));
-  function stepName(t,i){const rec=r(),b=C.isStandard(rec)&&C.standardBench(rec);
-    return i===S.agent&&b?(b.family==='agent'?'Agent':(b.kind||'Module').replace(/^./,c=>c.toUpperCase())):t;}
   // Next and Back skip a step no recipe shows (Setup, its number kept for saved drafts)
   const nextShown=(i,dir)=>{let j=i+dir;while(j>S.benchmark&&j<REVIEW&&!C.stepShown(r(),j))j+=dir;return Math.max(S.benchmark,Math.min(REVIEW,j));};
   // draw again where the reader is: every scrolled box the builder sits in keeps its offset (a pick redraws the step)
@@ -1314,7 +1313,7 @@
     nav.querySelectorAll('.nb-step').forEach(b=>b.remove());
     if(!C.stepShown(r(),step))step=nextShown(step,step>S.setup?-1:1);
     const shown=steps.map((t,i)=>i).filter(i=>C.stepShown(r(),i));
-    nav.insertAdjacentHTML('afterbegin',shown.map((i,n)=>button(`<em>0${n+1}</em>${stepName(steps[i],i)}`,`data-step="${i}" aria-pressed="${step===i}"`,'nb-step')).join(''));
+    nav.insertAdjacentHTML('afterbegin',shown.map((i,n)=>button(`<em>0${n+1}</em>${steps[i]}`,`data-step="${i}" aria-pressed="${step===i}"`,'nb-step')).join(''));
     if(form)renderForm();refreshPlan();moveUnderline();saveDraft();harborFollow();
     if(focus){const heading=$('#nb-form h2');if(heading){heading.tabIndex=-1;heading.focus({preventScroll:true});heading.scrollIntoView({block:'nearest'});}}
   }
@@ -1514,7 +1513,7 @@
     const f=d.errorField&&$(`#nb-form [data-field="${d.errorField}"]`);if(f){f.focus({preventScroll:true});f.scrollIntoView({block:'center'});}
   });
   // a benchmark chosen on the Benchmark step's grid, or an agent or Module picked or let go on the
-  // Agent step's; the page stays where it is and the focus on its card
+  // Setup step's; the page stays where it is and the focus on its card
   root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k);}inPlace(()=>render());event.target.focus({preventScroll:true});});
   root.addEventListener('input',event=>{
     const el=event.target,d=el.dataset,rec=r();

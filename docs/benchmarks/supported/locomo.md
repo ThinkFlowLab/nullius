@@ -32,8 +32,8 @@ Very long-term conversational memory over conversations of 19 to 32 sessions.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `locomo@3eb6f2c` (default) | Original · Original memory · Any of your choice | `retrieval`, `retriever`, `top_k` |
-| `locomo@full` | Original · Original memory · Any of your choice | `retrieval`, `retriever`, `top_k` |
+| `locomo@3eb6f2c` (default) | Benchmark pipeline · Any of your choice | `retrieval`, `retriever`, `top_k` |
+| `locomo@full` | Benchmark pipeline · Any of your choice | `retrieval`, `retriever`, `top_k` |
 
 - `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 
