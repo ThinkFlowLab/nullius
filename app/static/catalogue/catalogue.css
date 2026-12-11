@@ -346,6 +346,16 @@ dialog.std-how::backdrop { background: rgba(0, 0, 0, .45); }
 .bench-card-domain.std-clamp { min-height: 4.5em; }
 .bench-card-domain + .bench-card-runs, .bench-card-domain + .bench-card-runs + .bench-stats { margin-top: 0; }
 .bench-card-domain + .bench-card-runs ~ .bench-card-foot:not(.bench-stats ~ *) { margin-top: auto; }
+
+/* Benchmark cards: the name spans the card, badges beside Tasks, other facts below. */
+.cards-benchmark .bench-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 12px; }
+.cards-benchmark .bench-card:not([hidden]) { display: grid; grid-template-columns: minmax(0, 1fr) max-content; align-content: start; gap: 14px 12px; }
+.cards-benchmark .bench-card > * { grid-column: 1 / -1; }
+.cards-benchmark .bench-card-title { align-items: flex-start; }
+.cards-benchmark .card-link { min-width: 0; overflow-wrap: anywhere; }
+.cards-benchmark .bench-card > .bench-card-runs { grid-column: 1; align-self: center; margin: 0; }
+.cards-benchmark .bench-stats { margin: 0; }
+.cards-benchmark .bench-card > .bench-stats-side { grid-column: 2; align-self: center; text-align: right; padding: 0; border: 0; }
 /* A benchmark's own options: each value on a line, its tags (what it needs), its line; then the machine setup some need. */
 .std-optname { font-size: 15px; margin: 18px 0 4px; }
 .std-optname small { font-weight: 400; color: var(--text-dim); font-size: 12px; margin-left: 6px; }

@@ -284,8 +284,9 @@
 #nullius-builder .st-search-clear:focus-visible { outline-offset: 1px; }   /* style.css's ring, inside the search box's own */
 #nullius-builder :is(#nb-bench-grid, #nb-agent-grid) { margin-bottom: 20px; }
 #nb-agent-grid [data-setup-picks] { margin-bottom: 26px; }
-#nullius-builder :is(#nb-bench-grid, #nb-agent-grid) .bench-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; grid-auto-rows: 1fr; }
-#nullius-builder :is(#nb-bench-grid, #nb-agent-grid) .bench-card { padding: 16px; gap: 10px; }
+#nullius-builder #nb-agent-grid .bench-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; grid-auto-rows: 1fr; }
+#nullius-builder :is(#nb-bench-grid, #nb-agent-grid) .bench-card { padding: 16px; }
+#nullius-builder #nb-agent-grid .bench-card { gap: 10px; }
 #nullius-builder :is(#nb-bench-grid, #nb-agent-grid) .bench-card-title { font-size: 15px; }
 #nullius-builder :is(#nb-bench-grid, #nb-agent-grid) .std-tag { white-space: nowrap; }
 #nullius-builder :is(#nb-bench-grid, #nb-agent-grid) .card-link:focus-visible { outline: none; }
