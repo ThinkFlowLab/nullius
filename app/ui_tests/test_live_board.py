@@ -769,7 +769,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         # phase and time in phase against its limit, counters, the outcomes as chips
         flight = visible(out["flight"])
         self.assertIn("telecom-0 execution 2:40 of 1:00:00 8 182.4k", flight)
-        self.assertIn("Resolved 1", visible(out["legend"])); self.assertIn("Unresolved 1", visible(out["legend"]))
+        self.assertIn("Resolved 1", visible(out["legend"])); self.assertIn("Failed verification 1", visible(out["legend"]))
         self.assertIn('aria-label="tau3-banking_knowledge-task-002: queued"', out["tiles"])
         # the activity line, redacted on read: the key is on the feed, not on the board
         self.assertIn('tool call tau3-runtime_send_message_to_user token=<span class="lb-red">[REDACTED]</span>', out["flight"])
