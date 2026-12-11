@@ -31,6 +31,14 @@ Then [read its results](results.md).
 | Where | **Hosts**: this machine or Settings hosts. **Sandboxes**: Boat VMs, within the account’s sizes and capacity. Choose isolation where available; VM benchmarks keep their own VM provider. In containers, **Network** narrows what the benchmark grants a unit and turns agents' web tools off ([a network tier](cli/run.md#a-network-tier)); not with an Original setup |
 | Review | One row per decision and the prerequisites. **Run** |
 
+**Evaluates** identifies the benchmark's primary subject: Models, Agents or Modules.
+A Models benchmark can still offer compatible agents in **Setup**.
+Setup hides incompatible agents and Modules. Kit scores, including zero or not
+run, do not hide compatible choices.
+For agents with both interfaces, a new choice uses ACP when it fits, otherwise
+CLI. Interface offers only compatible ways; an explicit saved choice stays for
+Review to validate. One interface must fit every selected suite member.
+
 Original setups run on local processes or in Docker; Docker changes isolation only.
 A unit whose credential is unset is **not run**; an unset credential the driver
 needs to list the units stops the run.
@@ -118,10 +126,19 @@ One Run of [`nullius standard run SUITE@VERSION PARTICIPANT`](cli/run.md#a-suite
 
 | Stage | For a suite |
 | --- | --- |
-| Setup | Each agent, Module or check chosen runs every member it fits. Its card says the members it cannot run; Review says each `unsupported` member with why |
+| Dataset | All members start selected. Toggle a member, **Select all**, or **Unselect all**. Choose at least one to run. Drafts and saved recipes keep the selection; old recipes without one take every member. Each selected member keeps the suite's pin and task list |
+| Setup | Agent and Module choices support every selected member. Changing members removes newly incompatible choices; opening a saved recipe keeps its choices. Fixed Original/model members demand no participant ports. Explicit CLI and saved partial runs remain valid; Review says each `unsupported` member with why |
 | Model | One model for every member, sent as its provider serves it (`openai/gpt-4.1-mini` on OpenRouter). A judge when a member is judged, as a judged benchmark offers it: it reaches only the judged members; empty, each its own official one |
-| Limits | The spending cap is each member's, for each participant: a suite spends up to participants x members x cap. The task limit is each member's. No task set, start or benchmark option: a saved recipe that holds one is refused |
-| Where | Review lists every member's prerequisites. One that only some members need does not hold Run: Review says it on their rows, each fails as it starts, and the others run |
+| Limits | The spending cap is each selected member's, for each participant: a suite spends up to participants x selected members x cap. The task limit is each selected member's. No task set, start or benchmark option: a saved recipe that holds one is refused |
+| Where | Review lists the selected members' prerequisites. One that only some members need does not hold Run: Review says it on their rows, each fails as it starts, and the others run |
+
+**Run again** keeps the selection. Members left out are unmeasured on the suite's
+Leaderboard; its score still uses the whole suite's task count.
+
+Member cards and `nullius standard list` show the included tasks' Leaderboard
+capabilities and domains, checked at the member's pin. Unchecked task labels
+are omitted and noted; missing labels do not imply that a task lacks a capability
+or domain.
 
 ## Harbor
 

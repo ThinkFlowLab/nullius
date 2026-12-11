@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from ui_tests.builder_support import AGENT, PIN, CompilerCase
+from nullius.standard.pages import recipe
 
 
 class StandardBenchmarkSwitch(CompilerCase):
@@ -86,6 +87,25 @@ class StandardBenchmarkSwitch(CompilerCase):
                       'const d=C.unpackDraft(C.packDraft({recipe:r,step:C.STEP.model,tab:"select"}),{});'
                       'process.stdout.write(JSON.stringify([d.recipe.model_choice,d.recipe.model,C.chosenOf(d.recipe),C.standardOthers(d.recipe).filter(o=>o.setup).map(o=>o.key)]));')
         self.assertEqual(out, ["paper", "gpt-4-turbo", ["original"], ["original"]])
+
+    def test_fresh_interface_uses_compatibility_but_saved_intent_and_single_way_agents_stay(self):
+        out = self.js('const r=C.createStandard("webvoyager","pi"), fresh=JSON.parse(JSON.stringify(r));'
+                      'r.options.pi.way="acp";const saved=C.fromJSON(JSON.stringify(r));C.setStandardBenchmark(saved,"webvoyager");'
+                      'const gsm=C.createStandard("gsm8k");C.toggleParticipant(gsm,"pi");'
+                      'const suite=C.createStandard("coverage");suite.datasets=["swe-bench-verified.verified"];suite.others=[];'
+                      'C.toggleParticipant(suite,"mini-swe-agent",["cli"]);'
+                      'process.stdout.write(JSON.stringify({fresh,saved,gsm:gsm.options,suite}));')
+        self.assertEqual(out["fresh"]["options"], {"pi": {"way": "cli"}})
+        self.assertEqual(out["saved"]["options"], {"pi": {"way": "acp"}})
+        self.assertEqual(out["gsm"], {"pi": {"way": "acp"}})
+        self.assertEqual(out["suite"]["options"], {})
+        for key in ("fresh", "saved", "suite"):
+            compiled = recipe.compile(dict(out[key], model="gpt-5-mini", judge_model="gpt-4.1-mini", provider="openai", unsandboxed=True))
+            if key == "saved":
+                self.assertIn("set Interface to CLI", str(compiled["errors"]))
+            else:
+                self.assertEqual(compiled["errors"], [])
+                self.assertEqual("--option way=cli" in compiled["shards"][0]["command"], key == "fresh")
 
     def test_build_a_run_opens_on_the_runner_when_there_are_two_else_on_the_dataset(self):
         out = self.js('const q=[{standard:"tau3-bench"},{standard:"gsm8k"},{dataset:"terminal-bench"},{},{agent:"x"}];'

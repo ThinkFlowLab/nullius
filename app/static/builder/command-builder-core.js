@@ -47,6 +47,7 @@
     const b = standardBench(r);
     if (!b) return [];
     const why = standard().fits[r.benchmark] || standard().fits[b.key] || {};
+    const ways = (standard().ways || {})[r.benchmark] || (standard().ways || {})[b.key] || {};
     const controls = (b.controls || []).map(c => ({key: c.key, label: c.label, summary: c.from, protocol: 'no agent', source: c.source,
       version: '', offers: [], kits: {}, options: {}, control: true, why: []}));
     // its setups (recipe.py, _bench_page): the benchmark as published, run by its own code - beside the agents or Modules;
@@ -54,7 +55,7 @@
     const own = ownAgentsOf(b).map(o => ({...o, why: why[o.key] || [], setup: true, own: true}));
     const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], kits: {}, options: {}, setup: true, why: []}));
     const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key).concat(b.suite ? standard().modules : []) : standard().modules;
-    return own.concat(rest.map(o => ({...o, why: why[o.key] || []})), setups, controls);
+    return own.concat(rest.map(o => ({...o, why: why[o.key] || [], ways: ways[o.key]})), setups, controls);
   }
   // the chosen ones of a benchmark's own agents, and what each choice runs as: its own agent, its Original setup
   const ownChosen = r => ownAgentsOf(standardBench(r)).filter(a => chosenOf(r).includes(a.key));
@@ -66,13 +67,15 @@
   const renamed = k => ([...standard().agents, ...standard().modules].find(o => (o.was || []).includes(k)) || {key: k}).key;
   // A participant ticked or unticked; the selected version's procedure is one of them, on by default and back when
   // none is left.
-  function toggleParticipant(r, key) {
+  function toggleParticipant(r, key, ways) {
     const current = chosenOf(r), removing = current.includes(key);
     r.others = removing ? current.filter(k => k !== key) : [...current, key];
     const b = standardBench(r);
     if (!r.others.length && !ownAgentsOf(b).length && (b.setups || []).some(s => s.key === 'original')) r.others = ['original'];
     delete r.other;
     if (r.options) delete r.options[key];
+    const o = standardOthers(r).find(o => o.key === key), preferred = (ways || o?.ways || [])[0];
+    if (!removing && o?.options?.way && preferred) r.options = {...r.options, [key]: {way: preferred}};
     return keepDefaultProvider(r);
   }
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
@@ -221,7 +224,8 @@
     if (was !== b) { delete r.task_sets; delete r.start_with; }
     r.benchmark = key;
     const kept = same ? datasetsOf(r).filter(id => b.datasets.some(d => d.id === id)) : [];
-    r.datasets = b.suite ? b.datasets.map(d => d.id) : kept.length ? kept : [b.datasets[0].id];     // a suite: every member
+    r.datasets = b.suite ? (same && (Array.isArray(r.datasets) || r.dataset) ? kept : b.datasets.map(d => d.id))
+      : kept.length ? kept : [b.datasets[0].id];
     delete r.dataset;
     keepTaskSets(r);
     keepStartWith(r);
@@ -233,6 +237,11 @@
     delete r.other;
     if (!r.others.length && first) r.others = [first.key];
     r.options = Object.fromEntries(Object.entries(r.options || {}).filter(([k, v]) => r.others.includes(k) && v && typeof v === 'object'));   // options are each agent's own
+    for (const o of fitting.filter(o => r.others.includes(o.key))) {
+      const preferred = (o.ways || [])[0];
+      if (o.options?.way && preferred && preferred !== o.options.way.default && r.options[o.key]?.way === undefined)
+        r.options[o.key] = {...r.options[o.key], way: preferred};
+    }
     if (r.bench_options) r.bench_options = ownOptions(b, r.bench_options);
     if (r.bench_options && ownAgentsOf(b).length) delete r.bench_options.agent;     // each own agent is its own choice
     if (r.network_allow) keepPresets(r);
@@ -297,7 +306,7 @@
     const sets = Array.isArray(raw.datasets) ? raw.datasets.filter(k => typeof k === 'string') : typeof raw.dataset === 'string' && raw.dataset ? [raw.dataset] : null;
     // The builder chooses one list per dataset family; report any saved choices it drops.
     const b = standardBench(r), seen = new Set();
-    if (sets && sets.length) r.datasets = [...new Set(sets)].filter(id => { const w = wholeOf(b, id); return !seen.has(w) && seen.add(w); });
+    if (sets && (sets.length || b?.suite)) r.datasets = [...new Set(sets)].filter(id => { const w = wholeOf(b, id); return !seen.has(w) && seen.add(w); });
     if (notes && sets) {
       const dropped = [...new Set(sets)].filter(id => !r.datasets.includes(id));
       if (dropped.length) notes.push('Removed ' + dropped.map(id => (b.datasets.find(d => d.id === id) || {}).label || id).join(', ') + ': choose one list per dataset.');

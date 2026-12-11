@@ -76,6 +76,12 @@ class Resolve(Catalogue):
         self.assertEqual((d["_ref"], d["_version"], d["_default"]), ("bot@2.0.0", "2.0.0", "1.0.0"))
         self.assertEqual(d["proven"], {})
         self.assertNotIn("versions", d)
+        # what a way lacks is shared too, and a later version whose code is fixed clears it with its own {}
+        self.write(dict(VERSIONED, lacks={"acp": ["agent.tools/v1"]},
+                        versions=dict(VERSIONED["versions"], **{"2.0.0": dict(VERSIONED["versions"]["2.0.0"], lacks={})})))
+        old, new = (definitions.get("agent", f"bot@{v}", self.root) for v in ("1.0.0", "2.0.0"))
+        self.assertEqual(("agent.tools/v1" in old["offers"], "agent.tools/v1" in new["offers"]), (False, True))
+        self.assertEqual([p for p in definitions.problems(new, "agent") if p.startswith("lacks")], [])
 
     def test_an_unknown_version_is_nothing(self):
         self.assertIsNone(definitions.get("agent", "bot@9.9.9", self.root))

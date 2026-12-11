@@ -182,7 +182,36 @@
     now.focus({preventScroll: true});
     if (typeof on.selectionStart === 'number') now.setSelectionRange(on.selectionStart, on.selectionEnd, on.selectionDirection);
   }
-  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus}; return; }
+  // Only an explicit member edit reconciles participants. A loaded partial recipe keeps its choices; a stale
+  // response, a failed request, or an empty member selection never supplies a replacement eligibility list.
+  function memberChoices({C, r}) {
+    let edited = null;
+    const key = (rec, members = C.datasetsOf(rec)) => JSON.stringify([rec.benchmark, [...members].sort()]);
+    const pending = () => edited && edited.rec === r() && edited.key === key(r()) ? edited : null;
+    const mark = before => {
+      const rec = r();
+      if (!(C.standardBench(rec) || {}).suite || key(rec, before) === key(rec)) return false;
+      edited = {rec, key: key(rec)};
+      return true;
+    };
+    const accept = (ticket, choices) => {
+      if (!ticket || ticket !== pending() || !C.datasetsOf(r()).length) return null;
+      edited = null;
+      const rec = r(), allowed = new Set(Object.keys(choices).filter(k => {
+        const way = rec.options?.[k]?.way;
+        return way === undefined || !choices[k] || choices[k].includes(way);
+      }).concat((C.standardBench(rec).controls || []).map(c => c.key)));
+      const removed = C.chosenOf(rec).filter(k => !allowed.has(k));
+      if (removed.length) {
+        rec.others = C.chosenOf(rec).filter(k => allowed.has(k));
+        delete rec.other;
+        for (const k of removed) if (rec.options) delete rec.options[k];
+      }
+      return removed;
+    };
+    return {mark, pending, accept};
+  }
+  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus, memberChoices}; return; }
   const root = document.getElementById('nullius-builder');
   if (!root) return;
   const schema = JSON.parse(document.getElementById('nb-schema').textContent);
@@ -775,10 +804,11 @@
       return `<p class="nb-note nb-error">${state ? `Replace the expired ${what}` : `Add ${provider ? 'a ' : ''}${what}`} in ${settings}${required ? '' : ' (some tasks may need it)'}.</p>`;
     }).join('');
   }
-  // one tile: {attr, key, on, title, mark, line, note, meta, foot, data (more attributes), tip (its title), radio (its role
+  // one tile: {attr, key, on, title, mark, badges, line, note, meta, foot, data (more attributes), tip (its title), radio (its role
   // and state in a group that holds one value, radioOf; else a toggle)}
   const tile = t => `<button class="nb-tile${t.disabled ? ' nb-tile-unfit' : ''}" data-${t.attr}="${esc(t.key)}" ${t.radio || `aria-pressed="${t.on}"`}${t.data || ''}${t.disabled ? ` disabled aria-disabled="true" title="${esc(t.why || '')}"` : t.tip ? ` title="${esc(t.tip)}"` : ''}>`
     + `<span class="nb-tile-head">${t.mark ? `<span class="nb-mark">${t.mark}</span>` : ''}<strong>${esc(t.title)}</strong><span class="nb-tile-check" aria-hidden="true">${t.on ? '<svg class="ic"><use href="#i-check"/></svg>' : ''}</span></span>`
+    + (t.badges || '')
     + (t.line ? `<span class="nb-tile-line" title="${esc(t.line)}">${esc(t.line)}</span>` : '') + (t.note ? `<span class="nb-tile-note">${esc(t.note)}</span>` : '')
     + (t.meta || t.foot ? `<span class="nb-tile-foot">${t.meta ? `<span>${esc(t.meta)}</span>` : ''}${t.foot || ''}</span>` : '') + '</button>';
   // A group that holds one value, as radios: radioOf(values, on)(v) is v's role and state. Its one tab stop is the first
@@ -794,8 +824,25 @@
   // pressed as the recipe chooses (nullius-pick changes the recipe).
   const grids = [
     {slot: 'nb-bench-grid', store: 'nb-bench-view', url: () => '/new-run/benchmarks?', chosen: rec => [C.benchKey(rec)], after: benchTasks},
-    {slot: 'nb-agent-grid', store: 'nb-agent-view', url: rec => '/new-run/agents?' + new URLSearchParams({benchmark: rec.benchmark}) + '&', chosen: rec => C.chosenOf(rec)},
+    {slot: 'nb-agent-grid', store: 'nb-agent-view', url: rec => '/new-run/agents?' + new URLSearchParams({benchmark: rec.benchmark,
+      ...((C.standardBench(rec) || {}).suite ? {members: JSON.stringify(C.datasetsOf(rec))} : {})}) + '&', chosen: rec => C.chosenOf(rec)},
   ];
+  const memberEdits = memberChoices({C, r});
+  const gridChoices = node => Object.fromEntries([...node.querySelectorAll('[data-pick]:not([disabled])')].map(e => {
+    const ways = e.closest('[data-ways]')?.dataset.ways;
+    return [e.dataset.pick, ways ? JSON.parse(ways) : null];
+  }));
+  const participantWays = (rec, o) => {
+    const g = grids[1], ref = g.url(rec) + (g.view === 'table' ? 'view=table' : '');
+    return g.node && g.ref === ref ? g.choices[o.key] : o.ways;
+  };
+  function membersChanged(before) {
+    if (!memberEdits.mark(before)) return;
+    const g = grids[1];
+    g.ref = g.url(r()) + (g.view === 'table' ? 'view=table' : '');
+    g.node = null;
+    if (C.datasetsOf(r()).length) loadGrid(g, g.ref);
+  }
   grids.forEach(g => { g.view = 'cards'; g.ref = ''; g.node = null; try { g.view = localStorage.getItem(g.store) === 'table' ? 'table' : 'cards'; } catch {} });
   const placeGrids = () => grids.forEach(placeGrid);
   function placeGrid(g) {
@@ -843,9 +890,10 @@
     });
   }
   async function loadGrid(g, ref) {
+    const request = g.request = {}, edit = g === grids[1] ? memberEdits.pending() : null;
     const res = await nulliusFetch(ref).catch(() => null);
     const html = res && res.ok ? await res.text().catch(() => null) : null;
-    if (g.ref !== ref) return;   // another benchmark or view was chosen while it loaded
+    if (g.request !== request || g.ref !== ref) return;   // another request, benchmark or view superseded this one
     if (html === null) {         // said once; the next render asks again
       g.ref = '';
       const slot = $('#' + g.slot);
@@ -853,6 +901,13 @@
       return;
     }
     g.node = Object.assign(document.createElement('div'), {id: g.slot, innerHTML: html});
+    g.choices = gridChoices(g.node);
+    const removed = memberEdits.accept(edit, g.choices);
+    if (removed) {
+      if (removed.length) status('Removed setups that cannot run every selected member: ' + removed.map(k => C.standardOthers(r()).find(o => o.key === k)?.label || k).join(', ') + '.');
+      refreshPlan();
+    }
+    if (g === grids[1]) renderForm();
     placeGrid(g);
   }
   function modelChoiceCards(rec) {
@@ -873,14 +928,16 @@
       const shown = nested ? b.datasets.filter(x => !x.subset_of) : b.datasets;
       const on = x => nested ? chosen.some(id => C.wholeOf(b, id) === x.id) : chosen.includes(x.id);
       const du = b.units || {noun: 'unit', nouns: 'units'};   // a dataset's count, and a task set's, is the benchmark's, whoever runs it
-      // a suite: its members are its datasets, each with the tasks the suite fixed; a run takes them all
-      if (b.suite) return `<div class="nb-sectionhead"><h2>Members</h2></div>`
-        + shown.map(x => fixed(x.label, x.units + ' ' + (x.units === 1 ? du.noun : du.nouns), 'suite')).join('');
-      return `<div class="nb-sectionhead"><h2>Which datasets?</h2></div>`
-        + `<div class="nb-pick-grid std-optgrid">${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label,
-          tip: x.summary || '', meta: x.units ? x.units + ' ' + du.nouns : '', foot: datasetChecks(b, x)})).join('')}</div>`
-        + b.datasets.filter(x => chosen.includes(x.id)).map(x => (nested ? familyChoice(rec, b, x, du) : taskSetChoice(rec, b, x, du)) + startChoice(rec, b, x, du)).join('')
-        + benchOptions(rec, b, 'dataset') + credentialWarnings(b, b.datasets.filter(x => chosen.includes(x.id)));
+      const labels = x => !x.labels ? '' : ['capabilities', 'domains'].map(family => !x.labels[family].length ? ''
+        : `<span class="run-tags" role="group" aria-label="${esc(words(family) + ': ' + x.labels[family].join(', '))}">${x.labels[family].map(a => `<span class="cat-tag">${esc(a)}</span>`).join('')}</span>`).join('')
+        + x.labels.notes.map(n => `<span class="muted small">${esc(n)}</span>`).join('');
+      return `<div class="nb-sectionhead"><h2>${b.suite ? 'Members' : 'Which datasets?'}</h2>`
+        + (b.suite ? '<div class="bench-card-actions"><button type="button" class="btn ghost sm" data-std-members="all">Select all</button><button type="button" class="btn ghost sm" data-std-members="none">Unselect all</button></div>' : '') + '</div>'
+        + `<div class="nb-pick-grid std-optgrid"${b.suite ? ' data-suite-members' : ''}>${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label,
+          tip: x.summary || '', badges: b.suite ? labels(x) : '', meta: x.units ? x.units + ' ' + (x.units === 1 ? du.noun : du.nouns) : '', foot: b.suite ? '' : datasetChecks(b, x)})).join('')}</div>`
+        + (b.suite ? ''
+          : b.datasets.filter(x => chosen.includes(x.id)).map(x => (nested ? familyChoice(rec, b, x, du) : taskSetChoice(rec, b, x, du)) + startChoice(rec, b, x, du)).join('')
+            + benchOptions(rec, b, 'dataset') + credentialWarnings(b, b.datasets.filter(x => chosen.includes(x.id))));
     }
     if (step === S.agent) {
       const agent = b.family === 'agent', all = C.standardOthers(rec), others = all.filter(o => !o.control && (!o.setup || o.own));
@@ -895,9 +952,11 @@
           // one a network tier sets the same way (network_requirements.AGENT_OPTIONS): no proxy holds a provider's own search
           const held = rec.network ? (schema.standardHere || {}).networkAgentOptions || {} : {};
           if (held[n] !== undefined) return fixed(label, (x.names || {})[held[n]] || held[n], 'Network');
-          const cur = mine[n] ?? x.default;
+          const ways = n === 'way' ? participantWays(rec, o) : null;
+          const cur = mine[n] ?? ways?.[0] ?? x.default;
+          const values = ways ? x.values.filter(v => ways.includes(v) || v === cur) : x.values;
           return x.values
-            ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(label)}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${x.values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc((x.names || {})[v] ? x.names[v] + (v === x.default ? ' (default)' : '') : v === 'default' ? 'Default' : v + (v === x.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
+            ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(label)}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''} ${ways && !ways.includes(v) ? 'disabled' : ''}>${esc((x.names || {})[v] ? x.names[v] + (v === x.default ? ' (default)' : '') : v === 'default' ? 'Default' : v + (v === x.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
             : `<label class="nb-field std-optselect" title="${esc(x.summary)}${x.example ? esc(' e.g. ' + x.example) : ''}">${esc(label)}<input data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}" value="${esc(mine[n] ?? '')}" placeholder="${esc(x.default ?? '')} (its default)" spellcheck="false" autocomplete="off"></label>`;
         }).join('') + '</div>'; };
       // the chosen ones' settings, one tab each: the benchmark's own way, the benchmark's settings every agent takes, each one's own
@@ -1392,7 +1451,7 @@
     }
     // a recipe with errors asks no machine (builder.py): nothing to list, so no heading either
     el.hidden=!prereq.busy&&!(out&&(out.machines.length||(out.errors||[]).length||(out.notes||[]).length));
-    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy);
+    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy)||!!memberEdits.pending();
   }
   const say=(t,cls='')=>{const el=$('#nb-runstate');if(el){el.textContent=t;if(cls==='nb-error')el.insertAdjacentHTML('afterbegin','<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ');el.className='nb-note '+cls;}};
   async function testHost(entry){
@@ -1409,6 +1468,7 @@
     }catch(e){out.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> '+esc(e);}
   }
   async function startRun(){
+    if(memberEdits.pending()){step=S.agent;render();return;}   // re-read a failed/pending eligibility list before Run
     // Each Run is a new job: the recipe's name plus the second, so a second press does not resume the first (Harbor refuses a job directory whose config differs and resumes one whose config matches).
     const now=new Date(), pad=n=>String(n).padStart(2,'0'), stamp=pad(now.getMonth()+1)+pad(now.getDate())+'-'+pad(now.getHours())+pad(now.getMinutes())+pad(now.getSeconds());
     const rec={...r(),name:r().name+'-'+stamp};
@@ -1462,7 +1522,8 @@
     else if(d.runner){toRunner(d.runner,C.benchKey(r()));}
     else if(d.stdBench){C.setStandardBenchmark(r(),d.stdBench);}
     else if(d.stdOther){C.toggleParticipant(r(),d.stdOther);}   // a check
-    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);C.keepStartWith(rec);}
+    else if(d.stdMembers){const before=C.datasetsOf(r());r().datasets=d.stdMembers==='all'?C.standardBench(r()).datasets.map(x=>x.id):[];delete r().dataset;membersChanged(before);}
+    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(b.suite||c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);C.keepStartWith(rec);if(b.suite)membersChanged(c);}
     // the choice's group is drawn again as the chosen list's: so named (data-was), the redraw finds the choice in that group
     else if(d.stdFamily!==undefined){C.swapDataset(r(),d.was,d.stdFamily);d.was=d.stdFamily;}
     else if(d.stdFamilySet!==undefined){C.swapDataset(r(),d.was,d.in);C.setTaskSet(r(),d.in,d.stdFamilySet);d.was=d.in;}
@@ -1514,7 +1575,7 @@
   });
   // a benchmark chosen on the Benchmark step's grid, or an agent or Module picked or let go on the
   // Setup step's; the page stays where it is and the focus on its card
-  root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k);}inPlace(()=>render());event.target.focus({preventScroll:true});});
+  root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k,participantWays(r(),C.standardOthers(r()).find(o=>o.key===k)||{}));}inPlace(()=>render());event.target.focus({preventScroll:true});});
   root.addEventListener('input',event=>{
     const el=event.target,d=el.dataset,rec=r();
     if(el.id==='nb-recipe-title'){updateSavePreview();return;}
@@ -1565,7 +1626,7 @@
     // the options that apply under it (`when`): the step is drawn again; a typed value is left as it is
     else if(d.benchOptSelect!==undefined){const rec=r(),n=d.benchOptSelect,o=((C.standardBench(rec)||{}).options||{})[n]||{};rec.bench_options={...(rec.bench_options||{})};const v=el.value.trim();if(!v||v===o.default)delete rec.bench_options[n];else rec.bench_options[n]=v;
       if(el.tagName==='SELECT')renderForm();refreshPlan();}
-    else if(d.stdOption!==undefined){const rec=r(),k=d.stdOptionOf,o=(C.standardOthers(rec).find(x=>x.key===k)||{}).options||{},x=o[d.stdOption]||{},v=el.value.trim();rec.options={...(rec.options||{})};const mine={...(rec.options[k]||{})};if(v===''||v===x.default)delete mine[d.stdOption];else mine[d.stdOption]=v;if(Object.keys(mine).length)rec.options[k]=mine;else delete rec.options[k];refreshPlan();}
+    else if(d.stdOption!==undefined){const rec=r(),k=d.stdOptionOf,o=(C.standardOthers(rec).find(x=>x.key===k)||{}).options||{},x=o[d.stdOption]||{},v=el.value.trim();rec.options={...(rec.options||{})};const mine={...(rec.options[k]||{})};if(v===''||v===x.default&&d.stdOption!=='way')delete mine[d.stdOption];else mine[d.stdOption]=v;if(Object.keys(mine).length)rec.options[k]=mine;else delete rec.options[k];refreshPlan();}
     // a release or a ref picked, a commit typed: an explicit choice, so its agents are asked for (built here the first time)
     else if(d.harborVersion!==undefined){r().harbor.version=el.value.trim();applyScan();renderForm();refreshPlan();askScan(true);}
     else if(d.harborRef!==undefined){const h=r().harbor,got=harbor.refs[C.harborRepoUrl(h.repo)]||{},x=((h.revisionKind==='tag'?got.tags:got.branches)||[]).find(y=>y.name===el.value);h.revision=el.value;h.commit=x?x.commit:'';applyScan();renderForm();refreshPlan();askScan(true);}

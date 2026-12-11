@@ -157,6 +157,47 @@
               "reasoning_effort": "off"
             }
           }
+        },
+        "agent.search/v1": {
+          "passed": "3/3",
+          "model": "gpt-5-mini",
+          "provider": "openai",
+          "version": "1.61.1",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.computer/v1": {
+          "passed": "4/4",
+          "model": "gpt-6-luna",
+          "provider": "openai",
+          "version": "1.61.1",
+          "kit_version": 1,
+          "backend": "container",
+          "skills": {
+            "drag": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "scroll": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "recover": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "batch": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "late": {
+              "passed": "1/1",
+              "ok": true
+            }
+          },
+          "options": {
+            "reasoning_effort": "off"
+          }
         }
       }
     },
@@ -270,6 +311,74 @@
             "version": "1.53.0",
             "kit_version": 1,
             "backend": "container"
+          },
+          "failed": {
+            "agent.computer/v1": {
+              "passed": "3/4",
+              "model": "gpt-6-luna",
+              "provider": "openai",
+              "version": "1.53.0",
+              "kit_version": 1,
+              "backend": "container",
+              "skills": {
+                "drag": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "scroll": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "recover": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "batch": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "late": {
+                  "passed": "1/1",
+                  "ok": true
+                }
+              },
+              "options": {
+                "reasoning_effort": "off"
+              }
+            }
+          }
+        },
+        "agent.computer/v1": {
+          "passed": "4/4",
+          "model": "gpt-6-luna",
+          "provider": "openai",
+          "version": "1.53.0",
+          "kit_version": 1,
+          "backend": "container",
+          "skills": {
+            "drag": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "scroll": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "recover": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "batch": {
+              "passed": "0/1",
+              "ok": false
+            },
+            "late": {
+              "passed": "0/1",
+              "ok": false
+            }
+          },
+          "options": {
+            "reasoning_effort": "off"
           }
         }
       }

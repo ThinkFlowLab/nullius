@@ -28,7 +28,7 @@ from . import shared
 @app.route("/benchmarks")
 def benchmarks_page():
     cat = shared._catalog_cached()
-    return render_template("catalogue/benchmarks.html", cat=cat, items=suite_cards(cat) + benchmark_cards(cat), choices=benchmark_choices(cat),
+    return render_template("catalogue/benchmarks.html", cat=cat, items=benchmark_cards(cat) + suite_cards(cat), choices=benchmark_choices(cat),
                            prompts=howto.prompts(), catalogue_dir=paths.catalogue_dir())
 
 
@@ -57,7 +57,7 @@ def suite_cards(cat) -> list:
         return [c for c in cat.categories if c in used]
     return [{"key": s["key"], "group": "Suites", "href": url_for("suite_page", key=s["key"]), "keys": s["key"],
              "search": " ".join([s["label"], s["key"], "suite", *categories(s), *{m["benchmark"] for m in s["members"]}]),
-             "category": categories(s), "origin": [], "icon": None, "title": s["label"], "domain": s["summary"],
+             "category": categories(s), "hide": ["category"], "origin": [], "icon": None, "title": s["label"], "domain": s["summary"],
              "runs": [{"text": RUNS_WITH["standard"][0], "class": "rt-standard", "title": "Runs with " + RUNS_WITH["standard"][1], "value": "standard"}],
              "needs": [], "tasks": {"text": f"{suites.tasks(s):,}", "label": "Tasks", "value": suites.tasks(s)}, "versions": {},
              "datasets": {"text": len({m["benchmark"] for m in s["members"]}), "label": "Benchmarks"},

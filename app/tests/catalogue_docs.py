@@ -276,8 +276,9 @@ def render_agents_index() -> str:
                      _driven(a), _from(a), _licence(a) or "not stated"])
     out += [_table(["Agent", "Versions (bare key: the default)", "What it is", "Driven over", "From", "Licence"], rows), "",
             "- ACP (`start.acp`) takes every port; a CLI (`start.command` with `{prompt}`) "
-            "task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`. "
-            "An agent with both runs either way (`--option way=cli`, ACP by default), each way with kit scores of its own."]
+            "task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`; either way less "
+            "the ports its own code drops (`lacks`, read in its pinned source). "
+            "An agent with both runs either way (`--option way=cli`; with none, ACP, or its CLI when only that can), each way with kit scores of its own."]
     if examples:
         out += ["- Examples, never offered for a run: "
                 + "; ".join(f"`{_ref(a)}` ({a.get('label')}: {a.get('summary')})" for a in examples)]

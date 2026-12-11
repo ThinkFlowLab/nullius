@@ -250,7 +250,7 @@ def cmd_list(a):
             print(f"  {d.get('_ref') or d['key']:<18} {'Original only' if kind == 'benchmark' and not side else ('needs ' if kind == 'benchmark' else 'offers ') + ', '.join(side or []) or 'no port'}"
                   + (f" · {definitions.origin_of(d).capitalize()}" if kind != "module" else ""))
             if kind == "benchmark":
-                evaluates = ", ".join(definitions.EVALUATES[k] for k in definitions.evaluation_kinds(d))
+                evaluates = definitions.EVALUATES[definitions.evaluation_kind(d)]
                 setup = f" · setup {definitions.setup_label(d, 'original')}" if (d.get("setups") or {}).get("original") else ""
                 print(f"  {'':<18}   evaluates {evaluates}{setup}")
             cli_way = definitions.by_way(d, "cli") if kind == "agent" else d
@@ -271,6 +271,11 @@ def cmd_list(a):
         print("suites:")
     for s in found:
         print(f"  {s['ref']:<18} {suites.tasks(s)} tasks of {len({m['benchmark'] for m in s['members']})} benchmarks")
+        labelled = suites.member_labels(s, got["benchmark"])
+        for m in s["members"]:
+            axes = labelled[m["id"]]
+            facts = [f"{family.capitalize()}: {', '.join(axes[family])}" for family in ("capabilities", "domains") if axes[family]]
+            print(f"    {m['id']} @ {m['version']}: {len(m['units'])} task{'s' if len(m['units']) != 1 else ''} · " + " · ".join(facts + axes["notes"]))
     t = match.table(got["benchmark"], got["agent"], got["module"])
     print("pairs:")
     for b, row in t.items():
@@ -669,7 +674,10 @@ def _run_suite(a, s) -> int:
         return 2
     d = _all()[0]
     try:
-        p = suites.plan(s, d, a.other, model=a.model or "", provider=a.provider, backend=a.backend, judge_model=a.judge_model or "")
+        s = suites.select(s, a.member)
+        named = options(a.option).get("way")
+        p = suites.plan(s, d, a.other, model=a.model or "", provider=a.provider, backend=a.backend, judge_model=a.judge_model or "",
+                        way=named)
         if a.other not in definitions.CONTROLS and not a.model:
             raise run.Refused("--model: the model the agent or the Module is run with")
     except (run.Refused, suites.Refused) as e:
@@ -707,9 +715,13 @@ def _run_suite(a, s) -> int:
             else:
                 print(f"run {i} of {len(runs)}: {name}", flush=True)
                 listed = {"name": ref, "sha256": hashlib.sha256("\n".join(r["units"]).encode()).hexdigest(), "units": r["units"]}
+                # one way for all its members: the one named, else the plan's; a member's own procedure has none
+                way = ["way=cli"] if p.get("way") == "cli" and not named and r["who"] == a.other else []
+                given = [o for o in a.option or [] if r["who"] == a.other or o.split("=", 1)[0].strip() != "way"]
                 code = cmd_run(argparse.Namespace(**dict(vars(a), benchmark=r["benchmark"], other=r["who"], dataset=r["dataset"], model=r.get("model") or a.model,
+                                                         option=given + way or None,
                                                          bench_option=[f"{k}={v}" for k, v in r["bench_options"].items()] or None,
-                                                         name=name, launch=launch, suite_record=mine, suite_units=listed,
+                                                         name=name, launch=launch, suite_record=mine, suite_units=listed, member=None,
                                                          # a judge's or simulator's options reach the members that call one alone
                                                          reasoning=_for_member(a.reasoning, a, r["roles"]),
                                                          served_by=_for_member(a.served_by, a, r["roles"]),
@@ -730,6 +742,9 @@ def cmd_run(a):
     s = suites.find(a.benchmark)
     if s:
         return _run_suite(a, s)
+    if getattr(a, "member", None) is not None:
+        print("refused: --member selects members of a suite: name a suite instead of a benchmark")
+        return 2
     b = _bench(a.benchmark)
     task_set, dataset, bench_options = None, a.dataset, options(a.bench_option)
     if a.task_set is not None:
@@ -1767,6 +1782,8 @@ def main(argv=None):
                                                  "one with an experiment judge (LoCoMo's): run it, as this model")
             p.add_argument("--simulator-model", help="a benchmark whose user a model plays: this model instead of its official one")
             if name == "run":
+                p.add_argument("--member", action="append", metavar="BENCHMARK.DATASET",
+                               help="only this suite member, keeping its pin and tasks (repeatable; omitted: all members)")
                 p.add_argument("--judge-provider", type=_role_provider, metavar="PROVIDER",
                                help="the judge's provider, its own key (default: --provider): "
                                     f"{', '.join(sorted(providers.PROVIDERS))}, or custom:ID for a named endpoint")

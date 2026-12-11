@@ -415,6 +415,78 @@
             "version": "0.23.5",
             "kit_version": 1,
             "backend": "container"
+          },
+          "failed": {
+            "agent.computer/v1": {
+              "passed": "0/4",
+              "model": "gpt-4.1-mini",
+              "provider": "openai",
+              "version": "0.23.5",
+              "kit_version": 1,
+              "backend": "container",
+              "skills": {
+                "drag": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "scroll": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "recover": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "batch": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "late": {
+                  "passed": "0/1",
+                  "ok": false
+                }
+              }
+            }
+          }
+        },
+        "agent.search/v1": {
+          "passed": "3/3",
+          "model": "gpt-4.1-mini",
+          "provider": "openai",
+          "version": "0.23.5",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "failed": {
+          "agent.computer/v1": {
+            "passed": "0/4",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "0.23.5",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "drag": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "scroll": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "recover": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "batch": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "late": {
+                "passed": "0/1",
+                "ok": false
+              }
+            }
           }
         }
       }

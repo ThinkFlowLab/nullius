@@ -172,6 +172,9 @@ contents):
 - A CLI beside ACP: `start.command` (and `start.resume`) as in step 3. A run
   then takes either way (`--option way=cli`), each with kit scores of its own;
   else `fidelity.command`, carrying `{prompt}`, for fidelity alone.
+- `lacks`, per way: the ports that way's own code drops, read in its pinned
+  source (an adapter that stores the session's MCP servers and never passes
+  them on, MCP images turned into text). Never from a kit that scored 0.
 - Omit `offers` and `proven`: its ports follow from `start`; `cli conform` writes
   each kit's score in `proofs.json`, beside the definition, a score and never a
   gate. Never copy another entry's proof file.

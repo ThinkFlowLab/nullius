@@ -39,7 +39,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--backend` | `local` (default); `container`, each unit in a container with its relay; or [`boat`](../standard.md#the-boat-backend), a VM per unit |
 | `--boat-size` | Boat's VM size: `small` (default), `default`, `large`, `xlarge` |
 | `--network TIER`, `--allow HOST[:PORT]` | On `container`, narrow the network the benchmark grants a unit: [below](#a-network-tier) |
-| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value; `way=cli` drives an agent through its CLI, ACP by default. Not for a conversation on `boat` |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value; `way=cli` drives an agent through its CLI; with none, ACP, or its CLI when only that can run the benchmark. Not for a conversation on `boat` |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
 | `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |
@@ -266,11 +266,12 @@ nullius standard run humaneval goose --provider openrouter --model meta-llama/ll
 A [suite](../concepts.md) runs as an ordinary run of each member, one after the other, in one process: `nullius standard list` names the suites.
 
 ```bash title="Run a suite"
-nullius standard run <suite>[@version] <other> [--model M] [--max-usd USD] [--launch ID] [--shard I/N] ...
+nullius standard run <suite>[@version] <other> [--member BENCHMARK.DATASET]... [--model M] [--max-usd USD] [--launch ID] [--shard I/N] ...
 ```
 
 | Rule | Detail |
 | --- | --- |
+| Members | All by default; repeat `--member BENCHMARK.DATASET` to select members, keeping their pins and task lists. Unknown IDs are refused before any run. Only selected members contribute jobs, prerequisites and spending caps. Keep the same flags when running it again. Members left out are unmeasured on the suite's Leaderboard; its score still uses the whole suite's task count |
 | Who runs | The agent or Module named, or `nop` or `oracle`, on each member it fits. A member the suite gives its own procedure (`setup`) runs it with `--model`, whoever the agent or Module, an original's paper model named as the paper or the provider does; a check runs its control there |
 | Unsupported | A member whose pin or dataset its benchmark no longer has, one the participant does not fit, one whose own procedure cannot run with `--model`, and on `--backend boat` one whose tasks each boot a VM. Each is said first with why, and recorded in each job's config (`standard.suite`), as is a member run by its own procedure, which still runs |
 | A task its benchmark no longer has | Said, recorded in the job's config (`standard.suite.missing`), and shown on its job page and by `nullius runs show`. The member's other tasks run |

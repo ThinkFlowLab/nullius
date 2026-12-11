@@ -11,7 +11,7 @@ speaks no port to check.
 """
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from nullius.standard.contract import ports
 from nullius.standard.contract import definitions
@@ -48,11 +48,31 @@ def fit(bench: dict, other: dict) -> List[str]:
             for p in bench.get("needs") or [] if p not in offers]
 
 
+def ways(bench: dict, other: dict) -> List[str]:
+    """The ways of an agent with ACP and a CLI that can run ``bench``, each given every port it needs that way
+    (``definitions.by_way``), ACP first; none for any other agent, which has no way to choose."""
+    if not definitions.both_ways(other.get("start")):
+        return []
+    return [w for w in definitions.WAYS if not fit(bench, definitions.by_way(other, w))]
+
+
+def way(bench: dict, other: dict) -> str:
+    """How a run that names no way drives an agent with ACP and a CLI: over ACP, or through its CLI when only that
+    can run ``bench``. A way a run names is never changed."""
+    return "cli" if ways(bench, other) == ["cli"] else "acp"
+
+
+def other_way(bench: dict, other: dict, named: Optional[str]) -> Optional[str]:
+    """The way that can run ``bench`` when the one ``named`` (ACP by default) cannot: what a refusal points to."""
+    can = ways(bench, other)
+    return None if (named or "acp") in can else next(iter(can), None)
+
+
 def table(benches: List[dict], agents: List[dict], modules: List[dict]) -> Dict[str, Dict[str, List[str]]]:
     """For every benchmark, every agent or Module of its family - each
     version by its ``key@version`` when it has several - and the reasons it
-    does not fit (empty: offered), an agent with ACP and a CLI as a run naming
-    no way drives it, over ACP; then the controls it declares, ``nop`` and
+    does not fit (empty: offered), an agent with ACP and a CLI the way a run
+    naming none takes (:func:`way`); then the controls it declares, ``nop`` and
     ``oracle``, which always fit. A benchmark is keyed as an agent is: its
     key for its default version, ``key@version`` for another."""
     out = {}
@@ -60,6 +80,14 @@ def table(benches: List[dict], agents: List[dict], modules: List[dict]) -> Dict[
     for b in benches:
         others = agents if b.get("family") == "agent" else modules
         k = ref_of(b) if "_version" in b else b["key"]
-        out[k] = {(o.get("_ref") or o["key"]): fit(b, definitions.by_way(o)) for o in others}
+        out[k] = {(o.get("_ref") or o["key"]): fit(b, definitions.by_way(o, way(b, o))) for o in others}
         out[k].update({c: [] for c in CONTROLS if c in (b.get("controls") or {})})
     return out
+
+
+def way_table(benches: List[dict], agents: List[dict]) -> Dict[str, Dict[str, List[str]]]:
+    """For every benchmark of the agent family, keyed as :func:`table` keys it, each agent with ACP and a CLI and
+    the ways that can run it (:func:`ways`), ACP first: a new pick takes the first, a way a recipe names stays."""
+    return {ref_of(b) if "_version" in b else b["key"]: {(o.get("_ref") or o["key"]): ways(b, o) for o in agents
+                                                         if definitions.both_ways(o.get("start"))}
+            for b in benches if b.get("family") == "agent"}
