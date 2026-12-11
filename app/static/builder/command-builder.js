@@ -259,7 +259,7 @@
     const t = C.effectiveTimeouts(rec);
     if (!t) return `<div class="nb-two">${field('Agent timeout multiplier','timeoutMultiplier',rec.timeoutMultiplier,{type:'number',min:0.01,hint:'This benchmark has no recorded timeouts, so only the multiplier can be set: 1 keeps what each task declares.'})}${field('Agent setup timeout multiplier', 'setupTimeoutMultiplier', rec.setupTimeoutMultiplier, {type: 'number', min: 0.01, placeholder: '1'})}</div>`
       + `<div class="nb-two">${field('Verifier timeout multiplier', 'verifierTimeoutMultiplier', rec.verifierTimeoutMultiplier, {type: 'number', min: 0.01, placeholder: '1'})}${field('Environment build timeout multiplier', 'buildTimeoutMultiplier', rec.buildTimeoutMultiplier, {type: 'number', min: 0.01, placeholder: '1'})}</div>`;
-    const fmt=s=>s==null?'—':s>=3600?(s/3600).toFixed(s%3600?1:0)+' h':s>=60&&s%60===0?(s/60)+' min':s>=600?(s/60).toFixed(1)+' min':s+' s';
+    const fmt=s=>s==null?'–':s>=3600?(s/3600).toFixed(s%3600?1:0)+' h':s>=60&&s%60===0?(s/60)+' min':s>=600?(s/60).toFixed(1)+' min':s+' s';
     return `<div class="nb-note"><table class="nb-timeouts nb-timelimits"><thead><tr><th>Phase</th><th>Declared by the tasks</th><th>Time limit · minutes</th></tr></thead><tbody>${t.phases.map(p=>`<tr><td>${esc(p.label)}</td><td>${fmt(p.declared)}</td><td><input type="number" min="0.1" step="any" data-minutes="${p.key}" value="${p.minutes ?? ''}" aria-label="${esc(p.label)} time limit in minutes"></td></tr>`).join('')}</tbody></table></div>`;
   };
   const commonSettings = rec => `<div class="nb-categoryhead"><h3>Common settings</h3><p>Every trial, whichever agent runs it.</p></div>`

@@ -7,12 +7,13 @@
   let selected = data.selected, versus = shared ? 'average' : 'none', family = new URLSearchParams(location.search).get('family') === 'domains' ? 'domains' : 'capabilities', measure = new URLSearchParams(location.search).get('measure') === 'mean_score' ? 'mean_score' : 'resolved', metric = 'time', generation = 0, focusBefore = null, returningFocus = false, tableMotion = null;
   const motion=window.LeaderboardMotion;
   /* each number as the command prints it: app/nullius/leaderboard/weights.py states the same rules */
-  const percent = v => v == null ? '–' : `${Number((v * 100).toFixed(1))}%`;
+  const NONE = '–';   // no value, as pages print it (NO_VALUE)
+  const percent = v => v == null ? NONE : `${Number((v * 100).toFixed(1))}%`;
   /* a time is rounded to the second before it is split, so 119.6 s reads 2m 00s: parse.took */
   const minutes = s => { const t=Math.round(s), m=Math.floor((t+30)/60), two=n=>String(n).padStart(2,'0'); return t<60 ? `${t}s` : t<3600 ? `${Math.floor(t/60)}m ${two(t%60)}s` : `${Math.floor(m/60)}h ${two(m%60)}m`; };
   /* a cost keeps two figures below ten cents, so $0.0042 and $0.0078 read apart */
   const cost = v => v >= .1 || v === 0 ? `$${v.toFixed(2)}` : v < .0001 ? '<$0.0001' : `$${v.toPrecision(2)}`;
-  const amount = (field,v) => v == null ? '–' : field==='cost' ? cost(v) : field==='time' ? minutes(v) : String(Math.round(v));
+  const amount = (field,v) => v == null ? NONE : field==='cost' ? cost(v) : field==='time' ? minutes(v) : String(Math.round(v));
   /* a score as a column sorts it: two means that differ only in their last bits are the same score */
   const level = v => v == null ? '' : Number(v.toFixed(12));
   const element = (tag, text, attrs = {}) => { const e = document.createElement(tag); if (text != null) e.textContent = text; Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v)); return e; };
@@ -76,7 +77,7 @@
     const table=element('table',null,{class:'lb-ev-table'}), head=element('tr'), body=element('tbody');
     ['Benchmark','Tasks','Resolved','Mean score'].forEach(t=>head.append(element('th',t)));
     const thead=element('thead');thead.append(head);table.append(thead,body);
-    const scoreCell=score=>{const td=element('td',null,{class:'lb-ev-score'}),box=element('span',null,{class:'lb-ev-scorebox'});td.append(box);if(score==null){box.append(element('span','–',{class:'muted'}));return td;}const bar=element('span',null,{class:'lb-ev-bar'}),fill=element('i');fill.style.width=`${score*100}%`;bar.append(fill);box.append(bar,element('span',percent(score),{class:'lb-ev-pct'}));return td;};
+    const scoreCell=score=>{const td=element('td',null,{class:'lb-ev-score'}),box=element('span',null,{class:'lb-ev-scorebox'});td.append(box);if(score==null){box.append(element('span',NONE,{class:'muted'}));return td;}const bar=element('span',null,{class:'lb-ev-bar'}),fill=element('i');fill.style.width=`${score*100}%`;bar.append(fill);box.append(bar,element('span',percent(score),{class:'lb-ev-pct'}));return td;};
     c.benchmarks.forEach(b => {
       const id=`${b.benchmark}@${b.version}`, tr=element('tr'), name=element('td',data.versions.find(v=>v.id===id)?.name||id), small=element('small');
       data.runs.filter(x=>b.runs.includes(x.id)).forEach((run,i,all)=>small.append(i?' · ':'',run.url?element('a',all.length>1?`Open run ${i+1}`:'Open run',{href:run.url,title:run.id}):element('span',run.id,{class:'mono'})));
@@ -201,14 +202,14 @@
   /* one colour per rate: below 60% a navy that deepens with the rate, from 60% one strong colour */
   const heat = v => Math.max(0,Math.min(1,v/.6));
   /* a cell with no task says so, never a rate: none shared, or none of the row's own */
-  const none = (td, c) => { td.replaceChildren(element('span', c && shared && !c.n ? '0 shared' : '–', {class:'lb-none'})); };
+  const none = (td, c) => { td.replaceChildren(element('span', c && shared && !c.n ? '0 shared' : NONE, {class:'lb-none'})); };
   const own = (td, c) => { if (!shared) td.append(element('span', counted(c), {class:'lb-n muted small'})); };
   function chip(td, r, axis) {
     const c = cell(r, axis), v = value(r, axis);
     if (!c?.n) { none(td, c); return; }
     td.replaceChildren();
     /* two versions of one benchmark keep their rates apart: the cell has none of its own, its evidence has each */
-    if (v == null) { td.append(element('span','–',{class:'lb-none',tabindex:'0','data-axis':axis})); return; }
+    if (v == null) { td.append(element('span',NONE,{class:'lb-none',tabindex:'0','data-axis':axis})); return; }
     /* lightness runs .30 to .80 in the dark theme and .90 to .42 in the light one; past .62 dark text reads best */
     const t=heat(v), ink=v>=.6?' lb-top':'';
     const span=element('span',percent(v),{class:`lb-chip${ink}`,tabindex:'0','data-axis':axis});
@@ -216,7 +217,7 @@
   }
   /* Overall is always Resolved, the rank's key; Mean score has its own column. A suite's board ranks by its Suite
      line: that cell has the bar, and Overall reads as a plain score */
-  const fixed1 = v => v==null?'–':`${(v*100).toFixed(1)}%`;
+  const fixed1 = v => v==null?NONE:`${(v*100).toFixed(1)}%`;
   const lead = (td, v, attrs) => { td.replaceChildren(element('span',fixed1(v),{class:'lb-overall',...attrs}));
     const bar=element('span',null,{class:'lb-bar'}),fill=element('i');fill.style.width=`${(v||0)*100}%`;bar.append(fill);td.append(bar); };
   function drawOverall(td, r) {
@@ -265,9 +266,9 @@
       const total=cell(r,'Overall'), o=tr.querySelector('[data-col="overall"]');drawOverall(o,r);o.dataset.sort=level(total?.resolved);
       /* a suite's board: the Suite score its rank is of, and beside it the same over the tasks the row fits */
       const led=tr.querySelector('[data-col="suite"]');if(led){if(r.suite)lead(led,r.suite.resolved,{});else none(led,null);led.dataset.sort=level(r.suite?.resolved);}
-      const fit=tr.querySelector('[data-col="adjusted"]');if(fit){fit.replaceChildren(element('span',r.suite?.supported?fixed1(r.suite.adjusted.resolved):'–',{class:'lb-m'}));fit.dataset.sort=level(r.suite?.adjusted.resolved);}
-      const mean=tr.querySelector('[data-col="mean"]');mean.replaceChildren(element('span',total?.mean_score==null?'–':percent(total.mean_score),{class:'lb-m'}));mean.dataset.sort=level(total?.mean_score);
-      const again=tr.querySelector('[data-col="pass3"]');again.replaceChildren(element('span',view(r)?pass3(view(r).pass3):'–',{class:'lb-m'}));again.dataset.sort=level(view(r)?.pass3[0]?.value);
+      const fit=tr.querySelector('[data-col="adjusted"]');if(fit){fit.replaceChildren(element('span',r.suite?.supported?fixed1(r.suite.adjusted.resolved):NONE,{class:'lb-m'}));fit.dataset.sort=level(r.suite?.adjusted.resolved);}
+      const mean=tr.querySelector('[data-col="mean"]');mean.replaceChildren(element('span',total?.mean_score==null?NONE:percent(total.mean_score),{class:'lb-m'}));mean.dataset.sort=level(total?.mean_score);
+      const again=tr.querySelector('[data-col="pass3"]');again.replaceChildren(element('span',view(r)?pass3(view(r).pass3):NONE,{class:'lb-m'}));again.dataset.sort=level(view(r)?.pass3[0]?.value);
       data.axes.forEach(name=>{const td=tr.querySelector(`[data-col="${name}"]`);chip(td,r,name);td.dataset.sort=level(value(r,name));});
       for(const field of ['steps','time','calls','cost']) { const m=measures(r)[field]||{value:null,count:0}, td=tr.querySelector(`[data-col="${field}"]`);td.replaceChildren(element('span',amount(field,m.value),{class:'lb-m'}));td.dataset.sort=m.value??'';td.title=`${m.count} observed`; }
       table.tBodies[0].append(tr);
@@ -516,7 +517,7 @@
     const suiteOf=current.suite, rank=rankOf(current), ranked=data.ranked[family];
     const total=cell(current,'Overall'), figure=element('div',null,{class:'lb-figure'});
     const lead=suiteOf?suiteOf.resolved:total?.resolved;
-    figure.append(element('span',lead==null?'–':`${(lead*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',!shared&&!data.suite?'not comparable':rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
+    figure.append(element('span',lead==null?NONE:`${(lead*100).toFixed(1)}%`,{class:'lb-fig'}),element('span',!shared&&!data.suite?'not comparable':rank?`rank ${rank} of ${ranked}`:'not ranked',{class:'muted'}));
     const bar=element('span',null,{class:'lb-bar lb-bar-wide'}),fill=element('i');fill.style.width=`${(lead||0)*100}%`;bar.append(fill);
     const against=comparedName()||'the field';
     /* against the average, the server's; against the best or another agent, the same difference to that one */
@@ -526,12 +527,12 @@
     const lines=[];
     /* a difference reads green above the reference and red below it */
     const change=d=>{const text=signed(d);return element('span',text,{class:text==='0.0'?'':d>0?'lb-up':'lb-down'});};
-    const named=v=>v?[`${v.axis} `,change(v.difference)]:['–'];
+    const named=v=>v?[`${v.axis} `,change(v.difference)]:[NONE];
     /* a suite's board: every task of the suite, the unsupported and unmeasured ones as misses, whatever the view or the axes */
     if(suiteOf)lines.push(['Suite',[`${percent(suiteOf.resolved)} · mean score ${percent(suiteOf.mean_score)} · ${suiteOf.n} tasks · ${suiteOf.supported} supported · ${suiteOf.unsupported} unsupported${suiteOf.benchmarks.length?`: ${suiteOf.benchmarks.map(b=>b.why?`${b.name} (${b.why})`:b.name).join(', ')}`:''} · ${suiteOf.unmeasured} unmeasured`]]);
     if(suiteOf&&suiteOf.supported<suiteOf.n)lines.push(['Suite adjusted',[`${percent(suiteOf.adjusted.resolved)} · mean score ${percent(suiteOf.adjusted.mean_score)} · ${suiteOf.supported} supported`]]);
     if(suiteOf)lines.push(['Overall',[percent(total?.resolved)]]);
-    if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?'–':percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
+    if(total)lines.push(['Tasks',[counted(total)]],['Mean score',[total.mean_score==null?NONE:percent(total.mean_score)]],['pass^3',[pass3(view(current).pass3)]]);
     if(baseline!=null&&overall(current)!=null)lines.push([`Overall against ${against}`,[change(overall(current)-baseline)]]);
     if(shared)lines.push([`Best against ${against}`,named(ends.best)],[`Weakest against ${against}`,named(ends.weakest)]);
     lines.push(['Time per attempt',[amount('time',measures(current).time?.value)]],['Cost per attempt',[amount('cost',measures(current).cost?.value)]]);

@@ -925,7 +925,7 @@ button.seg:hover { filter: brightness(1.25); }
 }
 /* A span with one known instant has no duration. A zero-width bar is invisible
    and a minimum-width one looks like a real, tiny measurement — so it gets a
-   marker of its own, and "—" in the duration column. */
+   marker of its own, and "–" in the duration column. */
 .wf-row.instant .wf-bar {
   width: 6px; border-radius: 1px;
   background: transparent;

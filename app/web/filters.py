@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import g, jsonify, render_template, request, url_for
 
-from nullius import ondisk, providers
+from nullius import NO_VALUE, ondisk, providers
 from nullius.judge import client as judge_client
 from nullius.runs import classify, parse
 from nullius import workspace
@@ -60,7 +60,7 @@ def category_name(key):
 
 @app.template_filter("pct")
 def _pct(value):
-    return "—" if value is None else f"{value * 100:.0f}%"
+    return NO_VALUE if value is None else f"{value * 100:.0f}%"
 
 
 @app.template_filter("score")
@@ -79,7 +79,7 @@ def _score(value):
 @app.template_filter("runtime")
 def _runtime(minutes):
     """A run's start to finish, to the second (`parse.took`)."""
-    return "—" if minutes is None else parse.took(minutes * 60)
+    return NO_VALUE if minutes is None else parse.took(minutes * 60)
 
 
 @app.template_filter("try_mark")
@@ -118,7 +118,7 @@ def _hitrate(value):
     flattening it to 100.0% would hide exactly the artifact worth seeing.
     """
     if value is None:
-        return "—"
+        return NO_VALUE
     text = f"{value * 100:.1f}%"
     return f"{value * 100:.2f}%" if text == "100.0%" and value < 1 else text
 
@@ -131,7 +131,7 @@ def _share(value):
     six-second run is 0.0007% and rounding it away would read as "not measured".
     """
     if value is None:
-        return "—"
+        return NO_VALUE
     if value <= 0:
         return "0%"
     if value < 1:
@@ -144,11 +144,11 @@ def _tokens(value, kind="agent"):
     """Token count. For a control the zero is real, so render it as 0.
 
     For a real agent, 0/None means the run happened and we failed to capture
-    it — that stays "—". Same glyph for both would make a control look broken
+    it — that stays "–". Same glyph for both would make a control look broken
     and a broken measurement look deliberate.
     """
     if not value:
-        return "0" if kind == "control" else "—"
+        return "0" if kind == "control" else NO_VALUE
     if value >= 1_000_000:
         return f"{value / 1_000_000:.2f}M"
     if value >= 1_000:
@@ -158,9 +158,9 @@ def _tokens(value, kind="agent"):
 
 @app.template_filter("usd")
 def _usd(value, kind="agent"):
-    """Cost. A control genuinely spent $0.00; an agent with no figure shows —."""
+    """Cost. A control genuinely spent $0.00; an agent with no figure shows –."""
     if value is None:
-        return "$0.00" if kind == "control" else "—"
+        return "$0.00" if kind == "control" else NO_VALUE
     return f"${value:.4f}" if value < 0.01 else f"${value:.2f}"
 
 
@@ -183,7 +183,7 @@ def _agentname(key):
 
 @app.template_filter("dt")
 def _dt(value):
-    return value.strftime("%b %d  %H:%M") if value else "—"
+    return value.strftime("%b %d  %H:%M") if value else NO_VALUE
 
 
 @app.template_filter("ts")
@@ -221,7 +221,7 @@ def _nsdur(value):
     end. Rendering that as "0.00ms" would claim a measurement nobody made.
     """
     if value is None:
-        return "—"
+        return NO_VALUE
     # A unit hands over where its own figure would round to a thousand: "1.00ms", never "1000µs".
     if value < 1_000:
         return f"{value}ns"
@@ -246,7 +246,7 @@ def _nsoff(value):
     19 digits imply. A difference between two stamps from the same clock is.
     """
     if value is None:
-        return "—"
+        return NO_VALUE
     if not value:
         return "0"          # the axis origin, not "+0ns"
     return "+" + _nsdur(value)
@@ -261,6 +261,7 @@ def _provider(value):
 # The latency table's rows, a global so the macro that draws it reads them wherever it is imported, and its times
 # as the commands print them.
 app.jinja_env.globals["LATENCY"] = parse.LATENCY
+app.jinja_env.globals["NO_VALUE"] = NO_VALUE
 app.jinja_env.filters["lasted"] = parse.lasted
 
 

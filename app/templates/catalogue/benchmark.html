@@ -197,7 +197,7 @@
         <section class="cat-dataset" id="{{ d.key }}" aria-label="Dataset: {{ d.title }}"{% if ds|length > 1 %} role="tabpanel" aria-labelledby="tab-{{ d.key }}"{% endif %}>
           <h3 class="bench-ds-title">{{ d.title }}</h3>
           <div class="bench-facts">
-            <div><span>Tasks</span>{% for y in views %}{% set e = y.ds|selectattr('key', 'equalto', d.key)|first %}<b{{ vattr(y) }}>{{ '{:,}'.format(e.tasks) if e.tasks else '—' }}</b>{% endfor %}</div>
+            <div><span>Tasks</span>{% for y in views %}{% set e = y.ds|selectattr('key', 'equalto', d.key)|first %}<b{{ vattr(y) }}>{{ '{:,}'.format(e.tasks) if e.tasks else NO_VALUE }}</b>{% endfor %}</div>
             {% if not data[d.key] %}<div><span>Source</span><b>{{ d.source }}</b></div>{% endif %}
             {% if d.official %}<div><span>Official</span><a href="{{ d.official }}">{{ d.official|replace('https://', '') }}</a></div>{% endif %}
           </div>

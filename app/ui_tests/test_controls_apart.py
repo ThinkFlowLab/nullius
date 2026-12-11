@@ -174,7 +174,7 @@ class ControlsApart(unittest.TestCase):
         for row in (nop, oracle):
             self.assertIn('class="control-row"', row)
             for col in ("raw", "adjusted"):
-                self.assertEqual(text_of(cell(row, col)), "—")
+                self.assertEqual(text_of(cell(row, col)), "–")
                 self.assertNotIn("%", cell(row, col))
                 self.assertIn("Not a score", cell(row, col))
             self.assertIn("ctl-ok", cell(row, "mix"))

@@ -245,8 +245,8 @@ class ComparisonRoutes(unittest.TestCase):
         body = self.get(cohort="matched", view="tasks")
         totals = re.findall(r'<span>Total time</span><strong>(.*?)</strong>', body)
         tokens = re.findall(r'<span>Tokens</span><strong>(.*?)</strong>', body)
-        self.assertEqual(totals, ["2m 05s", "—"])
-        self.assertEqual(tokens, ["130", "—"])
+        self.assertEqual(totals, ["2m 05s", "–"])
+        self.assertEqual(tokens, ["130", "–"])
         self.assertIn("Token usage not recorded", body)
         self.right.agent_name = "nop"
         control = self.get(cohort="matched", view="tasks")
@@ -268,9 +268,9 @@ class ComparisonRoutes(unittest.TestCase):
         says the figure is an estimate."""
         self.right.trials = [trial("shared", cost_usd=None, n_input_tokens=0, n_output_tokens=0, n_cache_tokens=0)]
         table = self.get(cohort="matched")
-        self.assertEqual(self.cells(table, "Cost (estimated)"), ["$2.00", "—"])
-        self.assertEqual(self.cells(table, "Prompt size"), ["100", "—"])
-        self.assertEqual(self.cells(table, "Output tokens"), ["10", "—"])
+        self.assertEqual(self.cells(table, "Cost (estimated)"), ["$2.00", "–"])
+        self.assertEqual(self.cells(table, "Prompt size"), ["100", "–"])
+        self.assertEqual(self.cells(table, "Output tokens"), ["10", "–"])
         self.assertNotIn("$0.00", table)
         # The summary row and the task's detail row - asked for when its row
         # opens - both carry the label with its explanation, and the detail's
@@ -279,7 +279,7 @@ class ComparisonRoutes(unittest.TestCase):
         detail = self.get("/compare/detail/0", cohort="matched")
         for body in (table, detail):
             self.assertEqual(body.count('title="An estimate: priced by the agent from its price table'), 1)
-        self.assertEqual(self.cells(detail, "Cost (estimated)"), ["$2.00", "—"])
+        self.assertEqual(self.cells(detail, "Cost (estimated)"), ["$2.00", "–"])
         # A missing measurement is never a loss: no cell in the row is ranked
         # against the dash except the one figure that exists.
         self.assertEqual(self.ranks(table, "Cost (estimated)"), ["best", ""])
@@ -289,7 +289,7 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertIn("Cost (estimated)</dt>", side)
         self.assertEqual(side.count("Cost (estimated)</dt>"), 2)
         costs = re.findall(r'Cost \(estimated\)</dt>\s*<dd[^>]*>(.*?)</dd>', side, re.S)
-        self.assertEqual(costs, ["$2.00", "—"])
+        self.assertEqual(costs, ["$2.00", "–"])
         self.assertNotIn("$0.00", side)
 
     # ---- columns: N of them, in the URL's order, the first the baseline ----
@@ -345,7 +345,7 @@ class ComparisonRoutes(unittest.TestCase):
     def test_a_benchmark_row_above_the_dataset_names_each_run_s_benchmark(self):
         self.right.dataset = "not-in-the-catalogue@1.0"
         body = self.get()
-        self.assertEqual(self.cells(body, "Benchmark"), ["SWE-bench Verified", "—"])
+        self.assertEqual(self.cells(body, "Benchmark"), ["SWE-bench Verified", "–"])
         self.assertLess(body.index(">Benchmark</th>"), body.index(">Dataset</th>"))
 
     def test_remove_reorder_and_add_are_links_that_keep_the_cohort(self):
@@ -556,7 +556,7 @@ class ComparisonRoutes(unittest.TestCase):
         card, = self.cards(self.get(view="chart", cohort="matched", chart="bars:wall_time"))
         self.assertIn("Not in this comparison.", card["html"])
         self.assertEqual(card["metrics"], [])
-        self.assertEqual(card["buttons"][1], "Data of chart 1: —")
+        self.assertEqual(card["buttons"][1], "Data of chart 1: –")
         # an unknown style is no card
         self.assertEqual(self.cards(self.get(view="chart", chart=["pie:cost", "dots:cost"]))[0]["style"], "Dots")
 
@@ -590,10 +590,10 @@ class ComparisonRoutes(unittest.TestCase):
     def test_broke_tests_is_a_count_only_where_held_tests_are_read_and_infra_errors_always(self):
         self.left.trials = [trial("shared", p2p_pass=3), trial("left-only", p2p_pass=2)]    # read, none broke
         body = self.get()
-        self.assertEqual(self.cells(body, "Broke tests"), ["0", "—"])
+        self.assertEqual(self.cells(body, "Broke tests"), ["0", "–"])
         self.assertEqual(self.cells(body, "Infra errors"), ["0", "0"])
         broke, infra = self.cards(self.get(view="chart", chart=["dots:broke_tests", "dots:infra_errors"]))
-        self.assertEqual(broke["rows"], [("A · model (baseline)", "0"), ("B · model", "—")])
+        self.assertEqual(broke["rows"], [("A · model (baseline)", "0"), ("B · model", "–")])
         self.assertEqual(re.findall(r'<circle class="(dot[^"]*)"', broke["html"]), ["dot s1"])   # no dot where nothing was read
         self.assertEqual(infra["rows"], [("A · model (baseline)", "0"), ("B · model", "0 ±0")])
 
@@ -699,7 +699,7 @@ class ScoredRunsCompared(unittest.TestCase):
         rows = {r["label"]: r for r in web_compare.summary_rows([a, b])}
         self.assertEqual(rows["Mean score"]["cells"], ["0.55", "0.62"])
         self.assertIn("best", rows["Mean score"]["classes"][1])
-        self.assertEqual((rows["Solved"]["cells"], rows["Raw rate"]["cells"], rows["Adjusted rate"]["cells"]), (["—", "—"], ["—", "—"], ["—", "—"]))
+        self.assertEqual((rows["Solved"]["cells"], rows["Raw rate"]["cells"], rows["Adjusted rate"]["cells"]), (["–", "–"], ["–", "–"], ["–", "–"]))
         detail = {r["label"]: r for r in web_compare.compare_detail([a.trials[1], b.trials[1]], [a, b])["rows"]}
         self.assertEqual(detail["Score"]["cells"], ["0.40", "0.70"])
         self.assertIn("best", detail["Score"]["classes"][1])

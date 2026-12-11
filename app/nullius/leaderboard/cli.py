@@ -6,6 +6,7 @@ import json
 import os
 import sys
 
+from nullius import NO_VALUE
 from nullius.runs import parse
 from . import board, labels as labelling, service, weighting, weights
 
@@ -60,7 +61,7 @@ def _signed(value):
 
 
 def _against(ends):
-    return f"{ends['axis']} {_signed(ends['difference'])}" if ends else "–"
+    return f"{ends['axis']} {_signed(ends['difference'])}" if ends else NO_VALUE
 
 
 def _benchmarks(result, cell):

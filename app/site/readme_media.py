@@ -159,7 +159,7 @@ SCENES = {'bring': ('Bring anything',
              '<text x="85" y="214" class="muted">Total time</text><text x="253" y="215">3.1m</text><text '
              'x="508" y="215">4.7m</text>\n'
              '<text x="85" y="256" class="muted">Tokens</text><text x="253" y="256">178.9k</text><text '
-             'x="508" y="256">—</text>\n'
+             'x="508" y="256">–</text>\n'
              '<rect x="227" y="143" width="507" height="43" fill="AMBERWASH" fill-opacity=".12" '
              'class="difference-focus"/>\n'
              '<path d="M353 272V294M608 272V294" class="blue ink-in"/><text x="353" y="315" '
