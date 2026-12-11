@@ -772,7 +772,8 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(sixth.locator('.lb-agent')).to_have_attribute('aria-pressed', 'true')     # the selection is said, not only shown
         expect(self.page.locator('.lb-agent[aria-pressed="true"]')).to_have_count(1)
         name = sixth.locator('[data-name]').inner_text()
-        expect(self.page.get_by_role('article', name=name)).to_have_attribute('aria-live', 'polite')
+        expect(self.page.get_by_role('article', name=name)).not_to_have_attribute('aria-live', 'polite')   # redrawn too often to be read
+        expect(self.page.get_by_role('status').filter(has_text=name)).to_have_count(1)                       # the choice, said once
         chip = sixth.locator('.lb-chip').first
         self.assertEqual(chip.get_attribute('aria-label'), f"{name}, {chip.get_attribute('data-axis')} {chip.inner_text()}")
         self.assertFalse(self.errors)

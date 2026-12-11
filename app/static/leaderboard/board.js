@@ -353,7 +353,10 @@
   /* a select changed from here: its selected attribute moves too, which the page's own select button watches */
   function setSelect(s,value) { if(![...s.options].some(o=>o.value===value))return; [...s.options].forEach(o=>o.toggleAttribute('selected',o.value===value)); s.value=value; }
   function choose(key) {
-    if(!row(key)) return; selected=key;
+    if(!row(key)) return;
+    /* a new choice is said in one line; the card itself is redrawn too often to be a live region */
+    if(key!==selected)document.getElementById('lb-said').textContent=label(row(key));
+    selected=key;
     document.querySelectorAll('[data-agent-select]').forEach(s=>setSelect(s,key));
     table.querySelectorAll('tbody tr').forEach(tr=>pick(tr,tr.dataset.key===selected));
     /* chosen in a chart or a picker, an agent's row may be on another page: the table turns to it */

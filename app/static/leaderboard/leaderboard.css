@@ -130,6 +130,7 @@
 /* a dot is drawn small and hit at 24 px; where dots crowd, the table's Setup button chooses the same agent */
 .lb-track i::before { content: ''; position: absolute; inset: -8px; border-radius: 50%; }
 .lb-track i.lb-me::before { inset: -5.5px; }
+.lb-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .lb-track em { width: 11px; height: 11px; margin: -5.5px; transform: rotate(45deg); background: var(--series-2); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; z-index: 3; }
 
 /* radars */
