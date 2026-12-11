@@ -2,7 +2,7 @@
 {% from '_page.html' import page_head %}
 {% from "catalogue/use_bundle.html" import use_bundle %}
 {% block title %}{{ b.title }} · Nullius{% endblock %}
-{% block crumb %}/ <a href="{{ url_for('benchmarks_page') }}">benchmarks</a> / {{ b.key }}{% endblock %}
+{% block crumb %}/ <a href="{{ url_for('benchmarks_page') }}">Benchmarks</a> / {{ b.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
 {% set ds = cat.datasets_of(b) %}{% set files = cat.files(b.key) %}

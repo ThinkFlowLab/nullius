@@ -43,6 +43,9 @@
 
 <div class="shell">
   {% set ep = request.endpoint or '' %}
+  {# A section's pages: its rail item is current on each of them. #}
+  {% set runs_eps = ('index', 'job', 'trial', 'trial_attempts', 'artifact_page', 'feasibility_page', 'reconcile_page') %}
+  {% set bench_eps = ('benchmarks_page', 'benchmark_page', 'benchmark_tasks', 'benchmark_new', 'benchmark_edit', 'suite_page') %}
   {# The rail: brand, the open workspace as a switcher, the pages in groups,
      and the controls at the foot. Collapses to icons (Ctrl/⌘ B); every item
      keeps its name as a tooltip, so nothing is lost, only width. #}
@@ -104,7 +107,7 @@
       </div>
       <div class="nav-group">
         <div class="nav-label">Analyse</div>
-        <a class="nav-item {{ 'on' if ep in ('index', 'job', 'trial') }}" href="{{ url_for('index') }}" data-label="Runs" aria-label="Runs"><svg class="ic"><use href="#i-runs"/></svg><span class="lbl">Runs</span></a>
+        <a class="nav-item {{ 'on' if ep in runs_eps }}" href="{{ url_for('index') }}" data-label="Runs" aria-label="Runs"><svg class="ic"><use href="#i-runs"/></svg><span class="lbl">Runs</span></a>
         <a class="nav-item {{ 'on' if ep in ('compare', 'compare_task') }}" href="{{ url_for('compare') }}" data-label="Compare" aria-label="Compare"><svg class="ic"><use href="#i-compare"/></svg><span class="lbl">Compare</span></a>
         <a class="nav-item {{ 'on' if ep == 'leaderboard' }}" href="{{ url_for('leaderboard') }}" data-label="Leaderboard" aria-label="Leaderboard"><svg class="ic"><use href="#i-leaderboard"/></svg><span class="lbl">Leaderboard</span></a>
       </div>
@@ -115,10 +118,10 @@
       <div class="nav-group">
         <div class="nav-label">Catalogue</div>
         {# The benchmarks as leaves, alphabetical, each opening its own page. #}
-        {% set tree_open = ep in ('benchmarks_page', 'benchmark_page') %}
+        {% set tree_open = ep in bench_eps %}
         <div class="nav-tree{{ '' if tree_open else ' folded' }}" data-tree="nav-bench">
           <div class="nav-row">
-            <a class="nav-item {{ 'on' if ep in ('benchmarks_page', 'benchmark_page') }}" href="{{ url_for('benchmarks_page') }}" data-label="Benchmarks" aria-label="Benchmarks"><svg class="ic"><use href="#i-bench"/></svg><span class="lbl">Benchmarks</span></a>
+            <a class="nav-item {{ 'on' if ep in bench_eps }}" href="{{ url_for('benchmarks_page') }}" data-label="Benchmarks" aria-label="Benchmarks"><svg class="ic"><use href="#i-bench"/></svg><span class="lbl">Benchmarks</span></a>
             <button class="tree-caret" type="button" aria-expanded="{{ 'true' if tree_open else 'false' }}" aria-label="{{ 'Fold' if tree_open else 'Unfold' }} the benchmark list"><svg class="ic"><use href="#i-chev"/></svg></button>
           </div>
           <div class="tree-kids"{% if not tree_open %} hidden{% endif %}>

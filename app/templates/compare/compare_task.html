@@ -10,7 +10,7 @@
   .cmp-cell .strip-caption { margin: .9rem 0 .35rem; font-size: .78rem; color: var(--text-dim); }
   .cmp-cell .strip-caption:first-child { margin-top: 0; }
 </style>{% endblock %}
-{% block crumb %}/ <a href="{{ url_for('compare', pick=picks, cohort=cohort, view=view) }}">compare</a> / {{ task }}{% endblock %}
+{% block crumb %}/ <a href="{{ url_for('compare', pick=picks, cohort=cohort, view=view) }}">Compare</a> / {{ task }}{% endblock %}
 {% import "traces/_charts.html" as ui %}
 
 {# Same shape as the trial page's `view_url`, so the shared chart macros can

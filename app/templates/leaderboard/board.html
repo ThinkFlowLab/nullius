@@ -2,6 +2,7 @@
 {% from '_page.html' import page_head %}
 {% import '_tables.html' as tables %}
 {% block title %}Leaderboard · Nullius{% endblock %}
+{% block crumb %}/ Leaderboard{% endblock %}
 {% block head %}<script src="{{ url_for('static', filename='tables.js') }}"></script><link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{# the dialog's frame #}<link rel="stylesheet" href="{{ url_for('static', filename='leaderboard/leaderboard.css') }}">{% endblock %}
 {% macro picks() %}<span class="lb-picks"><span class="lb-pick"><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="0"></svg><select data-agent-select aria-label="Setup"></select></span><span class="muted" data-versus>vs</span><span class="lb-pick" data-versus><svg class="lb-swatch" viewBox="0 0 22 14" aria-hidden="true" data-swatch="1"></svg><select data-vs-select aria-label="Compared with"><option value="average">Average</option><option value="best">Best</option></select></span></span>{% endmacro %}
 {#- Selection: a tab per kind, each a table whose ticked boxes count. A box's data-choose is the query argument its
