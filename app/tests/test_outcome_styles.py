@@ -8,11 +8,18 @@ from __future__ import annotations
 
 import re
 import unittest
+from itertools import combinations
 from pathlib import Path
 
 from nullius.runs import classify as C
+from nullius.runs import feasibility as F
+
+from . import palette
 
 STYLESHEET = Path(__file__).resolve().parents[1] / "static" / "style.css"
+FEASIBILITY = STYLESHEET.parents[1] / "templates" / "runs" / "feasibility.html"
+# Feasibility's broken task takes the agent's error colour: both broke. Its tag and its chip, and no other rule.
+BROKEN_TASK = {".tag.fv-task_broken", ".chip.fv-task_broken::before"}
 
 
 class OutcomeStyles(unittest.TestCase):
@@ -30,7 +37,8 @@ class OutcomeStyles(unittest.TestCase):
 
     def test_the_agent_error_colour_paints_that_outcome_alone(self):
         # Panels and alerts take --bad. The agent's error colour stands only in
-        # rules whose selector names that outcome, in stylesheets and templates.
+        # rules whose selector names that outcome, in stylesheets and templates,
+        # and on Feasibility's broken task.
         app = STYLESHEET.parents[1]
         sheets = [p.read_text(encoding="utf-8") for p in sorted(app.glob("static/**/*.css"))]
         sheets += [block for p in sorted(app.glob("templates/**/*.html"))
@@ -38,7 +46,20 @@ class OutcomeStyles(unittest.TestCase):
         rules = [rule for sheet in sheets
                  for rule in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"/\*.*?\*/", "", sheet, flags=re.S))]
         painted = [" ".join(selector.split()) for selector, body in rules if "var(--agent_error)" in body]
-        self.assertTrue(painted and all("agent_error" in selector for selector in painted), painted)
+        self.assertTrue(painted and all("agent_error" in selector or selector in BROKEN_TASK for selector in painted), painted)
+
+    def test_feasibility_verdicts_keep_apart_in_both_themes(self):
+        # Each verdict class has a tag and a chip on one token. Two classes on one colour read as one verdict:
+        # "Task broken" and "Reference rejected" were both #f26a62 in the dark theme.
+        page = FEASIBILITY.read_text(encoding="utf-8")
+        tags = dict(re.findall(r"\.tag\.fv-(\w+) \{ --outcome-color: var\(--([\w-]+)\); \}", page))
+        chips = dict(re.findall(r"\.chip\.fv-(\w+)::before \{ background: var\(--([\w-]+)\); \}", page))
+        self.assertEqual(set(tags), set(F.ORDER))
+        self.assertEqual(chips, tags)
+        for theme, tokens in palette.parse_scopes().items():
+            for a, b in combinations(F.ORDER, 2):
+                apart = palette.delta_e_76(palette.to_rgb(tokens[tags[a]]), palette.to_rgb(tokens[tags[b]]))
+                self.assertGreaterEqual(apart, 15, f"{theme}: {a} and {b} are {apart:.1f} apart")
 
 
 if __name__ == "__main__":
