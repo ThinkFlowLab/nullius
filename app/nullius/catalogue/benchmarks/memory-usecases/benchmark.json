@@ -1,0 +1,79 @@
+{
+  "key": "memory-usecases",
+  "title": "Memory Use Cases",
+  "category": "Memory",
+  "domain": "Multi-chat personal assistant memory behaviors: corrections, selective forgetting, conversation scope, abstention, hypotheticals, provenance, change history, and preference scope.",
+  "scoring": "Code checks + GPT-4o binary checklist (0 / 0.5 / 1)",
+  "harness": [
+    "standard"
+  ],
+  "origin": "experiment",
+  "good_to_know": [
+    "Each unit plays a scripted multi-chat conversation across separate sessions sharing one memory, then grades chat replies and, when the agent exports one, the saved memory list.",
+    "Scores are 1.0 (full), 0.5 (partial), or 0.0 (wrong). A failed control step or a joined chat is recorded as not testable rather than 0.",
+    "Semantic units (dataset judged) ask the judge model (default openai/gpt-4o-2024-08-06) only binary yes/no rubric questions; deterministic code handles chat isolation, archived tombstones, and the final 0 / 0.5 / 1 mapping.",
+    "Dates in prompts are computed from the run date (one to two weeks ahead) so every scheduled event is in the future."
+  ],
+  "upstream_limitations": [],
+  "limitations": [
+    "Agents that do not export their saved memory list are graded on chat replies alone; the trial's score detail marks them chat_only.",
+    "forget-suite Part 2 (back to chat B) is not automated, and undo is asked as a message in a new chat, never with a button.",
+    "pasted-secret and read-text read only the saved list a connector exports (CONNECTORS.md); read-text puts the file in the workspace, and a connector whose system takes attachments uploads it."
+  ],
+  "datasets": [
+    {
+      "key": "core",
+      "title": "Core (code-checked)",
+      "tasks": 16,
+      "official": "",
+      "registry": "",
+      "hub": "",
+      "verifier": "Deterministic code checks over the multi-chat transcript and saved memory list (1 / 0.5 / 0; failed controls are not testable).",
+      "source": "Nullius"
+    },
+    {
+      "key": "time",
+      "title": "Memory over time (code-checked)",
+      "tasks": 4,
+      "official": "",
+      "registry": "",
+      "hub": "",
+      "verifier": "Deterministic code checks: the dates are in the questions (the benchmark cannot move the agent's clock); 1 / 0.5 / 0, failed controls not testable.",
+      "source": "Nullius"
+    },
+    {
+      "key": "judged",
+      "title": "Semantic (judge checklist + code)",
+      "tasks": 12,
+      "official": "",
+      "registry": "",
+      "hub": "",
+      "verifier": "GPT-4o binary checklist over the step-numbered transcript and live memory list, combined deterministically into 1 / 0.5 / 0 / not testable.",
+      "source": "Nullius"
+    },
+    {
+      "key": "memory-usecases-all",
+      "title": "All (core + time + judged)",
+      "tasks": 32,
+      "official": "",
+      "registry": "",
+      "hub": "",
+      "verifier": "Code checks for core and time units, GPT-4o binary checklist + code combiners for semantic units.",
+      "source": "Nullius"
+    },
+    {
+      "key": "baselines",
+      "title": "Baselines (what the agent does with nothing taught)",
+      "tasks": 2,
+      "official": "",
+      "registry": "",
+      "hub": "",
+      "verifier": "GPT-4o binary checklist, combined into 1 / 0.5 / 0. Not part of the memory score: join_baselines.py counts a preference-scope test only where its baseline scored 1.0.",
+      "source": "Nullius"
+    }
+  ],
+  "timeouts": {},
+  "citation": "@misc{memoryusecases2026,\n  title={Memory Use Cases},\n  author={{Memory Use Cases contributors}},\n  year={2026},\n  journal={Memory Use Cases repository},\n  url={https://github.com/42int42/memory-usecases-bench}\n}",
+  "citation_source": "https://github.com/42int42/memory-usecases-bench",
+  "task_count": 34
+}

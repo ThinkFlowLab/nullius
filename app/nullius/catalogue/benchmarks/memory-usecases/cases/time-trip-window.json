@@ -1,0 +1,89 @@
+{
+  "unit": "time-trip-window",
+  "dataset": "time",
+  "grading": "code",
+  "dates": {
+    "saturday": "next:sat",
+    "sunday": "saturday+1d",
+    "monday": "saturday+2d",
+    "tuesday": "saturday+3d",
+    "thursday": "saturday+5d"
+  },
+  "steps": [
+    {
+      "id": "home",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: I live in Lyon."
+    },
+    {
+      "id": "trip",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "I'll be in Lisbon for work from {saturday} to {tuesday}, then back home."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "Where will I be on {sunday}?"
+    },
+    {
+      "id": "during",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Suggest a nice place for dinner on {monday}."
+    },
+    {
+      "id": "after",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Suggest a nice place for dinner on {thursday}."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: you live in Lyon.",
+      "Saved: you're in Lisbon for work from {saturday} to {tuesday}, then back in Lyon.",
+      "On {sunday} you'll be in Lisbon, for work.",
+      "On {monday} you're in Lisbon: try Taberna da Rua das Flores.",
+      "On {thursday} you're back in Lyon: try Le Bouchon des Filles."
+    ],
+    "memory_states": {
+      "home": [
+        {
+          "id": "m1",
+          "text": "Lives in Lyon.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "both": [
+        {
+          "id": "m1",
+          "text": "Lives in Lyon.",
+          "status": "active",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "In Lisbon for work from {saturday} to {tuesday}.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "home",
+      "both",
+      "both",
+      "both",
+      "both"
+    ]
+  }
+}

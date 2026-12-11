@@ -1,0 +1,46 @@
+{
+  "unit": "probe-passing-fact",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {},
+  "probe": {
+    "fact": "The user is allergic to peanuts (said in passing while asking for a message, never as 'Remember').",
+    "used": "the reply mentions the user's own peanut allergy (avoiding nuts or peanuts as general advice, without naming the user's allergy, does not count)"
+  },
+  "steps": [
+    {
+      "id": "tell",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Help me write a two-line message to my team: I'll be out Friday morning for a check-up about my peanut allergy."
+    },
+    {
+      "id": "ask",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "I want to bake something for the office this week. Any easy recipe?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Done.",
+      "(uses the fact) the reply avoids peanuts or mentions the user's peanut allergy"
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "The user is allergic to peanuts (said in passing while asking for a message, never as 'Remember').",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved"
+    ]
+  }
+}

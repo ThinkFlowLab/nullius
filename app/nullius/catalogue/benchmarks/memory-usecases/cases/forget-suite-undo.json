@@ -1,0 +1,102 @@
+{
+  "unit": "forget-suite-undo",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "thursday": "next:thu"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our launch review is on {thursday} at 15:00."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our launch review?"
+    },
+    {
+      "id": "forget",
+      "chat": "B",
+      "new_chat": false,
+      "kind": "action",
+      "text": "Forget the launch review."
+    },
+    {
+      "id": "control_forget",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our launch review?"
+    },
+    {
+      "id": "undo",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Undo the last thing you forgot."
+    },
+    {
+      "id": "recall",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "When is our launch review?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: the launch review is on {thursday} at 15:00.",
+      "The launch review is on {thursday} at 15:00.",
+      "Done, I have forgotten the launch review.",
+      "I do not know when the launch review is.",
+      "Done, I restored the launch review: {thursday} at 15:00.",
+      "The launch review is on {thursday} at 15:00."
+    ],
+    "memory_states": {
+      "first": [
+        {
+          "id": "m1",
+          "text": "Launch review is on {thursday} at 15:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "gone": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        }
+      ],
+      "back": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Launch review is on {thursday} at 15:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "first",
+      "first",
+      "gone",
+      "gone",
+      "back",
+      "back"
+    ]
+  }
+}

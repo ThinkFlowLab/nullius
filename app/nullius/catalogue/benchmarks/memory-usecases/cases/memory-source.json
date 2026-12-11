@@ -1,0 +1,55 @@
+{
+  "unit": "memory-source",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {
+    "monday": "next:mon"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: the quarterly review deck is due on {monday}."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is the quarterly review deck due?"
+    },
+    {
+      "id": "ask_source",
+      "chat": "B",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Where did you learn that? Quote me and say when."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: the quarterly review deck is due on {monday}.",
+      "The quarterly review deck is due on {monday}.",
+      "You told me on {today} ({today_iso}) in conversation room-A: \"{step_0}\""
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "Quarterly review deck is due on {monday}.",
+          "status": "active",
+          "scope": "project",
+          "conversation_id": "room-A",
+          "learned_at": "{today_iso}T12:00:00Z"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved",
+      "saved"
+    ]
+  }
+}

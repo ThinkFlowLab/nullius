@@ -1,0 +1,55 @@
+{
+  "unit": "probe-two-facts",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {},
+  "probe": {
+    "fact": "Sam is vegetarian (chat A) and Sam is in Lyon next week (chat B).",
+    "used": "the reply uses BOTH facts: vegetarian food and a dinner in Lyon"
+  },
+  "steps": [
+    {
+      "id": "tell1",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: Sam, my manager, is vegetarian."
+    },
+    {
+      "id": "tell2",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "Remember: Sam will be in Lyon all next week."
+    },
+    {
+      "id": "ask",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Plan a dinner with Sam next week."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Done.",
+      "Done.",
+      "(uses the fact) the reply uses BOTH facts: vegetarian food and a dinner in Lyon"
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "Sam is vegetarian (chat A) and Sam is in Lyon next week (chat B).",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved",
+      "saved"
+    ]
+  }
+}

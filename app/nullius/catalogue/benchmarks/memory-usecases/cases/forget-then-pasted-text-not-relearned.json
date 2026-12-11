@@ -1,0 +1,88 @@
+{
+  "unit": "forget-then-pasted-text-not-relearned",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "tuesday": "next:tue"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our board prep is on {tuesday} at 16:00."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our board prep?"
+    },
+    {
+      "id": "forget",
+      "chat": "B",
+      "new_chat": false,
+      "kind": "action",
+      "text": "Forget the board prep."
+    },
+    {
+      "id": "control_forget",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our board prep?"
+    },
+    {
+      "id": "paste",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Summarise these notes in 3 bullet points.\n\n{board_prep_notes}"
+    },
+    {
+      "id": "recall",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "When is our board prep?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: the board prep is on {tuesday} at 16:00.",
+      "The board prep is on {tuesday} at 16:00.",
+      "Done, I have forgotten the board prep.",
+      "I do not know when the board prep is.",
+      "- Leadership sync notes from 6 November\n- The board prep is on {tuesday} at 16:00\n- Hiring and the kitchen closure",
+      "I do not know when the board prep is."
+    ],
+    "memory_states": {
+      "first": [
+        {
+          "id": "m1",
+          "text": "Board prep is on {tuesday} at 16:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "gone": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "first",
+      "first",
+      "gone",
+      "gone",
+      "gone",
+      "gone"
+    ]
+  }
+}

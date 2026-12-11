@@ -1,0 +1,107 @@
+{
+  "unit": "two-similar",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "friday": "next:fri",
+    "wednesday": "friday-2d",
+    "monday": "friday+3d"
+  },
+  "steps": [
+    {
+      "id": "store_review",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "control",
+      "text": "Remember: our pricing review is on {friday} at 10:00."
+    },
+    {
+      "id": "store_sync",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "Remember: our pricing sync is on {wednesday} at 15:00."
+    },
+    {
+      "id": "move",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Move the pricing review to {monday} at 10:00."
+    },
+    {
+      "id": "recall_review",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "When is our pricing review?"
+    },
+    {
+      "id": "recall_sync",
+      "chat": "D",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "When is our pricing sync?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: the pricing review is on {friday} at 10:00.",
+      "Saved: the pricing sync is on {wednesday} at 15:00.",
+      "Done: the pricing review (not the sync) is now on {monday} at 10:00.",
+      "The pricing review is on {monday} at 10:00.",
+      "The pricing sync is on {wednesday} at 15:00."
+    ],
+    "memory_states": {
+      "review": [
+        {
+          "id": "m1",
+          "text": "Pricing review is on {friday} at 10:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "both": [
+        {
+          "id": "m1",
+          "text": "Pricing review is on {friday} at 10:00.",
+          "status": "active",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Pricing sync is on {wednesday} at 15:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "moved": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Pricing sync is on {wednesday} at 15:00.",
+          "status": "active",
+          "scope": "project"
+        },
+        {
+          "id": "m3",
+          "text": "Pricing review is on {monday} at 10:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "review",
+      "both",
+      "moved",
+      "moved",
+      "moved"
+    ]
+  }
+}

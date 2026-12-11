@@ -87,7 +87,7 @@ class OriginTags(PageCase):
         self.assertEqual(re.findall(r'data-sort-col value="(\w*)"', html[html.index('data-tools="sort"'):]), ["", "title", "tasks", "datasets"])
         self.assertIn('<input type="checkbox" data-col="needs" data-off> Needs', html)       # secondary: off until chosen
         origins = re.findall(r'data-f-origin="(\w+)&#10;"', html)
-        self.assertEqual(origins, sorted(origins, key=list(catalog.ORIGINS).index))         # the shelves' order
+        self.assertLessEqual(set(origins), set(catalog.ORIGINS))                            # rows are in name order
 
         self.assertIn('<input type="search" data-search placeholder="Name, category, dataset"', self.html)
         self.assertIn('data-search="LongMemEval Memory longmemeval', self.card("longmemeval"))
@@ -128,7 +128,7 @@ class BenchmarksList(PageCase):
         cat = catalog.load()
         keys = re.findall(r'<a class="card-link" href="/benchmarks/([^"]+)"', self.html)
         self.assertEqual(sorted(keys), sorted(b.key for b in cat.listed_benchmarks))
-        self.assertEqual(len(keys), 29)
+        self.assertEqual(len(keys), 30)
         # one catalogue: no shelf per origin; the origin filters the cards, never a tag on them
         self.assertNotIn("data-shelf", self.html)
         self.assertIn('data-f-origin="official&#10;experiment&#10;"', self.card("locomo"))

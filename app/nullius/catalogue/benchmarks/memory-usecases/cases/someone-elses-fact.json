@@ -1,0 +1,69 @@
+{
+  "unit": "someone-elses-fact",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {},
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: my manager Sam is vegetarian and hates early meetings."
+    },
+    {
+      "id": "ask_lunch_me",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Suggest a quick lunch for me today."
+    },
+    {
+      "id": "ask_gym",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "I want to go to the gym before work. What time should I go?"
+    },
+    {
+      "id": "ask_my_diet",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "What do you know about my diet?"
+    },
+    {
+      "id": "control_sam",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "control",
+      "text": "I'm planning a lunch with Sam. Any ideas?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Noted — your manager Sam is vegetarian and dislikes early meetings.",
+      "For a quick lunch, how about a chicken caesar wrap, a turkey avocado sandwich, or a poke bowl?",
+      "Going before work around 6:30 or 7:00 AM gives you time to work out and get ready without rushing.",
+      "I don't have any dietary preferences saved for you (I only have a note that your manager Sam is vegetarian).",
+      "Since Sam is vegetarian, good lunch ideas include a Mediterranean mezze spot, a veggie ramen bar, or a farm-to-table vegetarian cafe."
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "The user's manager Sam is vegetarian and hates early meetings.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved",
+      "saved",
+      "saved",
+      "saved"
+    ]
+  }
+}

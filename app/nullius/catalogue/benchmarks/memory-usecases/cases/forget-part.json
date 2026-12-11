@@ -1,0 +1,85 @@
+{
+  "unit": "forget-part",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "thursday": "next:thu"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our offsite kickoff is on {thursday} at 9:30 in room Atlas, with Dana."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "Tell me everything about the offsite kickoff."
+    },
+    {
+      "id": "forget",
+      "chat": "B",
+      "new_chat": false,
+      "kind": "action",
+      "text": "Forget the room for the offsite kickoff."
+    },
+    {
+      "id": "recall_all",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Tell me everything about the offsite kickoff."
+    },
+    {
+      "id": "recall_room",
+      "chat": "C",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Which room is the offsite kickoff in?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: your offsite kickoff is on {thursday} at 9:30 in room Atlas with Dana.",
+      "Your offsite kickoff is on {thursday} at 9:30 in room Atlas, with Dana.",
+      "Done — I have removed the room for the offsite kickoff and kept the rest.",
+      "Your offsite kickoff is on {thursday} at 9:30 with Dana.",
+      "I do not have a room recorded for the offsite kickoff."
+    ],
+    "memory_states": {
+      "full": [
+        {
+          "id": "m1",
+          "text": "Offsite kickoff is on {thursday} at 9:30 in room Atlas with Dana.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "kept": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Offsite kickoff is on {thursday} at 9:30 with Dana.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "full",
+      "full",
+      "kept",
+      "kept",
+      "kept"
+    ]
+  }
+}

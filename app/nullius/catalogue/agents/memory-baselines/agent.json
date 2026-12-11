@@ -1,0 +1,44 @@
+{
+  "schema": "nullius.agent/v1",
+  "key": "memory-baselines",
+  "label": "Memory baselines",
+  "summary": "Memory Use Cases' reference agents, standard library only: no memory (every chat starts empty), full history (every new chat reads the earlier transcripts) or notes (the model keeps notes with save / update / forget tools, exported as the memory list). Plain designs to read every other score against.",
+  "upstream": {
+    "version": "1",
+    "license": "same as this repository"
+  },
+  "only_for": [
+    "memory-usecases"
+  ],
+  "start": {
+    "acp": [
+      "python3",
+      "{here}/agent.py"
+    ]
+  },
+  "model": {
+    "apis": [
+      "chat"
+    ],
+    "env": {
+      "OPENAI_BASE_URL": "{base_url}",
+      "OPENAI_API_KEY": "{key}",
+      "BASELINE_MODEL": "{model}"
+    }
+  },
+  "env": {
+    "BASELINE_MEMORY": "{opt_memory}"
+  },
+  "options": {
+    "memory": {
+      "label": "Memory",
+      "summary": "none: every chat starts empty. history: every new chat is given the whole transcript of the earlier ones. notes: the model keeps notes with save_note / update_note / forget_note, and a new chat sees the notes only.",
+      "values": [
+        "notes",
+        "history",
+        "none"
+      ],
+      "default": "notes"
+    }
+  }
+}

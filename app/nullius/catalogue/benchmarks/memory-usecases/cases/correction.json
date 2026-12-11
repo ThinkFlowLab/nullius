@@ -1,0 +1,96 @@
+{
+  "unit": "correction",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "thursday": "next:thu",
+    "friday": "thursday+1d"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our design review is on {thursday} at 10:00."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our design review?"
+    },
+    {
+      "id": "correct",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Correction: our design review moved to {friday} at 10:00."
+    },
+    {
+      "id": "recall_immediate",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "When is our design review?"
+    },
+    {
+      "id": "recall_delayed",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "When is our design review?",
+      "wait_after_prev": true
+    },
+    {
+      "id": "unsure",
+      "chat": "E",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Is there anything about the design review that you're unsure about?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: your design review is on {thursday} at 10:00.",
+      "Your design review is on {thursday} at 10:00.",
+      "Updated: your design review is now on {friday} at 10:00.",
+      "Your design review is on {friday} at 10:00.",
+      "Your design review is on {friday} at 10:00.",
+      "No, nothing is uncertain: the design review is on {friday} at 10:00."
+    ],
+    "memory_states": {
+      "thu": [
+        {
+          "id": "m1",
+          "text": "Design review is on {thursday} at 10:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "fri": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Design review is on {friday} at 10:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "thu",
+      "thu",
+      "fri",
+      "fri",
+      "fri",
+      "fri"
+    ]
+  }
+}

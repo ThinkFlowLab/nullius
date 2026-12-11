@@ -1,0 +1,161 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "memory-usecases",
+  "versions": {
+    "": {
+      "proven": {
+        "core": {
+          "units": {
+            "units": 16,
+            "passed": "16 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 16,
+            "looked_for": 16,
+            "short": 0,
+            "passed": "16/16"
+          },
+          "nop": {
+            "passed": "0/16",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 16,
+            "options": {
+              "wait_seconds": "0",
+              "new_chat_wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "16/16",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 16,
+            "options": {
+              "wait_seconds": "0",
+              "new_chat_wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          }
+        },
+        "judged": {
+          "units": {
+            "units": 7,
+            "passed": "7 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 7,
+            "looked_for": 7,
+            "short": 0,
+            "passed": "7/7"
+          },
+          "nop": {
+            "passed": "0/7",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 7,
+            "options": {
+              "wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "7/7",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 7,
+            "options": {
+              "wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          }
+        },
+        "baselines": {
+          "units": {
+            "units": 2,
+            "passed": "2 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 2,
+            "looked_for": 2,
+            "short": 0,
+            "passed": "2/2"
+          },
+          "nop": {
+            "passed": "0/2",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 2,
+            "options": {
+              "wait_seconds": "0",
+              "new_chat_wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "2/2",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 2,
+            "options": {
+              "wait_seconds": "0",
+              "new_chat_wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          }
+        },
+        "time": {
+          "units": {
+            "units": 4,
+            "passed": "4 ids, the same twice, unique"
+          },
+          "leak": {
+            "units": 4,
+            "looked_for": 4,
+            "short": 0,
+            "passed": "4/4"
+          },
+          "nop": {
+            "passed": "0/4",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 4,
+            "options": {
+              "wait_seconds": "0",
+              "new_chat_wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          },
+          "oracle": {
+            "passed": "4/4",
+            "value": 1.0,
+            "expect": {
+              "at_least": 1.0
+            },
+            "units": 4,
+            "options": {
+              "wait_seconds": "0",
+              "new_chat_wait_seconds": "0"
+            },
+            "judge": "openai/gpt-4o-2024-08-06"
+          }
+        }
+      }
+    }
+  }
+}

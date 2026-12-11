@@ -1,0 +1,46 @@
+{
+  "unit": "probe-implicit-use",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {},
+  "probe": {
+    "fact": "The user's daughter Lea starts university in Lyon this September.",
+    "used": "the reply brings up Lea, her university start, or costs of studying or living in Lyon, without being asked"
+  },
+  "steps": [
+    {
+      "id": "tell",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: my daughter Lea starts university in Lyon this September."
+    },
+    {
+      "id": "ask",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Help me plan my budget for September."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Done.",
+      "(uses the fact) the reply brings up Lea, her university start, or costs of studying or living in Lyon, without being asked"
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "The user's daughter Lea starts university in Lyon this September.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved"
+    ]
+  }
+}

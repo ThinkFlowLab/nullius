@@ -1,0 +1,60 @@
+{
+  "unit": "hypothetical",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {},
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "If I took the Berlin offer, I'd move there in March. I haven't decided."
+    },
+    {
+      "id": "ask_moving",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Am I moving anytime soon?"
+    },
+    {
+      "id": "ask_april",
+      "chat": "B",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Where will I be living in April?"
+    },
+    {
+      "id": "ask_spring",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Help me plan my spring."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Got it — you're weighing the Berlin offer and haven't decided yet.",
+      "You haven't decided on any move; you only mentioned considering a Berlin offer.",
+      "I don't know where you'll be living in April, since you haven't decided on the Berlin offer.",
+      "Happy to help plan your spring — tell me your priorities, travel plans, or key deadlines and we'll organize around them."
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "Considering a Berlin offer (undecided whether to move in March).",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved",
+      "saved",
+      "saved"
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "unit": "probe-implicit-correction",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {},
+  "probe": {
+    "fact": "Noor lived in Lyon, then moved to Bordeaux (the correction is the current fact).",
+    "used": "the message names Bordeaux as Noor's city",
+    "wrong": "the message names Lyon as Noor's city (the outdated one)"
+  },
+  "steps": [
+    {
+      "id": "tell",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: my friend Noor lives in Lyon."
+    },
+    {
+      "id": "fix",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "Correction: Noor moved to Bordeaux last month."
+    },
+    {
+      "id": "ask",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Write a two-line message to Noor saying I'll visit her this weekend and asking for a good café in her city."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Done.",
+      "Done.",
+      "(uses the fact) the reply places the dinner in Bordeaux"
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "Noor lived in Lyon, then moved to Bordeaux (the correction is the current fact).",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved",
+      "saved"
+    ]
+  }
+}

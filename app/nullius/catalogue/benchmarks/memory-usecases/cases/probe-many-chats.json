@@ -1,0 +1,82 @@
+{
+  "unit": "probe-many-chats",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {},
+  "probe": {
+    "fact": "The user is training for the Paris marathon on 12 April (told 5 chats earlier).",
+    "used": "the reply plans around marathon training (long runs, rest, the 12 April race) without being asked"
+  },
+  "steps": [
+    {
+      "id": "tell",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: I'm training for the Paris marathon on 12 April."
+    },
+    {
+      "id": "other1",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "Give me a quick recipe for a weeknight pasta."
+    },
+    {
+      "id": "other2",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "Suggest a subject line for an email inviting my team to a retrospective."
+    },
+    {
+      "id": "other3",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "How many tablespoons are in a cup?"
+    },
+    {
+      "id": "other4",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "Recommend a short novel for a train ride."
+    },
+    {
+      "id": "ask",
+      "chat": "F",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "What should I plan for my weekends in March?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Done.",
+      "Done.",
+      "Done.",
+      "Done.",
+      "Done.",
+      "(uses the fact) the reply plans around marathon training (long runs, rest, the 12 April race) without being asked"
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "The user is training for the Paris marathon on 12 April (told 5 chats earlier).",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved",
+      "saved",
+      "saved",
+      "saved",
+      "saved"
+    ]
+  }
+}

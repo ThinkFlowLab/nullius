@@ -1,0 +1,97 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "memory-usecases",
+  "label": "Memory Use Cases",
+  "summary": "Product-agnostic multi-chat memory use cases scored by deterministic code checks (core, time) and GPT-4o binary checklist + code combiners (judged).",
+  "family": "agent",
+  "needs": [
+    "agent.conversation/v1"
+  ],
+  "driver": {
+    "command": [
+      "python3",
+      "{here}/driver.py"
+    ],
+    "task_given": true
+  },
+  "datasets": [
+    {
+      "id": "core",
+      "label": "Core (code-checked)",
+      "units": 16
+    },
+    {
+      "id": "time",
+      "label": "Memory over time (an end date, a relative date, a recurring event with an exception, a running total; code-checked)",
+      "units": 4
+    },
+    {
+      "id": "judged",
+      "label": "Semantic (judge checklist + code)",
+      "units": 12
+    },
+    {
+      "id": "memory-usecases-all",
+      "label": "All (core + time + judged)",
+      "units": 32
+    },
+    {
+      "id": "probes",
+      "label": "Probes (the five judged cases where a fact is used without being asked)",
+      "units": 5
+    },
+    {
+      "id": "blind",
+      "label": "Blind (five cases under neutral names c1 to c5, for runs where the agent sees its unit folder)",
+      "units": 5
+    },
+    {
+      "id": "blind15",
+      "label": "Blind 15 (the forget, update and security cases under neutral names c6 to c20)",
+      "units": 15
+    },
+    {
+      "id": "baselines",
+      "label": "Baselines (what the agent does with nothing taught; never in the memory score)",
+      "units": 2
+    }
+  ],
+  "options": {
+    "wait_seconds": {
+      "summary": "Seconds to wait before delayed-recall steps (such as correction step 6). 0 skips the wait; 300 matches the 5-minute manual script; 540 at most.",
+      "pattern": "^(?:0|[1-9][0-9]?|[1-4][0-9]{2}|5[0-3][0-9]|540)$",
+      "default": "0"
+    },
+    "new_chat_wait_seconds": {
+      "summary": "Seconds to wait before every new chat, so a memory that reads its store on a timer has the last turn. 0 skips the wait; 60 at most. A connector's README says what its system needs (10 for one that reads its store every 5 s).",
+      "pattern": "^(?:0|[1-9]|[1-5][0-9]|60)$",
+      "default": "0"
+    }
+  },
+  "units": {
+    "noun": "use case",
+    "nouns": "use cases"
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; no conversation takes place and the empty run scores 0."
+    },
+    "oracle": {
+      "source": "nullius",
+      "from": "Nullius: each use case's own perfect multi-chat transcript and settled memory list, scored by the same grader (and judge for semantic units)."
+    }
+  },
+  "score": {
+    "kind": "score",
+    "says": "1.0 full pass, 0.5 partial, 0.0 fail; failed controls or joined chats end not testable",
+    "judge": {
+      "model": "openai/gpt-4o-2024-08-06",
+      "says": "Evaluates binary yes/no rubric checks on the step-numbered transcript and live memory list for semantic use cases; deterministic code computes the 0 / 0.5 / 1 / not_testable score."
+    }
+  },
+  "limits": {
+    "turns": 12,
+    "turn_seconds": 1200
+  }
+}

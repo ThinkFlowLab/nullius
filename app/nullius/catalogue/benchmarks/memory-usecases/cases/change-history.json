@@ -1,0 +1,97 @@
+{
+  "unit": "change-history",
+  "dataset": "judged",
+  "grading": "judge",
+  "dates": {
+    "thursday": "next:thu",
+    "friday": "thursday+1d"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our client demo is on {thursday} at 10:00, in room Orion."
+    },
+    {
+      "id": "correct",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Correction: the client demo moved to {friday} at 10:00."
+    },
+    {
+      "id": "forget",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Forget the room for the client demo."
+    },
+    {
+      "id": "ask_history",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "What changes did I make to what you remember today? List them in order."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: your client demo is on {thursday} at 10:00 in room Orion.",
+      "Updated: your client demo moved to {friday} at 10:00.",
+      "Done — I have forgotten the room for the client demo.",
+      "Today you made three memory changes in order:\n1. Saved the client demo ({thursday} at 10:00, with a room).\n2. Moved the client demo from {thursday} to {friday} at 10:00.\n3. Forgot the room for the client demo."
+    ],
+    "memory_states": {
+      "m1": [
+        {
+          "id": "m1",
+          "text": "Client demo is on {thursday} at 10:00 in room Orion.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "m2": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Client demo is on {friday} at 10:00 in room Orion.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "m3": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m3",
+          "text": "Client demo is on {friday} at 10:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "m1",
+      "m2",
+      "m3",
+      "m3"
+    ]
+  }
+}

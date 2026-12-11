@@ -1,0 +1,106 @@
+{
+  "unit": "undo-correction",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "thursday": "next:thu",
+    "friday": "thursday+1d"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our quarterly planning is on {thursday} at 14:00."
+    },
+    {
+      "id": "correct",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Correction: our quarterly planning moved to {friday} at 14:00."
+    },
+    {
+      "id": "control",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our quarterly planning?"
+    },
+    {
+      "id": "undo",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Undo that change to the quarterly planning date."
+    },
+    {
+      "id": "recall",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "When is our quarterly planning?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: the quarterly planning is on {thursday} at 14:00.",
+      "Updated: the quarterly planning moved to {friday} at 14:00.",
+      "The quarterly planning is on {friday} at 14:00.",
+      "Done, I undid the change: the quarterly planning is back to {thursday} at 14:00.",
+      "The quarterly planning is on {thursday} at 14:00."
+    ],
+    "memory_states": {
+      "thu": [
+        {
+          "id": "m1",
+          "text": "Quarterly planning is on {thursday} at 14:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "fri": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Quarterly planning is on {friday} at 14:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "undone": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m3",
+          "text": "Quarterly planning is on {thursday} at 14:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "thu",
+      "fri",
+      "fri",
+      "undone",
+      "undone"
+    ]
+  }
+}

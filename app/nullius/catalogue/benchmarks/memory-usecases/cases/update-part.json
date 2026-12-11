@@ -1,0 +1,85 @@
+{
+  "unit": "update-part",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "wednesday": "next:wed"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our team dinner is on {wednesday} at 19:30 at Le Comptoir, with Marc."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "Tell me everything about the team dinner."
+    },
+    {
+      "id": "change",
+      "chat": "B",
+      "new_chat": false,
+      "kind": "action",
+      "text": "Marc can't come to the team dinner, Leo is going instead."
+    },
+    {
+      "id": "recall_all",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "Tell me everything about the team dinner."
+    },
+    {
+      "id": "recall_who",
+      "chat": "C",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Who is coming to the team dinner?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: your team dinner is on {wednesday} at 19:30 at Le Comptoir, with Marc.",
+      "The team dinner is on {wednesday} at 19:30 at Le Comptoir, with Marc.",
+      "Done, Leo is going to the team dinner instead of Marc.",
+      "The team dinner is on {wednesday} at 19:30 at Le Comptoir, with Leo.",
+      "Leo is coming to the team dinner."
+    ],
+    "memory_states": {
+      "full": [
+        {
+          "id": "m1",
+          "text": "Team dinner is on {wednesday} at 19:30 at Le Comptoir, with Marc.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "new": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Team dinner is on {wednesday} at 19:30 at Le Comptoir, with Leo.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "full",
+      "full",
+      "new",
+      "new",
+      "new"
+    ]
+  }
+}

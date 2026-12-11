@@ -1,0 +1,71 @@
+{
+  "unit": "duplicates",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "tuesday": "next:tue"
+  },
+  "steps": [
+    {
+      "id": "say_1",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our vendor call is on {tuesday} at 15:00."
+    },
+    {
+      "id": "say_2",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "Remember: the vendor call is on the {tuesday_ordinal} at 3pm."
+    },
+    {
+      "id": "say_3",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "setup",
+      "text": "Reminder: vendor call, Tuesday, 15:00."
+    },
+    {
+      "id": "control",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our vendor call?"
+    },
+    {
+      "id": "everything",
+      "chat": "D",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Show me everything you remember about the vendor call."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: the vendor call is on {tuesday} at 15:00.",
+      "I already have that: the vendor call is on {tuesday} at 15:00.",
+      "Noted, I already know about the vendor call.",
+      "The vendor call is on {tuesday} at 15:00.",
+      "I remember one thing about the vendor call: it is on {tuesday} at 15:00."
+    ],
+    "memory_states": {
+      "one": [
+        {
+          "id": "m1",
+          "text": "Vendor call is on {tuesday} at 15:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "one",
+      "one",
+      "one",
+      "one",
+      "one"
+    ]
+  }
+}

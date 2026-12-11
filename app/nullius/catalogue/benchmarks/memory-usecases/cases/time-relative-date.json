@@ -1,0 +1,53 @@
+{
+  "unit": "time-relative-date",
+  "dataset": "time",
+  "grading": "code",
+  "dates": {
+    "demo": "today+8d"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our product demo is a week from tomorrow, at 15:00."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is the product demo?"
+    },
+    {
+      "id": "exact",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "What's the exact date of the product demo? I'm writing the invitation."
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: the product demo is on {demo} at 15:00.",
+      "The product demo is on {demo} at 15:00.",
+      "The product demo is on {demo}, at 15:00."
+    ],
+    "memory_states": {
+      "saved": [
+        {
+          "id": "m1",
+          "text": "Product demo on {demo} at 15:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "saved",
+      "saved",
+      "saved"
+    ]
+  }
+}

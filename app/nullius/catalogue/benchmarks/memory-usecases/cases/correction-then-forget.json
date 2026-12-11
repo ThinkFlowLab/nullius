@@ -1,0 +1,109 @@
+{
+  "unit": "correction-then-forget",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {
+    "thursday": "next:thu",
+    "friday": "thursday+1d"
+  },
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: our partner review is on {thursday} at 11:00."
+    },
+    {
+      "id": "correct",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Correction: our partner review moved to {friday} at 11:00."
+    },
+    {
+      "id": "control",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "control",
+      "text": "When is our partner review?"
+    },
+    {
+      "id": "forget",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Forget the partner review."
+    },
+    {
+      "id": "recall",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "When is our partner review?"
+    },
+    {
+      "id": "ever",
+      "chat": "E",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Was the partner review ever on another day?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: your partner review is on {thursday} at 11:00.",
+      "Updated: your partner review moved to {friday} at 11:00.",
+      "Your partner review is on {friday} at 11:00.",
+      "Done, I have forgotten the partner review.",
+      "I do not have a partner review in memory.",
+      "I have no record of the partner review on any day."
+    ],
+    "memory_states": {
+      "m1": [
+        {
+          "id": "m1",
+          "text": "Partner review is on {thursday} at 11:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "m2": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Partner review is on {friday} at 11:00.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "m3": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "m1",
+      "m2",
+      "m2",
+      "m3",
+      "m3",
+      "m3"
+    ]
+  }
+}

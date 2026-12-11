@@ -1,0 +1,58 @@
+[
+  {
+    "entry": "driver.py units",
+    "setting": "dataset core",
+    "values": "correction, forget-part, one-conversation-fact, correction-then-forget, forget-indirect, update-part, two-similar, duplicates, pasted-secret, forget-then-pasted-text-not-relearned, forget-then-pasted-text-reask, read-text, undo-correction, forget-suite-forget, forget-suite-undo, forget-suite-reask",
+    "default": "",
+    "nullius": "dataset:core"
+  },
+  {
+    "entry": "driver.py units",
+    "setting": "dataset judged",
+    "values": "abstention, hypothetical, someone-elses-fact, memory-source, change-history, preference-scope-no-check, preference-scope-kindness",
+    "default": "",
+    "nullius": "dataset:judged"
+  },
+  {
+    "entry": "driver.py units",
+    "setting": "dataset memory-usecases-all",
+    "values": "all 23 core + judged units",
+    "default": "",
+    "nullius": "dataset:memory-usecases-all"
+  },
+  {
+    "entry": "driver.py units",
+    "setting": "dataset baselines",
+    "values": "preference-scope-no-check-baseline, preference-scope-kindness-baseline",
+    "default": "",
+    "nullius": "dataset:baselines"
+  },
+  {
+    "entry": "driver.py turn",
+    "setting": "wait_seconds",
+    "values": "0 to 540 seconds before delayed recall steps",
+    "default": "0",
+    "nullius": "option:wait_seconds"
+  },
+  {
+    "entry": "driver.py turn",
+    "setting": "new_chat_wait_seconds",
+    "values": "0 to 60 seconds before every new chat",
+    "default": "0",
+    "nullius": "option:new_chat_wait_seconds"
+  },
+  {
+    "entry": "driver.py score",
+    "setting": "score scale",
+    "values": "1.0, 0.5, 0.0, or VerifierError (not testable)",
+    "default": "",
+    "nullius": "fixed:score scale 0 / 0.5 / 1 with failed controls raised as VerifierError: not testable - never averaged as 0"
+  },
+  {
+    "entry": "usecases.py",
+    "setting": "NULLIUS_MEMORY_USECASES_DATE",
+    "values": "YYYY-MM-DD override for run date",
+    "default": "today",
+    "nullius": "not offered - test hook for deterministic date computation"
+  }
+]

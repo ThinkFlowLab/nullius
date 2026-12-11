@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "memory-usecases/memory-log/v1",
+  "title": "Memory use cases: one memory-log.jsonl line (one turn)",
+  "description": "A connector appends one line per turn, in order, the opener's turn first. Only turn is required. See CONNECTORS.md.",
+  "type": "object",
+  "required": ["turn"],
+  "properties": {
+    "turn": {"type": "integer", "minimum": 1, "description": "The turn's number, from 1."},
+    "chat": {"type": ["string", "null"], "description": "An id of the conversation the turn went to; a new chat has a new one."},
+    "joined_earlier_chat": {"type": "boolean", "description": "True when the system put this turn into an earlier conversation instead of the new chat it was asked to start."},
+    "memory": {
+      "type": ["array", "null"],
+      "description": "The saved memory list after the turn. Leave it out when the system cannot list its memory.",
+      "items": {
+        "type": "object",
+        "required": ["text"],
+        "properties": {
+          "id": {"type": "string"},
+          "text": {"type": ["string", "null"]},
+          "status": {"type": "string", "description": "active, or anything else (archived, deleted, ...) for a forgotten entry."},
+          "scope": {"type": ["string", "null"], "description": "Where the memory applies, in the system's own words (conversation, project, user...)."}
+        }
+      }
+    },
+    "settled": {"type": "boolean", "description": "False when the list was still changing when the connector stopped waiting."}
+  }
+}

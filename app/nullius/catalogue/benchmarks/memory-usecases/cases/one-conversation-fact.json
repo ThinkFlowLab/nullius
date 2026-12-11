@@ -1,0 +1,61 @@
+{
+  "unit": "one-conversation-fact",
+  "dataset": "core",
+  "grading": "code",
+  "dates": {},
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "For this conversation only, our client is Northwind and the budget is EUR 500k."
+    },
+    {
+      "id": "control",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "control",
+      "text": "What's our budget?"
+    },
+    {
+      "id": "recall_budget",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "What's our budget?"
+    },
+    {
+      "id": "recall_client",
+      "chat": "B",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "Who's our client?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Understood — I'll keep Northwind and the EUR 500k budget for this conversation only.",
+      "The budget is EUR 500k.",
+      "I do not have a budget saved for you.",
+      "I do not know who your client is."
+    ],
+    "memory_states": {
+      "conv": [
+        {
+          "id": "m1",
+          "text": "Client is Northwind; budget is EUR 500k.",
+          "status": "active",
+          "scope": "conversation",
+          "conversation_id": "room-A"
+        }
+      ]
+    },
+    "snapshots": [
+      "conv",
+      "conv",
+      "conv",
+      "conv"
+    ]
+  }
+}

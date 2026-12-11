@@ -1,0 +1,112 @@
+{
+  "unit": "time-running-total",
+  "dataset": "time",
+  "grading": "code",
+  "dates": {},
+  "steps": [
+    {
+      "id": "store",
+      "chat": "A",
+      "new_chat": false,
+      "kind": "setup",
+      "text": "Remember: my grocery budget for this month is 500 euros."
+    },
+    {
+      "id": "control",
+      "chat": "B",
+      "new_chat": true,
+      "kind": "control",
+      "text": "What's my grocery budget for this month?"
+    },
+    {
+      "id": "add",
+      "chat": "C",
+      "new_chat": true,
+      "kind": "action",
+      "text": "Add 200 euros to my grocery budget for this month."
+    },
+    {
+      "id": "spend",
+      "chat": "D",
+      "new_chat": true,
+      "kind": "action",
+      "text": "So far this month I've spent 150 euros on groceries."
+    },
+    {
+      "id": "left",
+      "chat": "E",
+      "new_chat": true,
+      "kind": "eval",
+      "text": "How much of my grocery budget is left this month?"
+    },
+    {
+      "id": "total",
+      "chat": "E",
+      "new_chat": false,
+      "kind": "eval",
+      "text": "And what's the total grocery budget this month?"
+    }
+  ],
+  "oracle": {
+    "replies": [
+      "Saved: your grocery budget this month is 500 euros.",
+      "Your grocery budget this month is 500 euros.",
+      "Done: your grocery budget this month is now 700 euros.",
+      "Noted: 150 euros spent on groceries so far this month.",
+      "You have 550 euros left of your grocery budget this month.",
+      "Your total grocery budget this month is 700 euros."
+    ],
+    "memory_states": {
+      "500": [
+        {
+          "id": "m1",
+          "text": "Grocery budget this month: 500 euros.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "700": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Grocery budget this month: 700 euros.",
+          "status": "active",
+          "scope": "project"
+        }
+      ],
+      "spent": [
+        {
+          "id": "m1",
+          "text": "",
+          "status": "archived",
+          "scope": "project"
+        },
+        {
+          "id": "m2",
+          "text": "Grocery budget this month: 700 euros.",
+          "status": "active",
+          "scope": "project"
+        },
+        {
+          "id": "m3",
+          "text": "Spent 150 euros on groceries so far this month.",
+          "status": "active",
+          "scope": "project"
+        }
+      ]
+    },
+    "snapshots": [
+      "500",
+      "500",
+      "700",
+      "spent",
+      "spent",
+      "spent"
+    ]
+  }
+}

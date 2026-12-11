@@ -1,0 +1,22 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "agent",
+  "key": "memory-baselines",
+  "versions": {
+    "1": {
+      "offers": [
+        "agent.conversation/v1"
+      ],
+      "proven": {
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "deepseek/deepseek-v4.1-flash",
+          "provider": "openrouter",
+          "version": "1",
+          "kit_version": 1,
+          "backend": "container"
+        }
+      }
+    }
+  }
+}
