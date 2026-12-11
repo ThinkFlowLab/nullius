@@ -141,8 +141,8 @@
           <td class="mono" title="{{ t.spellings|join(', ') }}">{{ t.name }}</td>
           <td><span class="cat-tag cat-{{ t.category }}"><span class="cat-dot"></span>{{ t.category }}</span></td>
           <td class="num">{{ t.calls }}</td>
-          <td class="num{{ ' bad' if t.failed }}">{{ t.failed or '—' }}</td>
-          <td class="num">{{ t.ns|nsdur if t.ns is not none else '—' }}</td>
+          <td class="num{{ ' bad' if t.failed }}">{{ t.failed or NO_VALUE }}</td>
+          <td class="num">{{ t.ns|nsdur if t.ns is not none else NO_VALUE }}</td>
         </tr>
       {% endfor %}
       </tbody>
@@ -164,7 +164,7 @@
       <thead><tr><th>Phase</th><th>Destination</th><th class="num">Allowed</th><th class="num">Refused</th>{% if unreachable %}<th class="num">Unreachable</th>{% endif %}</tr></thead>
       <tbody>
       {% for r in traffic.rows %}
-        <tr><td>{{ r.phase }}</td><td class="mono">{{ r.host }}:{{ r.port }}</td><td class="num">{{ r.allowed or '—' }}</td><td class="num{{ ' bad' if r.refused }}">{{ r.refused or '—' }}</td>{% if unreachable %}<td class="num">{{ r.unreachable or '—' }}</td>{% endif %}</tr>
+        <tr><td>{{ r.phase }}</td><td class="mono">{{ r.host }}:{{ r.port }}</td><td class="num">{{ r.allowed or NO_VALUE }}</td><td class="num{{ ' bad' if r.refused }}">{{ r.refused or NO_VALUE }}</td>{% if unreachable %}<td class="num">{{ r.unreachable or NO_VALUE }}</td>{% endif %}</tr>
       {% endfor %}
       </tbody>
     </table></div>{% endif %}
@@ -218,7 +218,7 @@
     {% for x in bench_parts.parts %}
     <tr><td class="num mono">{{ x.n }}</td><td>{{ x.text }}</td><td>{% if x.said is not none %}{{ x.said }}{% else %}<span class="faint">no answer</span>{% endif %}</td>
       {%- for k in bench_parts.shows %}<td>{% if x.shows and x.shows[k] is not none %}{{ x.shows[k] }}{% endif %}</td>{% endfor -%}
-      <td class="num mono">{% if x.score is not none %}{{ '%.3f'|format(x.score) }}{% else %}<span class="faint">—</span>{% endif %}</td></tr>
+      <td class="num mono">{% if x.score is not none %}{{ '%.3f'|format(x.score) }}{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table></details>

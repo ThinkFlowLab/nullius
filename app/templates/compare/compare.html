@@ -184,13 +184,13 @@
     <tr data-sticky>
       <th{{ classes(METRIC, true, 'rowhead') }}>Setup</th>
       {% call(i) each() %}{% set j = jobs[i] %}
-      <td><span class="strong">{{ j.agent_label|agentname or '—' }}</span>
+      <td><span class="strong">{{ j.agent_label|agentname or NO_VALUE }}</span>
         {%- if j.is_control %} <span class="chip-control"
           title="Harbor control: excluded from every ranking below">control</span>{% endif %}</td>
       {% endcall %}
     </tr>
     {{ row('Model', jobs|map(attribute='model_label')|list, sticky='wide') }}
-    {{ row('Benchmark', datasets|map('first')|map('default', '—', true)|list, sticky='wide') }}
+    {{ row('Benchmark', datasets|map('first')|map('default', NO_VALUE, true)|list, sticky='wide') }}
     <tr>
       <th{{ classes(METRIC, true, 'rowhead') }}>Dataset</th>
       {% call(i) each() %}<td title="{{ jobs[i].dataset }}">{{ datasets[i][1] }}</td>{% endcall %}
@@ -198,13 +198,13 @@
     {% if jobs|selectattr('runner')|list %}
     <tr>
       <th{{ classes(METRIC, true, 'rowhead') }} title="What ran: the runner, and the upstream commit its install resolved">Runner</th>
-      {% call(i) each() %}<td>{% if jobs[i].runner %}{{ what_ran(jobs[i]) }}{% else %}<span class="faint">—</span>{% endif %}</td>{% endcall %}
+      {% call(i) each() %}<td>{% if jobs[i].runner %}{{ what_ran(jobs[i]) }}{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}</td>{% endcall %}
     </tr>
     {% endif %}
     {% if jobs|map(attribute='identity')|selectattr('wheels')|list %}
     <tr>
       <th{{ classes(METRIC, true, 'rowhead') }}>Wheel</th>
-      {% call(i) each() %}<td>{% for w in jobs[i].identity.wheels or [] %}<span class="mono" title="{{ w.path }} sha256 {{ w.sha256 }}">{{ w.sha256[:12] }}</span>{% if not loop.last %}, {% endif %}{% else %}<span class="faint">—</span>{% endfor %}</td>{% endcall %}
+      {% call(i) each() %}<td>{% for w in jobs[i].identity.wheels or [] %}<span class="mono" title="{{ w.path }} sha256 {{ w.sha256 }}">{{ w.sha256[:12] }}</span>{% if not loop.last %}, {% endif %}{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endfor %}</td>{% endcall %}
     </tr>
     {% endif %}
     <tr>
@@ -238,7 +238,7 @@
       <th{{ classes(METRIC, true, 'rowhead') }} title="The recorded invocation: a foreign harness's own command verbatim, or the harbor run reconstructed from this run's recorded config; copy it to run the same benchmark again">Rerun</th>
       {% call(i) each() %}{% set j = jobs[i] %}
       <td>{% if j.harbor_command %}<button class="btn ghost sm" data-copy="{{ j.harbor_command }}"
-          title="{{ j.harbor_command }}">copy command</button>{% else %}<span class="faint">—</span>{% endif %}</td>
+          title="{{ j.harbor_command }}">copy command</button>{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}</td>
       {% endcall %}
     </tr>
     {% endif %}
@@ -312,7 +312,7 @@
           {%- set tried = taskrow.tried[i] %}
           {% if tried.n > 1 %}<span class="compare-attempts">{{ attempt_count(tried) }}</span>{% endif %}
         {% else %}
-          <span class="faint">—</span>
+          <span class="faint">{{ NO_VALUE }}</span>
         {% endif %}
       </td>
       {% endcall %}

@@ -37,6 +37,7 @@ import sys
 from dataclasses import asdict
 from datetime import datetime
 
+from nullius import NO_VALUE
 from nullius.runs import names as run_names, parse
 from nullius.standard.calls import exchanges
 from nullius.traces import calls as by_call, trajectory
@@ -196,10 +197,10 @@ def _role_lines(rows: list) -> list:
     row is; none when the agent alone called."""
     out = ["  by role:"] if rows else []
     for r in rows:
-        timed = "".join(f" · mean {name} {'—' if r[key] is None else parse.lasted(r[key])}"        # no call took it: its cell's dash
+        timed = "".join(f" · mean {name} {NO_VALUE if r[key] is None else parse.lasted(r[key])}"        # no call took it: its cell's dash
                         for key, name in (("ttft", "TTFT"), ("duration", "duration")))
         out.append(f"    {'  ' * r['depth']}{r['label']}: {r['calls']} call{'' if r['calls'] == 1 else 's'} · input {r['input']} · "
-                   f"output {r['output']} · cost {'—' if r['cost_usd'] is None else '$%.4f' % r['cost_usd']}{timed}")
+                   f"output {r['output']} · cost {NO_VALUE if r['cost_usd'] is None else '$%.4f' % r['cost_usd']}{timed}")
     return out
 
 
@@ -224,19 +225,19 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     t, vocab = trial, doc["vocab"]
     print(f"{job.job_id}/{t.trial_name}")
     print(f"  task {t.task_base} · {t.outcome_label} ({t.outcome}) · "
-          f"model {t.model_name or job.model_name or '—'} · reward "
-          f"{'—' if t.reward is None else t.reward}")
+          f"model {t.model_name or job.model_name or NO_VALUE} · reward "
+          f"{NO_VALUE if t.reward is None else t.reward}")
     checks = []
     if vocab["gained"]:
         checks.append(f"{vocab['gained']} {t.f2p_pass} of {t.f2p_pass + t.f2p_fail}")
     if vocab["held"]:
         checks.append(f"{vocab['held']} {t.p2p_pass} of {t.p2p_pass + t.p2p_fail}")
     if vocab["has_patch"]:
-        checks.append("patch " + ("—" if t.patch_exists is None else
+        checks.append("patch " + (NO_VALUE if t.patch_exists is None else
                                   ("applied" if t.patch_applied else "not applied")))
     if checks:
         print("  checks: " + " · ".join(checks))
-    cost = "—" if t.cost_usd is None else f"${t.cost_usd:.4f}"
+    cost = NO_VALUE if t.cost_usd is None else f"${t.cost_usd:.4f}"
     thought = (doc["trajectory"] or {}).get("total_reasoning_tokens")
     print(f"  usage: input {t.n_input_tokens} · cached {t.n_cache_tokens} · "
           f"output {t.n_output_tokens}{'' if thought is None else f' (reasoning {thought})'} · cost {cost} (estimated)")
@@ -383,13 +384,13 @@ def _show(args) -> int:
         _emit(dict(job_detail(job), views=agents) if agents else job_detail(job))
         return EXIT_OK
     row = job_row(job)
-    rate = lambda v: "—" if v is None else f"{100 * v:.0f}%"
+    rate = lambda v: NO_VALUE if v is None else f"{100 * v:.0f}%"
     print(f"{job.job_id}")
     if agents:
         print(f"  runs of its setups: {', '.join(agents)}")
     names = run_names.Names()
-    print(f"  dataset {names.dataset(row['dataset'], job.identity.get('benchmark', '')) or '—'} · model {row['model_label'] or '—'} · "
-          f"setup {names.agent(row['setup']) or '—'} · {row['state']}")
+    print(f"  dataset {names.dataset(row['dataset'], job.identity.get('benchmark', '')) or NO_VALUE} · model {row['model_label'] or NO_VALUE} · "
+          f"setup {names.agent(row['setup']) or NO_VALUE} · {row['state']}")
     print(f"  {row['n_trials']} trial(s) of {row['n_planned']} planned: "
           f"resolved {row['n_resolved']} · infra {row['n_infra']} · "
           f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")

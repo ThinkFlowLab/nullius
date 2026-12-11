@@ -18,7 +18,7 @@ from flask import (
     url_for,
 )
 from markupsafe import Markup, escape
-from nullius import execution, workspace_runs
+from nullius import NO_VALUE, execution, workspace_runs
 from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
 from nullius.traces import calls as by_call
@@ -75,7 +75,7 @@ def index():
             {(j.dataset, shared.dataset_title(j.dataset)) for j in jobs}, key=lambda p: p[1]
         ),
         "model": sorted({(j.model_name, j.model_name) for j in jobs}),
-        "agent": sorted({(j.agent_label, shared.names().agent(j.agent_label) or "—") for j in jobs}),
+        "agent": sorted({(j.agent_label, shared.names().agent(j.agent_label) or NO_VALUE) for j in jobs}),
     }
     first_verdicts, first_ended = ({i: d[key(j)] for i, j in by_id.items()} for d in (verdicts, ended))
     groups = [_launch_view(g, by_id, first_verdicts, first_ended, runs.get, twice) for g in grouped]
@@ -375,7 +375,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
             "summary": " · ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda kv: _STATE_ORDER.get(kv[0], 9))),
             "recipe": (g.job_ids + g.pending)[0] if known and g.source == "record" and ex is not None and ex.plan.recipe else None,
             "feasibility": checks[0][0].job_id if checks else None,
-            "dataset_title": shared.dataset_title(g.dataset, bench.pop() if len(bench) == 1 else "") if g.dataset else "—"}
+            "dataset_title": shared.dataset_title(g.dataset, bench.pop() if len(bench) == 1 else "") if g.dataset else NO_VALUE}
 
 
 def _roots_pulse() -> str:

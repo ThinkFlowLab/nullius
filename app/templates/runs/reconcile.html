@@ -54,11 +54,11 @@
     <tr data-trial="{{ r.trial_name }}" data-status="{{ r.status }}" data-outcome="{{ r.outcome }}" data-choice="{{ r.choice or '' }}">
       <td><a class="mono" href="{{ url_for('trial', job_id=job.job_id, trial_name=r.trial_name) }}">{{ r.task }}</a></td>
       <td><span class="tag oc-{{ r.outcome }}">{{ r.outcome_label }}</span></td>
-      <td class="rec-compatible mono small">{{ r.compatible|join(' · ') if r.compatible else '—' }}</td>
+      <td class="rec-compatible mono small">{{ r.compatible|join(' · ') if r.compatible else NO_VALUE }}</td>
       <td>{% if r.choice %}<strong class="mono">{{ r.choice }}</strong>{% if r.version and r.version != QUESTIONS_VERSION %} <span class="badge" title="Judged under an earlier question vocabulary">{{ r.version }}</span>{% endif %}{% else %}<span class="faint">not judged</span>{% endif %}</td>
-      <td class="mono small">{% if r.confidence is not none %}{{ '%.0f'|format(r.confidence * 100) }}%{% else %}—{% endif %}</td>
-      <td class="mono small">{% if r.p is not none %}{{ '%.0f'|format(r.p * 100) }}%{% else %}—{% endif %}</td>
-      {% if with_suggests %}<td class="rec-suggest">{% if r.suggests %}{% for s in r.suggests %}<span class="tag oc-{{ s }}">{{ C_LABELS[s] }}</span>{% if not loop.last %} or {% endif %}{% endfor %}{% if r.likely %} <span class="mono small" title="likely_outcome: the judge's own pick over the classifier's labels, {{ '%.0f'|format((r.likely_p or 0) * 100) }}% with confidence {{ '%.0f'|format((r.likely_confidence or 0) * 100) }}%; experimental, never the recorded outcome">direct {{ '%.0f'|format((r.likely_p or 0) * 100) }}%</span>{% endif %} <span class="faint small">Suggested from the transcript; recorded outcome: {{ r.outcome_label }}.</span>{% else %}—{% endif %}</td>{% endif %}
+      <td class="mono small">{% if r.confidence is not none %}{{ '%.0f'|format(r.confidence * 100) }}%{% else %}{{ NO_VALUE }}{% endif %}</td>
+      <td class="mono small">{% if r.p is not none %}{{ '%.0f'|format(r.p * 100) }}%{% else %}{{ NO_VALUE }}{% endif %}</td>
+      {% if with_suggests %}<td class="rec-suggest">{% if r.suggests %}{% for s in r.suggests %}<span class="tag oc-{{ s }}">{{ C_LABELS[s] }}</span>{% if not loop.last %} or {% endif %}{% endfor %}{% if r.likely %} <span class="mono small" title="likely_outcome: the judge's own pick over the classifier's labels, {{ '%.0f'|format((r.likely_p or 0) * 100) }}% with confidence {{ '%.0f'|format((r.likely_confidence or 0) * 100) }}%; experimental, never the recorded outcome">direct {{ '%.0f'|format((r.likely_p or 0) * 100) }}%</span>{% endif %} <span class="faint small">Suggested from the transcript; recorded outcome: {{ r.outcome_label }}.</span>{% else %}{{ NO_VALUE }}{% endif %}</td>{% endif %}
     </tr>
   {% endfor %}
   </tbody>

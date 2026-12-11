@@ -168,7 +168,7 @@ class AttemptRoutes(unittest.TestCase):
                                                   ("g__a", "g", 3, 1, None), ("g__b", "g", 4, 0, None)])
         self.stack.enter_context(patch.object(workspace, "load_jobs", return_value=[run]))
         html = self.get("/job/one-form")
-        for name, number, word in (("p__a", "1/1", False), ("f__a", "0/1", True), ("i__a", "—", True),
+        for name, number, word in (("p__a", "1/1", False), ("f__a", "0/1", True), ("i__a", "–", True),
                                    ("g__a", "1/1", False), ("g__b", "0/1", True)):
             with self.subTest(name):
                 cell = html.split(f'data-trial="{name}"', 1)[1].split('<td class="outcome">', 1)[1].split("</td>", 1)[0]
