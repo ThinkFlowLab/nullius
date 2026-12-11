@@ -80,8 +80,8 @@
        across the grid. #}
     {% set vocab = p.trial.vocab %}
     <dl class="pane-stats">
-      {% if vocab.gained %}<div><dt>{{ vocab.gained }}</dt><dd>{% if p.trial.f2p_pass or p.trial.f2p_fail %}<span class="ok">{{ p.trial.f2p_pass }}</span>/<span class="bad">{{ p.trial.f2p_fail }}</span>{% else %}<span class="faint">—</span>{% endif %}</dd></div>{% endif %}
-      {% if vocab.held %}<div><dt>{{ vocab.held }}</dt><dd>{% if p.trial.p2p_pass or p.trial.p2p_fail %}<span class="ok">{{ p.trial.p2p_pass }}</span>/<span class="bad">{{ p.trial.p2p_fail }}</span>{% else %}<span class="faint">—</span>{% endif %}</dd></div>{% endif %}
+      {% if vocab.gained %}<div><dt>{{ vocab.gained }}</dt><dd>{% if p.trial.f2p_pass or p.trial.f2p_fail %}<span class="{{ 'ok' if not p.trial.f2p_fail else 'bad' }}">{{ p.trial.f2p_pass }}</span> of {{ p.trial.f2p_pass + p.trial.f2p_fail }}{% else %}<span class="faint">—</span>{% endif %}</dd></div>{% endif %}
+      {% if vocab.held %}<div><dt>{{ vocab.held }}</dt><dd>{% if p.trial.p2p_pass or p.trial.p2p_fail %}<span class="{{ 'ok' if not p.trial.p2p_fail else 'bad' }}">{{ p.trial.p2p_pass }}</span> of {{ p.trial.p2p_pass + p.trial.p2p_fail }}{% else %}<span class="faint">—</span>{% endif %}</dd></div>{% endif %}
       {% if vocab.has_patch %}<div><dt>Patch applied</dt><dd>{% if p.trial.patch_exists is none %}—{% else %}{{ 'Yes' if p.trial.patch_applied else 'No' }}{% endif %}</dd></div>{% endif %}
       <div><dt>Agent time</dt><dd>{{ p.trial.dur_agent|secs }}</dd></div>
       {# Emit these two unconditionally. pane-stats is a grid, so a panel with
