@@ -42,7 +42,7 @@ SECTIONS = [
         {"id": "builder", "text": "Open the run builder", "visit": r"^/new-run/?$",
          "target": [[".nb-steps", "Start at Benchmark, then each step in turn"]]},
         {"id": "control", "text": "Run oracle and nop on a few tasks", "fact": "control_run",
-         "target": [[".nb-steps", "At the Agent step, select Null control (nop) and Reference control (oracle), then unselect "
+         "target": [[".nb-steps", "At the Setup step, select Null control (nop) and Reference control (oracle), then unselect "
                                   "every other card; at Limits, set a few tasks"]]},
     ]},
     {"id": "read", "name": "Read the result", "page": "index", "where": "Runs", "subs": [
@@ -57,7 +57,7 @@ SECTIONS = [
     ]},
     {"id": "compare", "name": "Run an agent and compare", "page": "compare", "where": "Compare", "subs": [
         {"id": "agent", "text": "Run an agent on the same tasks", "fact": "agent_run", "page": "new_run",
-         "target": [[".nb-steps", "The same benchmark, then an agent at the Agent step"]]},
+         "target": [[".nb-steps", "The same benchmark, then an agent at the Setup step"]]},
         {"id": "compared", "text": "Compare two runs", "visit": r"^/compare/?\?(.*&)?pick=",
          "target": [["main form, main table", "Pick two runs on the same tasks"]]},
     ]},

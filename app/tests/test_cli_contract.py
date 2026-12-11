@@ -218,7 +218,7 @@ class CommandLine(Scratch):
         help_text = " ".join(out.stdout.split())
         for kind in ("no result", "spending cap", "ended by a Stop"):
             self.assertIn(kind, help_text)
-        self.assertIn("excludes scores and agent errors", help_text)
+        self.assertIn("excludes scores and execution errors", help_text)
         self.assertEqual(out.stderr, "")
         job = Path(self.tmp, "job")
         write_json(job / "config.json", {"job_name": "job", "runner": "standard",

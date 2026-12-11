@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from tests.test_leaderboard_labels import BENCH, GOOD, run
 from nullius.leaderboard import board, cli, labels, projection, weights
+from nullius.runs import parse
+from nullius.standard.runner import job as records
 
 AGENTS = [{"key": key, "label": key.capitalize(), "company": "Maker", "_version": "1", "_default": "1"} for key in ("codex", "goose", "idle")]
 BENCHMARKS = [dict(b, label="Shop") for b in BENCH]
@@ -27,11 +29,71 @@ def build(jobs, **asked):
     return got, {r["agent"]: r for r in got["rows"]}
 
 
+def procedure(job, kind, label, reference=""):
+    """Use the runner's setup record and the result reader's identity, including a reference-agent choice."""
+    other = {"key": "original", "_kind": "upstream", "answerer": kind, "label": label, "agent": reference}
+    identity = parse.identity_of({"standard": {**job.identity, "plugged": "original", **records._setup(other)},
+                                  "agents": [{"model_name": job.model_name}]}, {})
+    return replace(job, agent_name=records.agent_name(other), identity=identity)
+
+
 class Board(unittest.TestCase):
     def setUp(self):
         # a and c are Shopping and Execution; a and b are Safety; b is no Execution
         self.jobs = [of("codex", "one", {"a": "resolved", "b": "resolved", "c": "agent_error"}),
                      of("goose", "two", {"a": "agent_error", "c": "resolved"})]
+
+    def test_model_only_and_pipeline_runs_are_named_and_kept_apart_from_agents(self):
+        jobs = []
+        for kind, label in (("model", "Model only"), ("pipeline", "Benchmark pipeline"), ("agent", "Reference agent")):
+            jobs.append(procedure(of("original", kind, {"a": "resolved"}), kind, label,
+                                  reference="reference" if kind == "agent" else ""))
+        # A reference agent and a pipeline at different versions remain distinct rows.
+        jobs[-1].identity["benchmark_version"] = "v2"
+        got, _ = build(jobs + self.jobs, unchecked="include")
+        self.assertEqual({r["name"] for r in got["rows"]},
+                         {"Model only · model", "Shop · Benchmark pipeline", "Shop · Reference agent", "Codex", "Goose"})
+        self.assertTrue(all(r["has_runs"] for r in got["rows"]))
+        reference = next(r for r in got["rows"] if r["name"] == "Shop · Reference agent")
+        self.assertEqual((reference["agent"], reference["version"]), ("setup:agent:shop:reference", "v2"))
+        # Two named reference agents, and the same one at another benchmark version, never pool.
+        second = procedure(of("original", "second", {"a": "resolved"}), "agent", "Second reference", "second")
+        older = procedure(of("original", "older", {"a": "resolved"}), "agent", "Reference agent", "reference")
+        expanded, _ = build(jobs + [second, older] + self.jobs, unchecked="include")
+        self.assertEqual(len(expanded["rows"]), 7)
+
+    def test_model_options_are_scoped_to_the_benchmark_and_empty_defaults_pool(self):
+        a = procedure(of("original", "one", {"a": "resolved"}), "model", "Model only")
+        b = replace(a, identity=dict(a.identity, benchmark="another"))
+        self.assertEqual(board.row_identity(a), board.row_identity(b))
+        for job in (a, b):
+            job.identity["benchmark_options"] = {"context": "short"}
+        self.assertNotEqual(board.row_identity(a), board.row_identity(b))
+        self.assertEqual(board.row_identity(a)["options"], {"shop": {"context": "short"}})
+        changed = replace(a, identity=dict(a.identity, benchmark_options={"context": "long"}))
+        self.assertNotEqual(board.row_identity(a), board.row_identity(changed))
+
+    def test_procedure_rows_name_their_benchmark_and_shorten_unknown_pins(self):
+        jobs = [procedure(of("original", k, {"a": "resolved"}), "pipeline", "Benchmark pipeline") for k in ("one", "two")]
+        jobs[0].identity["benchmark_version"] = "a" * 40
+        jobs[1].identity.update(benchmark="another", benchmark_version="b" * 40)
+        got, _ = build(jobs, unchecked="include", tasks="every")
+        self.assertEqual({(r["name"], r["version_label"]) for r in got["rows"]},
+                         {("Shop · Benchmark pipeline", "aaaaaaa"), ("another · Benchmark pipeline", "bbbbbbb")})
+
+    def test_named_pipeline_methods_never_pool_their_results(self):
+        a = procedure(of("original", "one", {"a": "resolved"}), "pipeline", "Full context", "full-context")
+        b = procedure(of("original", "two", {"a": "agent_error"}), "pipeline", "RAG", "rag")
+        _, rows = build([a, b])
+        self.assertEqual(set(rows), {"setup:pipeline:shop:full-context", "setup:pipeline:shop:rag"})
+
+    def test_a_legacy_procedure_without_answerer_adds_no_row_on_upgrade(self):
+        baseline, _ = build(self.jobs)
+        for reference in ("", "reference"):
+            legacy = procedure(of("original", "legacy", {"a": "resolved"}), "agent", "Reference agent", reference)
+            del legacy.identity["setup"]["answerer"]
+            got, _ = build(self.jobs + [legacy])
+            self.assertEqual(got, baseline)
 
     def test_rows_rank_on_the_tasks_they_share_and_never_on_their_own(self):
         got, rows = build(self.jobs)
@@ -359,6 +421,36 @@ class Unsupported(unittest.TestCase):
         self.jobs = [self.jobs[-1]]
         self.assertEqual(self.build(suite=self.SUITE)[1], {})
         self.assertEqual(self.build()[1], {})
+
+    def test_declared_procedures_have_rows_without_a_suite_rank_or_unmeasured_misses(self):
+        original_jobs = self.jobs
+        for kind, label, reference in (("model", "Model only", ""), ("pipeline", "Benchmark pipeline", ""),
+                                       ("agent", "Desk reference", "desktop")):
+            with self.subTest(kind=kind):
+                self.jobs = list(original_jobs)
+                own = procedure(self.desk({"x": "resolved", "y": "agent_error"}, agent="original", name="own"),
+                                kind, label, reference)
+                record = self.mark("desk.all", participant="goose", unsupported=[{"member": "desk.all", "why": "run by its own procedure"}])
+                self.jobs[2] = replace(self.jobs[2], suite=dict(record, member="shop.retail"))
+                # Another participant's earlier launch ran the same procedure: one row, latest evidence.
+                self.jobs.append(replace(own, job_id="previous-own", finished_at=own.finished_at - timedelta(seconds=1),
+                                         suite=dict(record, participant="codex")))
+                self.jobs.append(replace(own, suite=record))
+                for view in ("shared", "every"):
+                    got, rows = self.build(suite=self.SUITE, tasks=view)
+                    setup = next(r for r in got["rows"] if r["agent"].startswith("setup:"))
+                    self.assertEqual(len([r for r in got["rows"] if r["agent"].startswith("setup:")]), 1)
+                    self.assertEqual((setup["suite"], setup["rank"], setup["runs"], setup["evaluated"]),
+                                     (None, {"capabilities": None, "domains": None}, ["own"], 2))
+                    self.assertEqual(setup["every"]["overall"]["capabilities"]["resolved"], .5)
+                    self.assertFalse(any(line.startswith("  Suite:") for line in cli._lines(got, setup)))
+                    self.assertEqual(rows["goose"]["suite"]["unsupported"], 2)
+                    self.assertEqual(rows["goose"]["suite"]["adjusted"]["resolved"], 1)
+                    self.assertEqual(rows["codex"]["suite"]["unsupported"], 0)
+                # The setup stands on its own outside a suite and is ranked on its evaluated tasks.
+                self.jobs = [self.jobs[-1]]
+                standalone = self.build()[0]["rows"][0]
+                self.assertEqual((standalone["name"], standalone["rank"]["capabilities"]), (setup["name"], 1))
 
     def test_under_a_suite_a_judge_on_its_own_provider_is_no_other_row_a_backend_still_is(self):
         # a suite run hands the judge's provider to the members that call a judge alone

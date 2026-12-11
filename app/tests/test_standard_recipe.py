@@ -47,7 +47,7 @@ class Compile(unittest.TestCase):
         rows = {row[1]: row[0] for row in out["review"]}
         self.assertEqual(rows["Retrieval"], recipe.STEP["agent"])
         self.assertNotIn("Procedure", rows)
-        self.assertIn([recipe.STEP["agent"], "Participant", "LoCoMo 3eb6f2c · its own procedure"], out["review"])   # what runs, named as the Benchmark row
+        self.assertIn([recipe.STEP["agent"], "Setup", "Benchmark pipeline"], out["review"])   # what runs, named as the Benchmark row
 
     def test_time_limits_are_forced_in_seconds_on_every_job_and_turns_only_on_a_conversation(self):
         out = recipe.compile(a_recipe(timeouts={"agent": 30, "verify": 1.5, "setup": ""}, turns=40), defs())
@@ -87,7 +87,7 @@ class Compile(unittest.TestCase):
         self.assertEqual([p["id"] for p in out["parts"]], ["fake"])
         for secret in ("sk-", "OPENAI_API_KEY=", "app/.env"):
             self.assertNotIn(secret, out["script"])
-        self.assertEqual([row[1] for row in out["review"]], ["Benchmark", "Runner", "Dataset", "Agent", "Model", "Scope", "Where"])
+        self.assertEqual([row[1] for row in out["review"]], ["Benchmark", "Runner", "Dataset", "Setup", "Model", "Scope", "Where"])
         self.assertNotIn("--shard", out["script"])                                          # one machine: no shard
         self.assertEqual([(sh["where"], sh["name"]) for sh in out["shards"]], [("local", "fake-0101-120000")])
 
@@ -97,7 +97,7 @@ class Compile(unittest.TestCase):
         self.assertEqual(out["errors"], [])
         self.assertEqual([j["name"] for j in out["jobs"]], ["fake-0101-120000-fake", "fake-0101-120000-twin"])
         self.assertEqual([p["id"] for p in out["parts"]], ["fake", "twin"])                 # one part each, one after the other
-        self.assertEqual([r[1] for r in out["review"]].count("Agent"), 2)
+        self.assertEqual([r[1] for r in out["review"]].count("Setup"), 2)
         self.assertFalse(out["keyless"])                                                    # an agent calls a model
         self.assertEqual(recipe.compile(a_recipe(others=["fake", "fake"]), defs())["jobs"][0]["name"], "fake-0101-120000")   # once each
         self.assertEqual(recipe.compile(a_recipe(others=[], other=""), defs())["errors"][0]["step"], recipe.STEP["agent"])   # nothing chosen: who runs it
@@ -147,7 +147,7 @@ class Compile(unittest.TestCase):
         mem = recipe.compile(a_recipe(benchmark="fakememo", other="fakemem", unsandboxed=False), defs())
         self.assertEqual(mem["errors"], [])
         self.assertNotIn("--unsandboxed", mem["script"])
-        self.assertEqual(mem["review"][3][1], "Module")
+        self.assertEqual(mem["review"][3][1], "Setup")
 
     def test_an_agent_benchmark_does_not_take_a_feature(self):
         out = recipe.compile(a_recipe(other="fakemem"), defs())

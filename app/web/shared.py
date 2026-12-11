@@ -84,7 +84,7 @@ def dataset_title(name):
 
 # The runs table's columns, in render order, as _tables.html defines a column: its headers and Columns menu.
 COLUMNS = [
-    dict(key="run", label="Run", sticky=True), dict(key="agent", label="Agent"),
+    dict(key="run", label="Run", sticky=True), dict(key="agent", label="Setup"),
     dict(key="version", label="Version", title="The agent's version as the run recorded it, or the runner and its commit"),
     dict(key="start", label="Start", type="num", align="left"), dict(key="end", label="End", type="num", align="left", off=True),
     dict(key="time", label="Time", type="num"), dict(key="model", label="Model", off=True),

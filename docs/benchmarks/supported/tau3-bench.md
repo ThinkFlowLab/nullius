@@ -32,7 +32,7 @@ Customer service with domain tools and a simulated user: airline, retail, teleco
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `tau3-bench` | Original · τ³-bench LLM agent · Like the paper, Like the leaderboard or Any of your choice | `agent_reasoning_effort`, `max_errors`, `max_steps`, `retrieval`, `task_split`, `upstream_agent`, `user_reasoning_effort` |
+| `tau3-bench` | τ³-bench LLM agent · Like the paper, Like the leaderboard or Any of your choice | `agent_reasoning_effort`, `max_errors`, `max_steps`, `retrieval`, `task_split`, `upstream_agent`, `user_reasoning_effort` |
 
 ## Options
 

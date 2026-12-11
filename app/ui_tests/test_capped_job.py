@@ -198,7 +198,7 @@ class RunFactsOnTheJobPage(unittest.TestCase):
             "Benchmark": [("Temperature", "0.2")],
             "fake": [("Reasoning effort", "high"), ("Max tokens", "4096"), ("Api key", "[REDACTED]"), ("Note", "from [REDACTED]"),
                      ("Provider", "OpenRouter"), ("Requested", "deepinfra/fp8, together"), ("Answered by", "DeepInfra · 3 calls")],
-            "Trials": [("Concurrent", "3"), ("Retries", "2"), ("Turns", "30"), ("Model calls", "100"), ("Agent limit", "10 min")]})
+            "Trials": [("Concurrent", "3"), ("Retries", "2"), ("Turns", "30"), ("Model calls", "100"), ("Execution limit", "10 min")]})
         self.assertNotIn(SECRET, html)
         self.assertEqual(self.text(html, r'<div class="kv" id="run-cap".*?</div>'), "Spending cap $0.50")    # the cap stays under Run totals
         self.assertIn("Benchmark fakebench 2 Dataset all", self.text(self.header(html), r".*"))             # the names on the cards
@@ -215,7 +215,7 @@ class RunFactsOnTheJobPage(unittest.TestCase):
         self.assertNotIn("dd-chev", self.header(self.page("harbor")))                                    # nothing recorded: no card opens
         self.assertEqual(self.cards(self.page("every"))["Trials"], [
             ("Concurrent", "2"), ("Attempts", "3"), ("Retries", "2"), ("Turns", "30"), ("Model calls", "100"),
-            ("Setup limit", "10 min"), ("Image limit", "60 min"), ("Agent limit", "120 min"), ("Verifier limit", "1.5 min"),
+            ("Setup limit", "10 min"), ("Image limit", "60 min"), ("Execution limit", "120 min"), ("Verifier limit", "1.5 min"),
             ("Score limit", "0.5 min")])
 
     def test_with_no_serving_record_the_provider_stays_and_requested_and_answered_by_go(self):

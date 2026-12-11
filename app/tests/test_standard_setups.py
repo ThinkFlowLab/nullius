@@ -113,6 +113,24 @@ class Schema(unittest.TestCase):
         self.assertIn("setups.model: needs original, whose pipeline it runs", self.problems({"model": SETUPS["model"]}))
         self.assertTrue(any("setups.model.runs_as" in p for p in self.problems(dict(SETUPS, model={"summary": "x", "runs_as": "nope"}))))
         self.assertTrue(any("is not a field" in p for p in self.problems({"original": dict(o, temperature=0)})))
+        for value in ("", "qa", [], None):
+            self.assertIn("setups.original.answerer: model, agent or pipeline",
+                          self.problems({"original": dict(o, answerer=value)}))
+        self.assertIn("setups.original.answerer: a reference_agent requires agent",
+                      self.problems({"original": dict(o, answerer="model", reference_agent="Reader")}))
+
+    def test_setup_names_are_explicit_and_independent_of_model_choice(self):
+        for fields, label in (({}, "Benchmark pipeline"), ({"answerer": "model"}, "Model only"),
+                              ({"answerer": "pipeline"}, "Benchmark pipeline"),
+                              ({"reference_agent": "Reader"}, "Reader"),
+                              ({"answerer": "agent", "reference_agent": "Reader"}, "Reader")):
+            b = dict(self.b, setups={**SETUPS, "original": dict(SETUPS["original"], **fields)})
+            self.assertEqual(self.problems(b["setups"]), [])
+            for method, model in (("original", "paper-1"), ("model", "another")):
+                participant, why = definitions.setup(b, method, model, "custom")
+                self.assertEqual(why, "")
+                self.assertEqual(participant["label"], label)
+                self.assertEqual(definitions.setup_label(b, method), label)
 
     def test_provider_specific_names_validate_and_preserve_legacy_prefixes(self):
         orig = dict(SETUPS["original"], served_as={"paper-1": {"openrouter": "maker/paper"}})
@@ -267,7 +285,7 @@ class SetupRun(unittest.TestCase):
         got = self.trials(job_dir)
         self.assertEqual(set(got), {"c1", "c2"})                          # its own units: conversations, not questions
         self.assertTrue(all(r["verifier_result"]["rewards"]["score"] == 1.0 for r in got.values()))
-        self.assertEqual(got["c1"]["standard"]["setup"], {"name": "original", "asked": "paper-1-16k", "sent": "paper-1",
+        self.assertEqual(got["c1"]["standard"]["setup"], {"name": "original", "answerer": "pipeline", "label": "Benchmark pipeline", "asked": "paper-1-16k", "sent": "paper-1",
                                                           "comparable_with_paper": True})
         calls = self.calls(job_dir)
         self.assertEqual({(c["model_asked"], c["model"]) for c in calls}, {("paper-1-16k", "paper-1")})
@@ -294,10 +312,13 @@ class SetupRun(unittest.TestCase):
                 with open(config_path, "w") as f:
                     json.dump(config, f)
             job = parse.parse_job(job_dir)
+            self.assertEqual(job.agent_label, "Benchmark pipeline")
+            self.assertEqual(job.identity["setup"]["answerer"], "pipeline")
             self.assertEqual(job.model_name, "paper-1")
             self.assertEqual(job.configuration_name, "paper-1-16k")
             self.assertEqual(job.model_label, "paper-1-16k (paper-1) · effort high")
             for row in (cli.job_row(job), column(job, "whole")):
+                self.assertEqual(row["setup"], "Benchmark pipeline")
                 self.assertEqual(row["model"], "paper-1")
                 self.assertEqual(row["configuration"], "paper-1-16k")
                 self.assertEqual(row["model_label"], job.model_label)
@@ -413,8 +434,8 @@ class Recipe(unittest.TestCase):
         return recipe.compile(r)
 
     def test_a_setup_and_a_judge_need_a_provider_that_serves_what_they_speak(self):
-        said = [e["message"] for e in self.compiled(others=["original"], provider="anthropic", model="claude-x")["errors"]]
-        self.assertIn("Anthropic does not serve what LoCoMo 3eb6f2c original speaks: choose another provider.", said)
+        said = [e["message"] for e in self.compiled(others=["original"], benchmark="locomo@full", provider="anthropic", model="claude-x")["errors"]]
+        self.assertIn("Anthropic does not serve what LoCoMo full · Benchmark pipeline speaks: choose another provider.", said)
         said = [e["message"] for e in self.compiled(others=["original"], benchmark="clawmark", datasets=["no_accounts"],
                                                     provider="anthropic", model="claude-x")["errors"]]    # its setup speaks messages
         self.assertFalse([m for m in said if "does not serve" in m], said)
@@ -437,13 +458,13 @@ class Recipe(unittest.TestCase):
         self.assertEqual([e["message"] for e in out["errors"]], ["Choose a model."])
         self.assertEqual({step for step, _, _ in out["review"]}, {recipe.STEP[s] for s in ("benchmark", "runner", "dataset", "agent", "model", "limits", "where")})
         rows = {title: value for _, title, value in out["review"]}
-        self.assertTrue(rows["Participant"].endswith(" · its own procedure"))      # waiting for its model
+        self.assertEqual(rows["Setup"], "Benchmark pipeline")      # waiting for its model
         self.assertIn("Check", rows)
         self.assertEqual(rows["Model"], "OpenRouter · not chosen")
         self.assertEqual((out["script"], out["jobs"], out["parts"], "shards" in out), ("", [], [], False))
         # a procedure the benchmark lacks is no row; a Where in error shows no fallback; a container error runs nothing
         rows = {title: value for _, title, value in self.compiled(benchmark="terminal-bench", datasets=["small"], others=["original"])["review"]}
-        self.assertFalse(any(v.endswith(" · its own procedure") for v in rows.values()), rows)
+        self.assertNotIn("Setup", rows)
         self.assertNotIn("Where", {title for _, title, _ in self.compiled(others=["nop"], where="bad host")["review"]})
         out = self.compiled(benchmark="medagentbench", datasets=["v2"], others=["original"], model="openai/gpt-4o", backend="container")
         self.assertIn("cannot be provided in a container", " ".join(e["message"] for e in out["errors"]))

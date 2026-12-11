@@ -31,8 +31,8 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `mypcbench@937ec49` (default) | Original · its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
-| `mypcbench@paper-release` | Original · its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
+| `mypcbench@937ec49` (default) | its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
+| `mypcbench@paper-release` | its own agents · Like the paper or Any of your choice | `agent`, `computer`, `max_steps`, `pause`, `reasoning_effort`, `vm_image`, `vm_provider` |
 
 - `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 

@@ -279,7 +279,7 @@ class EndedByTest(unittest.TestCase):
         it, before a cut after the benchmark's end, a tag up to ENDED_CHARS and a stop reason past it; a value that is
         not text is none."""
         long = "x" * (parse.ENDED_CHARS + 1)
-        cases = [((None, "turn"), "agent", "Agent"), ((None, "done"), "done", "Done"), ((None, "fail"), "fail", "Fail"),
+        cases = [((None, "turn"), "agent", "Answerer"), ((None, "done"), "done", "Done"), ((None, "fail"), "fail", "Fail"),
                  ((None, "steps"), "steps", "Step limit"), (("time", "turn"), "time", "Time limit"),
                  (("calls", "turn"), "calls", "Call limit"), (("end", "steps"), "steps", "Step limit"),
                  (("end", None), "end", "Task end"), ((None, None), "", ""),

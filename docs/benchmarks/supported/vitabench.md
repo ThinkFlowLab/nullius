@@ -31,7 +31,7 @@ Food delivery, in-store and travel requests from a simulated user, with up to 66
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `vitabench` | Original · VitaBench LLM agent · Like the paper or Any of your choice | `agent_max_tokens`, `agent_reasoning_effort`, `agent_temperature`, `enable_think`, `evaluation`, `max_errors`, `max_steps`, `upstream_agent`, `user` |
+| `vitabench` | VitaBench LLM agent · Like the paper or Any of your choice | `agent_max_tokens`, `agent_reasoning_effort`, `agent_temperature`, `enable_think`, `evaluation`, `max_errors`, `max_steps`, `upstream_agent`, `user` |
 
 ## Options
 

@@ -254,6 +254,7 @@
   },
   "setups": {
     "original": {
+      "answerer": "agent",
       "summary": "ClawMark's own CLI: OpenClaw 2026.3.31 in the upstream's container, with its skills and prompts.",
       "reference_agent": "OpenClaw",
       "providers": {

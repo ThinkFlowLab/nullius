@@ -36,7 +36,7 @@ Long-horizon personal-assistant work for five role personas: research, marketing
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `pi-bench` | Original · Pi-Bench nanobot · Like the paper or Any of your choice | none |
+| `pi-bench` | Pi-Bench nanobot · Like the paper or Any of your choice | none |
 
 ## Good to know
 

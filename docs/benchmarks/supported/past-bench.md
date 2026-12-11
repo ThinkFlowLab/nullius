@@ -40,7 +40,7 @@ Cross-session self-evolution for personal agents: retaining preferences and cons
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `past-bench` | Original · its own agents · Like the paper or Any of your choice | `agent` |
+| `past-bench` | its own agents · Like the paper or Any of your choice | `agent` |
 
 ## Options
 

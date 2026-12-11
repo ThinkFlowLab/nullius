@@ -33,7 +33,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "41"
+SCHEMA = "43"
 
 # What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -121,7 +121,7 @@ def _retries_of(res: dict) -> int:
 
 # What ended an agent's work on a standard trial (`Trial.ended_by`), by its name; any other end a benchmark's
 # detail names reads as written: a tag up to ENDED_CHARS characters, a longer one in failure analysis.
-ENDED_LABELS = {"agent": "Agent", "done": "Done", "fail": "Fail", "steps": "Step limit", "time": "Time limit",
+ENDED_LABELS = {"agent": "Answerer", "done": "Done", "fail": "Fail", "steps": "Step limit", "time": "Time limit",
                 "calls": "Call limit", "end": "Task end"}
 ENDED_CHARS = 16
 SCORE_BYTES = 1024 * 1024
@@ -306,7 +306,7 @@ def _latency(said) -> dict:
 
 # Who calls a model for a standard trial, as pages and commands name each, in their order, and how deep it sits:
 # the side models' calls are among their agent's.
-ROLES = (("agent", "Agent", 0), ("side", "Side models", 1), ("judge", "Judge", 0), ("simulator", "User simulator", 0))
+ROLES = (("agent", "Answering", 0), ("side", "Side models", 1), ("judge", "Judge", 0), ("simulator", "User simulator", 0))
 
 
 def _roles(said) -> dict:
@@ -351,7 +351,7 @@ def by_role(trials) -> list:
 # the phase each served: the task's and the agent's own preparation, the agent's public web and its task's
 # internet, the check.
 EGRESS_LOGS = (("Preparation", os.path.join("setup", "egress.log")), ("Preparation", os.path.join("agent", "prepare-egress.log")),
-               ("Agent", os.path.join(".work", "relay", "egress.log")), ("Agent", os.path.join("agent", "egress.log")),
+               ("Execution", os.path.join(".work", "relay", "egress.log")), ("Execution", os.path.join("agent", "egress.log")),
                ("Check", os.path.join("verifier", "capture", "egress.log")), ("Check", os.path.join("verifier", "in-place", "egress.log")),
                ("Check", os.path.join("verifier", "egress.log")))
 EGRESS_BYTES = 16 * 1024 * 1024         # of one log
@@ -774,7 +774,12 @@ class Job:
 
     @property
     def agent_label(self) -> str:
-        """Readable half of the agent id — the class, not the module path."""
+        """Recorded setup name, otherwise the readable half of the agent id."""
+        setup = self.identity.get("setup", {})
+        if setup.get("label") and self.agent_name == setup.get("agent"):
+            return setup["label"]
+        if setup and self.agent_name == setup.get("name"):
+            return setup.get("label") or "Benchmark pipeline"
         return self.agent_name.split(":")[-1] if self.agent_name else ""
 
     @property
@@ -1582,6 +1587,8 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
            "agent": word(std.get("plugged")), "agent_version": word(agent_version),
            "agent_options": _options(std.get("options")), "backend": word(std.get("backend")), "model": word(first.get("model_name"))}
     setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
+    if setup.get("name") in ("original", "model"):
+        out["setup"] = {k: word(setup.get(k)) for k in ("name", "answerer", "label", "agent") if word(setup.get(k))}
     out["configuration"] = word(setup.get("asked")) if setup.get("name") == "original" else ""
     out["reasoning"] = _options(std.get("reasoning"))
     # a control asks no model unless it has a judge or a simulated user; the provider it records is then a default

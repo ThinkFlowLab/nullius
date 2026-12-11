@@ -658,7 +658,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         """Both numbers when both are known: a bar and "37 of 100", then the calls of the cap."""
         out = self.running_with(step=37, step_limit=100, calls=41, calls_limit=100)
         flight = visible(out["flight"])
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 37 of 100 41 of 100 182.4k", flight)
+        self.assertIn("telecom-0 execution 2:40 of 1:00:00 37 of 100 41 of 100 182.4k", flight)
         self.assertIn("width:37.0%", out["flight"])
         self.assertIn(">Steps<", out["flight"]); self.assertIn(">Model calls<", out["flight"])
         drawer = visible(out["drawer"])
@@ -685,8 +685,8 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
 
     def test_renderer_says_the_limits_time_only_where_the_phase_has_one(self):
         timed, open_ended = self.running_with(), self.running_with(timeout_sec=None)
-        self.assertIn("agent run 2:40 of 1:00:00", visible(timed["flight"])); self.assertIn("agent run, 2:40 of 1:00:00", visible(timed["drawer"]))
-        self.assertIn("agent run 2:40 8", visible(open_ended["flight"])); self.assertIn("agent run, 2:40 · my-agent", visible(open_ended["drawer"]))
+        self.assertIn("execution 2:40 of 1:00:00", visible(timed["flight"])); self.assertIn("execution, 2:40 of 1:00:00", visible(timed["drawer"]))
+        self.assertIn("execution 2:40 8", visible(open_ended["flight"])); self.assertIn("execution, 2:40 · my-agent", visible(open_ended["drawer"]))
         self.assertNotIn("of —", visible(open_ended["flight"])); self.assertNotIn("no limit", open_ended["drawer"])
 
     def test_renderer_draws_a_feed_without_the_runners_counts_as_before(self):
@@ -700,7 +700,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
                 self.assertNotRegex(visible(out["flight"]), r"\d+ (of \d+ )?(calls?|steps)\b")
                 self.assertNotIn("Model calls", out["flight"] + out["drawer"]); self.assertNotIn("lb-steps", out["flight"])
                 self.assertNotRegex(visible(out["drawer"]), r"Steps \d+ of")
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 8 182.4k", visible(self.running_with()["flight"]))   # the base's words
+        self.assertIn("telecom-0 execution 2:40 of 1:00:00 8 182.4k", visible(self.running_with()["flight"]))   # the base's words
 
     def test_renderer_reads_harbors_recorded_run(self):
         s = json.loads((FIXTURE / "harbor-oracle-x4" / "expected.json").read_text())
@@ -768,7 +768,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertNotIn("spent", out["meta"]); self.assertNotIn("$0", self.board(out))   # cost not reported: left out
         # phase and time in phase against its limit, counters, the outcomes as chips
         flight = visible(out["flight"])
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 8 182.4k", flight)
+        self.assertIn("telecom-0 execution 2:40 of 1:00:00 8 182.4k", flight)
         self.assertIn("Resolved 1", visible(out["legend"])); self.assertIn("Unresolved 1", visible(out["legend"]))
         self.assertIn('aria-label="tau3-banking_knowledge-task-002: queued"', out["tiles"])
         # the activity line, redacted on read: the key is on the feed, not on the board

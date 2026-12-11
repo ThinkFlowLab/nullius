@@ -1,4 +1,4 @@
-"""The builder's Agent step grid (/new-run/agents): the card toolkit's pick cards for one benchmark, from the
+"""The builder's Setup step grid (/new-run/agents): the card toolkit's pick cards for one benchmark, from the
 entries the Agents page lists, greyed as the builder's payload says."""
 import json
 import os
@@ -47,17 +47,39 @@ class AgentGrid(unittest.TestCase):
     def test_the_version_procedure_is_the_first_card_and_other_benchmarks_agents_are_disabled(self):
         _, cards = self.grid("gsm8k")
         self.assertEqual(list(cards)[0], "original")
-        self.assertIn(">GSM8K</button>", cards["original"])                                    # named as its settings tab
+        self.assertIn(">Model only</button>", cards["original"])                                    # named as its settings tab
         _, cards = self.grid("locomo@full")
-        self.assertIn(">LoCoMo · full</button>", cards["original"])                            # the version's, no commit
+        self.assertIn(">Benchmark pipeline</button>", cards["original"])                            # the version's, no commit
         for c in cards.values():                                                            # origin, protocol, source: filters
-            self.assertNotIn("origin-tag", c); self.assertNotIn("std-tag", c)
+            self.assertNotIn("origin-tag", c); self.assertNotIn("std-tag", c.replace('<span class="std-tag">Default</span>', ""))
         html, mem = self.grid("longmemeval")
         self.assertIn("mem0@2.2.1", mem)                                                # each version its card
         for k, c in cards.items():
             if k.startswith("osworld"):
                 self.assertIn(" disabled", c)
                 self.assertRegex(c, r">Belongs to OSWorld[12]</div>")
+
+    def test_setup_choices_match_each_benchmark_version_and_stay_outside_agent_filters(self):
+        st = self.schema()
+        for base in st["benchmarks"]:
+            for b in [base] + [v["page"] for v in base.get("versions", []) if v.get("page")]:
+                html, cards = self.grid(b["ref"])
+                own = any(a.get("benchmark") == b["key"] for a in st["agents"])
+                if own:
+                    from nullius.standard.contract import definitions
+                    resolved = definitions.get("benchmark", b["ref"])
+                    model = definitions.own_agents(resolved)[0]["models"][0]
+                    participant, why = definitions.setup(resolved, "original", model)
+                    with self.subTest(b["ref"]):
+                        self.assertEqual(why, "")
+                        self.assertTrue(all(s["answerer"] == participant["answerer"] for s in b["setups"]))
+                if b["setups"] and not own:
+                    with self.subTest(b["ref"]):
+                        self.assertIn(b["procedure"], cards["original"])
+                        # The default stays visible when an agent search or filter has no matches.
+                        self.assertLess(html.index('data-pick="original"'), html.index('id="nb-agents"'))
+                else:
+                    self.assertNotIn("original", cards)
 
     def test_benchmark_agents_identify_their_source_on_the_card(self):
         _, cards = self.grid("mypcbench")

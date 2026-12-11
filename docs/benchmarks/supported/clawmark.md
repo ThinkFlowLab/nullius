@@ -46,7 +46,7 @@ Office work over several days, across files, mail, calendar, Notion and Sheets.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `clawmark` | Original · OpenClaw · Any of your choice | `api_format`, `model_inputs`, `sandbox` |
+| `clawmark` | OpenClaw · Any of your choice | `api_format`, `model_inputs`, `sandbox` |
 
 ## Options
 
