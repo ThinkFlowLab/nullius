@@ -20,7 +20,7 @@
   <thead><tr><th></th><th class="num">Calls</th><th class="num">Input</th><th class="num">Output</th><th class="num">Cost</th><th class="num">Mean TTFT</th><th class="num">Mean duration</th></tr></thead>
   <tbody>
   {% for r in rows %}
-    <tr data-role="{{ r.key }}"><td><span class="depth" style="--depth:{{ r.depth }}">{{ r.label }}</span></td><td class="num">{{ r.calls }}</td><td class="num">{{ r.input|tokens('control') }}</td><td class="num">{{ r.output|tokens('control') }}</td><td class="num">{{ r.cost_usd|usd }}</td>{% for name in ('ttft', 'duration') %}<td class="num">{{ '—' if r[name] is none else r[name]|lasted }}</td>{% endfor %}</tr>
+    <tr data-role="{{ r.key }}"><td><span class="depth" style="--depth:{{ r.depth }}">{{ r.label }}</span></td><td class="num">{{ r.calls }}</td><td class="num">{{ r.input|tokens('control') }}</td><td class="num">{{ r.output|tokens('control') }}</td><td class="num">{{ r.cost_usd|usd }}</td>{% for name in ('ttft', 'duration') %}<td class="num">{{ NO_VALUE if r[name] is none else r[name]|lasted }}</td>{% endfor %}</tr>
   {% endfor %}
   </tbody>
 </table></div>

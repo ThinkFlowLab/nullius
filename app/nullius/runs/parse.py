@@ -21,7 +21,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import NamedTuple
 
-from nullius import ondisk
+from nullius import NO_VALUE, ondisk
 from nullius.runs import artifacts
 from nullius.runs import verifier
 from nullius.runs import classify
@@ -297,7 +297,7 @@ def took(seconds: float) -> str:
 def secs(seconds) -> str:
     """A trial's phase or a step's time: seconds to two decimals, the clock's own, and from a minute `took`."""
     if seconds is None:
-        return "—"
+        return NO_VALUE
     return f"{seconds:.2f}s" if seconds < 59.995 else took(seconds)
 
 

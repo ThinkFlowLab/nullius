@@ -210,7 +210,7 @@
   <div class="blk b-rate control-verdict {{ control.state }}" id="run-hero" title="{{ control.control }} must be {{ control.expected }} on every task; this is a check on the tasks, not a score">
     <div class="lab">{{ control.control }} · {{ control.expected }}</div>
     <div class="hero{{ ' long' if (control.n_behaved ~ '/' ~ control.n)|length > 4 }}">{{ control.n_behaved }}<small>/{{ control.n }}</small></div>
-    <div class="hk"><dl><dt>raw rate</dt><dd>—</dd><dt>adjusted rate</dt><dd>—</dd></dl></div>
+    <div class="hk"><dl><dt>raw rate</dt><dd>{{ NO_VALUE }}</dd><dt>adjusted rate</dt><dd>{{ NO_VALUE }}</dd></dl></div>
   </div>
   {% elif scored_only %}
   {#- a benchmark that gives a score and no pass or fail: the mean score is the headline, and the rates are shown as absence #}
@@ -219,7 +219,7 @@
     <div class="hero{{ ' long' if ('%.2f'|format(job.mean_score))|length > 3 }}" id="adjusted-rate">{{ '%.2f'|format(job.mean_score) }}</div>
     <div class="hk" aria-label="Health">
       <dl>
-        <dt>raw rate</dt><dd id="raw-rate" class="em" data-tip="No pass or fail in this benchmark: no rate">—</dd>
+        <dt>raw rate</dt><dd id="raw-rate" class="em" data-tip="No pass or fail in this benchmark: no rate">{{ NO_VALUE }}</dd>
         {% set bands = job.score_bands %}{% if bands %}<dt>full score</dt><dd id="full-score" data-tip="Trials scored 1, of the {{ oc.scored }} scored">{{ bands.full }}/{{ oc.scored }}</dd>{% endif %}
         {% if job.mean_score_planned is not none %}<dt>planned</dt><dd id="planned-mean" data-tip="The mean over all {{ [job.n_planned, job.trials|length]|max }} planned, a trial with no score counting 0">{{ '%.2f'|format(job.mean_score_planned) }}</dd>{% endif %}
         {% set also = job.complement %}{% if also %}<dt><span id="complement-help" class="def" tabindex="0" data-tip="{{ also.why or 'A judge model read each answer against its reference' }}: {{ (also.score * 100)|round|int }}% of the {{ also.n }} answers right. Experiment, not the benchmark's official score.">{{ also.label }}</span></dt><dd id="complement-score">{{ '%.2f'|format(also.score) }}</dd>{% endif %}
@@ -250,7 +250,7 @@
       <b>{{ job.n_resolved }}/{{ ran }}</b>
     </div>
     {% else %}
-    <div class="hero none" id="adjusted-rate" data-tip="No trial in this run carries a verdict; nothing was scored">—</div>
+    <div class="hero none" id="adjusted-rate" data-tip="No trial in this run carries a verdict; nothing was scored">{{ NO_VALUE }}</div>
     {% endif %}
     {% if filtered %}{% set fv = filtered.view %}
     <form method="get" class="filtered" id="filtered-score" aria-label="Exclude flagged tasks">
@@ -499,13 +499,13 @@
         <th scope="col" class="num"><a class="sort" href="{{ url_for('job', job_id=job.job_id, sort='total') }}" data-sort="total" data-tip="Recorded start-to-finish trial duration, including setup and overhead. Sorts.">Total</a></th>
         <th scope="col" class="num"><span data-tip="The environment's setup, before execution starts">Env</span></th>
         <th scope="col" class="num"><span data-tip="The selected setup answering the task">Execution</span></th>
-        <th scope="col" class="num"><span data-tip="The verifier; — when it did not run">Verify</span></th>
+        <th scope="col" class="num"><span data-tip="The verifier; {{ NO_VALUE }} when it did not run">Verify</span></th>
         <th scope="col"><span class="sr">Open</span></th>
       </tr>
     </thead>
 {% macro task_flag(t) %}{%- set f = marks.flags.get(marks.task_of(t)) %}{% if f %}<span class="tflag tf-{{ f.kind }}{{ ' tf-pending' if f.pending }}{{ ' tf-other' if f.other }}" data-tip="Task flagged {{ f.kind }}: {{ f.category }}{% if f.other %} · on another version of the task, so it does not count{% elif f.pending %} · pending until a person accepts it, so it does not count yet{% endif %}">{{ f.kind }}{% if f.other %} · other version{% elif f.pending %} · pending{% endif %}</span>{% endif %}{% endmacro %}
 {% macro trial_label(t) %}{%- set l = marks.labels.get(t.trial_name) %}{% if l %}<span class="tlabel" data-tip="Why it failed, set by {{ l.by }}{% if l.note %}: {{ l.note }}{% endif %}">{{ l.label }}</span>{% endif %}{% endmacro %}
-{% macro instruction(t) %}{%- set q = task_quality_of(job, t) %}{% if q %}<span class="ins task-quality" data-task-quality="{{ q.level }}" data-tip="Instruction quality {{ '%.1f'|format(q.score) }} of {{ q.top }}: {{ q.label }}{% if q.confidence is not none %} · confidence {{ '%.0f'|format(q.confidence * 100) }}%{% endif %} · {{ q.model }} · experimental, about the task text, not this trial">{{ '%.1f'|format(q.score) }}<small>/{{ q.top }}</small></span>{% else %}<span class="faint">—</span>{% endif %}{% endmacro %}
+{% macro instruction(t) %}{%- set q = task_quality_of(job, t) %}{% if q %}<span class="ins task-quality" data-task-quality="{{ q.level }}" data-tip="Instruction quality {{ '%.1f'|format(q.score) }} of {{ q.top }}: {{ q.label }}{% if q.confidence is not none %} · confidence {{ '%.0f'|format(q.confidence * 100) }}%{% endif %} · {{ q.model }} · experimental, about the task text, not this trial">{{ '%.1f'|format(q.score) }}<small>/{{ q.top }}</small></span>{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}{% endmacro %}
     <tbody class="rows" id="trial-rows">
       {% for t, group in trial_rows %}
       {%- set k = group.number(t) if group else none %}
@@ -524,10 +524,10 @@
         {% if vocab.gained %}<td></td>{% endif %}
         {% if vocab.held %}<td></td>{% endif %}
         {%- set tok = means.tokens %}
-        <td class="num run-token-count">{% if tok %}<span class="mg mean" style="--v:{{ '%.3f'|format(tok.mean / big.tok if big.tok else 0) }}" data-tip="Mean of {{ tok.n }} attempts · {{ tok.lo|tokens(job.kind) }} to {{ tok.hi|tokens(job.kind) }}">{{ tok.mean|round|int|tokens(job.kind) }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num run-token-count">{% if tok %}<span class="mg mean" style="--v:{{ '%.3f'|format(tok.mean / big.tok if big.tok else 0) }}" data-tip="Mean of {{ tok.n }} attempts · {{ tok.lo|tokens(job.kind) }} to {{ tok.hi|tokens(job.kind) }}">{{ tok.mean|round|int|tokens(job.kind) }}</span>{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}</td>
         {%- for f in ['dur_total', 'dur_env', 'dur_agent', 'dur_verifier'] %}
         {%- set m = means[f] %}
-        <td class="num nowrap {{ 'tot run-total-time' if loop.first else 'phase' }}">{% if m %}<span class="{{ 'mg ' if loop.first }}mean" {% if loop.first %}style="--v:{{ '%.3f'|format(m.mean / big.tot if big.tot else 0) }}" {% endif %}data-tip="Mean of {{ m.n }} attempts · {{ m.lo|secs }} to {{ m.hi|secs }}">{{ m.mean|secs }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num nowrap {{ 'tot run-total-time' if loop.first else 'phase' }}">{% if m %}<span class="{{ 'mg ' if loop.first }}mean" {% if loop.first %}style="--v:{{ '%.3f'|format(m.mean / big.tot if big.tot else 0) }}" {% endif %}data-tip="Mean of {{ m.n }} attempts · {{ m.lo|secs }} to {{ m.hi|secs }}">{{ m.mean|secs }}</span>{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}</td>
         {%- endfor %}
         <td class="go"><a href="{{ url_for('trial_attempts', job_id=job.job_id, trial_name=t.trial_name) }}" aria-label="All attempts at {{ t.task_base }}" tabindex="-1"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a></td>
       </tr>
@@ -548,7 +548,7 @@
         <td class="outcome">{% set plain = t.outcome in ('resolved', 'scored') %}{# one form for every trial: its number, its square, and its outcome in words unless it passed or was scored #}
           <span class="group-pass">
             {%- if t.score is not none and (scored_only or t.outcome == 'scored') %}<b title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ t.score|score }}</b>
-            {%- elif scored_only or t.is_infra or t.outcome in ('unknown', 'scored') %}<b class="faint">—</b>
+            {%- elif scored_only or t.is_infra or t.outcome in ('unknown', 'scored') %}<b class="faint">{{ NO_VALUE }}</b>
             {%- else %}<b>{{ 1 if t.outcome == 'resolved' else 0 }}/1</b>{% endif -%}
             <span class="sqs" aria-hidden="true">{{ square(t) }}</span><span class="oc-word{{ ' sr' if plain else '' }}">{{ t.outcome_label }}</span></span>
           {%- if t.score is not none and not (scored_only or t.outcome == 'scored') %} <span class="badge trial-score" title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</span>{% endif %}
@@ -566,12 +566,12 @@
           {%- if show_flags and jr %}{{ slots(jr, ' nf') }}{% endif %}</td>{% endif %}
         {% if show_flags %}<td class="c-flags">{% if jr %}{{ slots(jr, '') }}{% endif %}</td>{% endif %}
         {% if show_ins %}<td class="num">{% if not group %}{{ instruction(t) }}{% endif %}</td>{% endif %}
-        {% if vocab.gained %}<td class="num chk">{% if t.f2p_pass or t.f2p_fail %}<span class="{{ 'ok' if not t.f2p_fail else 'bad' }}">{{ t.f2p_pass }}</span><span class="faint"> of {{ t.f2p_pass + t.f2p_fail }}</span>{% else %}<span class="faint">—</span>{% endif %}</td>{% endif %}
+        {% if vocab.gained %}<td class="num chk">{% if t.f2p_pass or t.f2p_fail %}<span class="{{ 'ok' if not t.f2p_fail else 'bad' }}">{{ t.f2p_pass }}</span><span class="faint"> of {{ t.f2p_pass + t.f2p_fail }}</span>{% else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}</td>{% endif %}
         {% if vocab.held %}<td class="num chk">
           {%- if t.p2p_pass or t.p2p_fail -%}
             <span class="{{ 'ok' if not t.p2p_fail else 'bad' }}">{{ t.p2p_pass }}</span><span class="faint"> of {{ t.p2p_pass + t.p2p_fail }}</span>
             {%- if t.is_regression %} <span class="badge danger" title="Broke {{ t.p2p_fail }} previously-passing test(s)"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg></span>{% endif -%}
-          {%- else %}<span class="faint">—</span>{% endif -%}
+          {%- else %}<span class="faint">{{ NO_VALUE }}</span>{% endif -%}
         </td>{% endif %}
         <td class="num run-token-count"><span class="mg" style="--v:{{ '%.3f'|format(used / big.tok if big.tok else 0) }}" data-tip="{% if used or job.is_control %}Input: {{ '{:,}'.format(t.n_input_tokens or 0) }} · Output: {{ '{:,}'.format(t.n_output_tokens or 0) }} · Cached input: {{ '{:,}'.format(t.n_cache_tokens or 0) }} (included in input){% else %}Token usage not recorded{% endif %}">{{ used|tokens(job.kind) }}</span></td>
         <td class="num nowrap tot run-total-time"><span class="mg" style="--v:{{ '%.3f'|format((t.dur_total or 0) / big.tot if big.tot else 0) }}">{{ t.dur_total|secs }}</span></td>
@@ -586,7 +586,7 @@
         <td>{% if picking %}<input class="pick-row" type="checkbox" value="{{ w.trial }}" data-first{% if w.outcome == 'no_result' %}="none"{% endif %} data-trials="{{ w.trials|join(' ') }}" aria-label="Choose {{ w.unit }}">{% endif -%}
           <span class="task" title="{{ w.unit }}">{{ w.unit }}</span>{% if w.running %} <span class="badge again-now">running</span>{% endif %}</td>
         {%- set said = 'Not run' if w.outcome == 'not_run' else 'No result' %}
-        <td class="outcome"><span class="group-pass"><b class="faint">—</b><span class="sqs" aria-hidden="true"><i class="sw oc-{{ w.outcome }}" title="{{ said }}"></i></span><span class="oc-word">{{ said }}</span></span>
+        <td class="outcome"><span class="group-pass"><b class="faint">{{ NO_VALUE }}</b><span class="sqs" aria-hidden="true"><i class="sw oc-{{ w.outcome }}" title="{{ said }}"></i></span><span class="oc-word">{{ said }}</span></span>
           {%- if w.outcome == 'no_result' %} <span class="exn">{{ 'begun, ended with none' if w.folder else 'never run' }}</span>{% endif %}</td>
         <td colspan="20"></td>
       </tr>
@@ -665,7 +665,7 @@
     <summary><span class="tw"></span>Definitions<span class="end"><span>outcomes · rates · judge</span></span></summary>
     <dl class="gl">
       {% for k in ORDER %}{% if oc[k] %}<dt class="oc-{{ k }}"><i class="sw"></i>{{ LABELS[k] }}{% if k in INFRA %} <span class="infra">infra</span>{% endif %}</dt><dd>{{ DESCRIPTIONS[k] }}</dd>{% endif %}{% endfor %}
-      <dt class="gs">Adjusted rate</dt><dd>Solves ÷ trials excluding infrastructure failures. Raw rate includes every trial. No verdict: —.</dd>
+      <dt class="gs">Adjusted rate</dt><dd>Solves ÷ trials excluding infrastructure failures. Raw rate includes every trial. No verdict: {{ NO_VALUE }}.</dd>
       {% if not control %}<dt>Solved meter</dt><dd>Filled: solved. Hollow after the gap: infrastructure failure. Hover a trial to locate it.</dd>{% endif %}
       <dt>Tokens · Total</dt><dd>Bars share a scale within each column. Total includes setup and overhead.</dd>
       {% if show_judge %}

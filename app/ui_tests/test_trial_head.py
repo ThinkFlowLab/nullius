@@ -122,7 +122,7 @@ class TrialHead(unittest.TestCase):
             table = panel(empty, None).partition('id="usage-roles"')[2].partition("</table>")[0]
             self.assertEqual([text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)],
                              ["Calls Input Output Cost Mean TTFT Mean duration", "Agent 12 3.4k 900 $0.12 340.00ms 2.10s",
-                              "Side models 2 600 0 — — —", "Judge 1 200 30 $0.0040 — 1.20s"])
+                              "Side models 2 600 0 – – –", "Judge 1 200 30 $0.0040 – 1.20s"])
             self.assertEqual(re.findall(r'--depth:(\d)">([\w ]+)<', table), [("0", "Agent"), ("1", "Side models"), ("0", "Judge")])
             del empty.latency                                                    # a control a judge scored: the roles alone
             self.assertIn('id="usage-roles"', panel(empty, None))
@@ -147,7 +147,7 @@ class TrialHead(unittest.TestCase):
         panel = lambda html: html.partition('id="trial-network"')[2].partition('<div class="panel"')[0]
         rows = lambda html: [text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
         self.assertEqual(rows(panel(logged)), ["Tier Allowlist", "Narrowed Public web", "Phase Destination Allowed Refused",
-                                               "Execution pypi.org:443 1 —", "Execution example.com:443 — 2"])
+                                               "Execution pypi.org:443 1 –", "Execution example.com:443 – 2"])
         self.assertIn("Later refusals were not recorded", panel(logged))
         self.assertEqual(rows(panel(quiet)), ["Tier Allowlist", "Narrowed Public web"])       # no proxy log: no table, no line
         self.assertNotIn("recorded", panel(quiet))
@@ -162,7 +162,7 @@ class TrialHead(unittest.TestCase):
         for page in later:
             self.addCleanup(page.close)
         late, lost = (panel(page.get_data(as_text=True)) for page in later)
-        self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 —"])
+        self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 –"])
         self.assertEqual((rows(lost), "Execution: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
         self.assertRegex(text_of(whole), r"Network Allowlist: Package registries Narrowed Public web")
         self.assertNotIn('id="trial-network"', plain)
@@ -173,7 +173,7 @@ class TrialHead(unittest.TestCase):
         job = write_job(self.tmp.name, "tb-none", "my-agent", {"lost": None})
         said, html = self.head(job, "lost__x")
         self.assertEqual(said, "Outcome Unknown")
-        self.assertNotIn("—", said)
+        self.assertNotIn("–", said)
 
     def test_a_swe_bench_trial_shows_the_checks_it_ran_and_none_it_did_not(self):
         held, fix = ["tests/test_a.py::test_ok", "tests/test_b.py::test_ok"], "tests/test_fix.py::test_it"
@@ -199,7 +199,7 @@ class TrialHead(unittest.TestCase):
         self.assertRegex(table, r'<span class="ok">1</span><span class="faint"> of 1')
         bare, _ = self.head(job, "bare__x")
         self.assertNotIn("Fail → Pass", bare); self.assertNotIn("Pass → Pass", bare); self.assertNotIn("Patch applied", bare)
-        self.assertNotIn("—", bare)
+        self.assertNotIn("–", bare)
 
     def test_an_imported_trial_does_not_repeat_run_metadata(self):
         """Imported trials follow the same compact header as benchmark trials."""

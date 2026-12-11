@@ -67,7 +67,7 @@
 <td data-col="rank" class="sticky-col"></td>
 <td data-col="agent" class="sticky-col sticky-edge" data-sort="{{ r.name }}"><button type="button" class="lb-agent" data-select="{{ r.key }}"><span class="lb-mark">{{ agent_mark('agent',r.agent,r.name) }}</span><span class="lb-who"><b data-name>{{ r.name }}</b><small><span class="lb-company">{{ r.company }}{{ ' · ' if r.company }}</span>{{ r.version_label }}</small></span></button></td>
 {% for key in (['suite', 'adjusted'] if board.suite else []) + ['overall', 'mean', 'pass3'] + board.axes %}<td data-col="{{ key }}"></td>{% endfor %}
-{% for key in ['steps','time','calls','cost'] %}<td data-col="{{ key }}">–</td>{% endfor %}
+{% for key in ['steps','time','calls','cost'] %}<td data-col="{{ key }}">{{ NO_VALUE }}</td>{% endfor %}
 </tr>{% endfor %}</tbody></table></div>
 {{ tables.pager('leaderboard-table', 'No matching setups.', 'setups', sizes=(5, 10, 25, 50)) }}
 </section>

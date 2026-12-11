@@ -94,7 +94,7 @@ class KeptRows(unittest.TestCase):
         body = self.get()
         self.assertEqual(labels(body), WHOLE[:7] + ["Wheel"] + WHOLE[7:])
         built = re.search(r'<th class="rowhead[^"]*"[^>]*>Wheel</th>(.*?)</tr>', body, re.S).group(1)
-        self.assertEqual(re.sub(r"<[^>]+>", " ", built).split(), ["abababababab", "—"])
+        self.assertEqual(re.sub(r"<[^>]+>", " ", built).split(), ["abababababab", "–"])
         self.assertIn('title="dist/bot-1-py3-none-any.whl sha256 ' + "ab" * 32 + '"', built)
 
 if __name__ == "__main__":

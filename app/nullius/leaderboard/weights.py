@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 
+from nullius import NO_VALUE
 from nullius.runs import parse
 
 MEASURES = (("steps", "Steps"), ("time", "Time"), ("calls", "Tool calls"), ("cost", "Cost"))
@@ -10,7 +11,7 @@ MEASURES = (("steps", "Steps"), ("time", "Time"), ("calls", "Tool calls"), ("cos
 
 def percent(value):
     if value is None:
-        return "–"
+        return NO_VALUE
     # Match the page's toFixed(1), including binary-float values just off a tie.
     rounded = _half_up(100 * value, 1)
     return f"{rounded:f}".rstrip("0").rstrip(".") + "%" if rounded else "0%"
@@ -18,7 +19,7 @@ def percent(value):
 
 def headline(value):
     """A row's lead, Overall or its Suite line, always with one decimal, as the page's ``fixed1``."""
-    return f"{_half_up(100 * value, 1)}%" if value is not None else "–"
+    return f"{_half_up(100 * value, 1)}%" if value is not None else NO_VALUE
 
 
 def _half_up(value, places):
@@ -38,7 +39,7 @@ def _figures(value, n):
 def amount(field, value):
     """A measure per attempt as the page's ``amount``: a time in minutes and seconds, a cost in dollars, a count whole."""
     if value is None:
-        return "–"
+        return NO_VALUE
     if field == "cost":      # a cost keeps two figures below ten cents, so $0.0042 and $0.0078 read apart
         return f"${_half_up(value, 2)}" if value >= .1 or value == 0 else "<$0.0001" if value < .0001 else f"${_figures(value, 2)}"
     whole = int(_half_up(value, 0))

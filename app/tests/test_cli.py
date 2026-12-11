@@ -222,8 +222,8 @@ class JobShow(Scratch):
         self.assertEqual([(r["label"], r["calls"], r["input"], r["output"], r["cost_usd"], r["ttft"], r["duration"]) for r in doc["by_role"]],
                          [("Answering", 2, 20, 4, 0.02, None, None), ("Judge", 2, 80, 10, 0.5, None, 3.0)])
         self.assertEqual(doc["trials"][0]["roles"]["judge"]["cost_usd"], 0.25)
-        lines = ("  by role:\n    Answering: {n} call{s} · input {i} · output {o} · cost ${a} · mean TTFT — · mean duration —\n"
-                 "    Judge: {n} call{s} · input {j} · output {p} · cost ${c} · mean TTFT — · mean duration 3.00s\n")
+        lines = ("  by role:\n    Answering: {n} call{s} · input {i} · output {o} · cost ${a} · mean TTFT – · mean duration –\n"
+                 "    Judge: {n} call{s} · input {j} · output {p} · cost ${c} · mean TTFT – · mean duration 3.00s\n")
         self.assertIn(lines.format(n=2, s="s", i=20, o=4, a="0.0200", j=80, p=10, c="0.5000"), self.sh("runs.cli", "show", self.tmp, "judged").stdout)
         self.assertIn(lines.format(n=1, s="", i=10, o=2, a="0.0100", j=40, p=5, c="0.2500"),
                       self.sh("runs.cli", "show", self.tmp, "judged", "t-0__u0000").stdout)
@@ -493,7 +493,7 @@ class CompareScoredRuns(unittest.TestCase):
         self.assertRegex(text, r"(?m)^  Mean score\s+0\.50\s+0\.62\n  Mean over planned\s+0\.25\s+0\.31\n  Category 1\s")
         self.assertRegex(text, r"(?m)^  Category 1\s+0\.75\s+0\.50$")
         self.assertRegex(text, r"(?m)^  Category 2\s+0\.25\s+0\.75$")
-        self.assertRegex(text, r"(?m)^  Solved\s+—\s+—$")
+        self.assertRegex(text, r"(?m)^  Solved\s+–\s+–$")
         self.assertIn("scored 0.50", text)
         self.assertNotIn("Wheel", text)                                       # no run installed one
         view = self.runs()
@@ -502,7 +502,7 @@ class CompareScoredRuns(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out):
             compare_cli._print(view)
-        self.assertRegex(out.getvalue(), r"(?m)^  Model\s.*\n  Wheel\s+abababababab\s+—$")      # each run's build, as the page's row
+        self.assertRegex(out.getvalue(), r"(?m)^  Model\s.*\n  Wheel\s+abababababab\s+–$")      # each run's build, as the page's row
 
 
 class CompareCounts(unittest.TestCase):
@@ -518,7 +518,7 @@ class CompareCounts(unittest.TestCase):
         with redirect_stdout(out):
             compare_cli._print(view)
         self.assertRegex(out.getvalue(), r"(?m)^  Infra errors\s+0\s+0$")
-        self.assertRegex(out.getvalue(), r"(?m)^  Broke tests\s+0\s+—$")
+        self.assertRegex(out.getvalue(), r"(?m)^  Broke tests\s+0\s+–$")
 
     def test_the_latency_rows_are_over_the_calls_of_the_trials_compared(self):
         from nullius.compare import comparison
