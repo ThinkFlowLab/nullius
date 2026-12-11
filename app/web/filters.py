@@ -78,10 +78,8 @@ def _score(value):
 
 @app.template_filter("runtime")
 def _runtime(minutes):
-    """A run's start to finish: seconds under a minute, so a run of forty seconds is not "0m"."""
-    if minutes is None:
-        return "—"
-    return f"{minutes * 60:.0f}s" if minutes < 1 else f"{minutes:.0f}m"
+    """A run's start to finish, to the second (`parse.took`)."""
+    return "—" if minutes is None else parse.took(minutes * 60)
 
 
 @app.template_filter("try_mark")
@@ -206,15 +204,7 @@ def _phase(value):
     return value if value >= 0.05 else 0
 
 
-@app.template_filter("secs")
-def _secs(value):
-    """Seconds to two decimals, minutes to two decimals from a minute on:
-    the clock behind them is finer than that, so rounding further would
-    hide a difference it measured.
-    """
-    if value is None:
-        return "—"
-    return f"{value:.2f}s" if value < 59.995 else f"{value / 60:.2f}m"
+_secs = app.template_filter("secs")(parse.secs)
 
 
 @app.template_filter("nsround")
@@ -241,9 +231,9 @@ def _nsdur(value):
         return f"{value / 1_000_000:.2f}ms"
     if value < 59_995_000_000:
         return f"{value / 1_000_000_000:.2f}s"
-    # Hands over to `secs`'s scale at the same mark and with its two decimals, so a trace covering
-    # an hour reads like the phase bar above it instead of as "3600.00s".
-    return f"{value / 60_000_000_000:.2f}m"
+    # Hands over to `secs`'s scale at the same mark, so a trace covering an hour reads like the phase bar above it
+    # instead of as "3600.00s".
+    return parse.took(value / 1_000_000_000)
 
 
 @app.template_filter("nsoff")

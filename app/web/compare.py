@@ -108,7 +108,7 @@ def _ratio(part, whole):
 
 
 # A difference's unit, as each row reads it.
-COUNT, SCORE, MINUTES = str, "{:.2f}".format, "{:.0f}m".format
+COUNT, SCORE, MINUTES = str, "{:.2f}".format, filters._runtime
 POINTS = lambda d: f"{d * 100:.0f} pp"
 
 
@@ -228,7 +228,7 @@ def summary_rows(jobs, baseline=True):
             row("cost", COST_LABEL, [filters._usd(j.total_cost_usd, k) for j, k in zip(jobs, kinds)],
                 [j.total_cost_usd for j in jobs], "lower", COST_HINT, allow_single=True, unit=filters._usd),
             row("wall_time", "Wall time",
-                [f"{j.duration_min:.0f}m" if j.duration_min else "—" for j in jobs],
+                [filters._runtime(j.duration_min) if j.duration_min else "—" for j in jobs],
                 [j.duration_min for j in jobs], "lower", unit=MINUTES),
         ]),
         *group("Latency", latency),

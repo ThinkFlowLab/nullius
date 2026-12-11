@@ -173,7 +173,7 @@ def _cell(key: str, value) -> str:
     if key == "mean_score":
         return f"{value:.2f}"
     if key == "duration_min":
-        return f"{value:.0f}m"
+        return parse.took(value * 60)
     if any(key == name for name, _, _ in LATENCY):
         return parse.lasted(value)
     return str(value)

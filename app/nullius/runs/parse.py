@@ -11,6 +11,7 @@ import errno
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -283,11 +284,29 @@ LATENCY = (("duration", "Duration", 0), ("ttft", "TTFT", 1), ("ttfb", "TTFB", 2)
            ("tpot", "TPOT", 1), ("stall", "Longest stall", 1))
 
 
+def took(seconds: float) -> str:
+    """A duration as pages and commands print it to the second: "49s", "5m 11s", and from an hour to the minute,
+    "1h 02m". A tie rounds up, as JavaScript's ``Math.round``, so the scripts that print it agree."""
+    whole = math.floor(seconds + 0.5)
+    if whole < 3600:
+        return f"{whole}s" if whole < 60 else f"{whole // 60}m {whole % 60:02d}s"
+    minutes = (whole + 30) // 60
+    return f"{minutes // 60}h {minutes % 60:02d}m"
+
+
+def secs(seconds) -> str:
+    """A trial's phase or a step's time: seconds to two decimals, the clock's own, and from a minute `took`."""
+    if seconds is None:
+        return "—"
+    return f"{seconds:.2f}s" if seconds < 59.995 else took(seconds)
+
+
 def lasted(seconds: float) -> str:
-    """A latency as pages and commands print it: by its own magnitude, as a span's duration reads (the `nsdur` filter)."""
+    """A latency as pages and commands print it: by its own magnitude, as a span's duration reads (the `nsdur` filter),
+    and from a minute `took`."""
     ns = round(seconds * 1e9)
     return (f"{ns}ns" if ns < 1e3 else f"{ns / 1e3:.0f}µs" if ns < 999_500 else f"{ns / 1e6:.2f}ms" if ns < 999_995_000
-            else f"{ns / 1e9:.2f}s" if ns < 59.995e9 else f"{ns / 60e9:.2f}m")
+            else f"{ns / 1e9:.2f}s" if ns < 59.995e9 else took(ns / 1e9))
 
 
 def _latency(said) -> dict:

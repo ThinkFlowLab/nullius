@@ -61,7 +61,7 @@
         {%- endif %}
         <td class="num lh-more">{% if j and (j.total_input_tokens or j.total_output_tokens) %}{{ (j.total_input_tokens + j.total_output_tokens)|tokens(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="num lh-more"{{ all_tries(j) if j }}>{% if j and j.total_cost_usd is not none %}{{ j.total_cost_usd|usd(j.kind) }}{% else %}<span class="faint">—</span>{% endif %}</td>
-        <td class="num lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
+        <td class="num nowrap lh-more">{% if j and j.duration_min %}{{ j.duration_min|runtime }}{% else %}<span class="faint">—</span>{% endif %}</td>
         <td class="la-go">{% if part != 'fold' and r.state != 'not in this workspace' and not r.twice %}<a href="{{ url_for('job', job_id=r.job_id, workspace=workspace.name) }}">{{ 'Open to resume' if r.state == 'paused' else 'Open' }}{% if r.state != 'paused' %} <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg>{% endif %}</a>{% endif %}</td>
       </tr>
 {%- endmacro %}
@@ -198,7 +198,7 @@
       <td data-col="version">{% if j.agent_version %}<span class="mono small">{{ j.agent_version }}</span>{% elif j.runner %}{{ what_ran(j) }}{% else %}<span class="faint">—</span>{% endif %}</td>
       <td data-col="start" data-sort="{{ j.started_at|ts }}" class="faint nowrap">{{ j.started_at|dt }}</td>
       <td data-col="end" data-sort="{{ j.finished_at|ts }}" class="faint nowrap">{{ j.finished_at|dt }}</td>
-      <td data-col="time" data-sort="{{ j.duration_min or -1 }}" class="align-right faint">
+      <td data-col="time" data-sort="{{ j.duration_min or -1 }}" class="align-right faint nowrap">
         {%- if j.duration_min %}{{ j.duration_min|runtime }}{% else %}—{% endif -%}
       </td>
       <td data-col="model" class="mono faint">{{ j.model_label }}</td>
