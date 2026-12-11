@@ -43,7 +43,7 @@ class BenchmarkGrid(unittest.TestCase):
         self.assertIn('data-f-evaluates="model&#10;agent&#10;"', telco.group(0))
         self.assertRegex(cards["gsm8k"], r'<dt>Tasks</dt><dd\b[^>]*>1,319</dd>')
         self.assertIn('<span class="cat-tag">Math</span>', cards["gsm8k"])
-        self.assertRegex(cards["gsm8k"], r'<div class="bench-card-runs run-tags"[^>]*><span class="std-tag">Agents</span><span class="cat-tag">Math</span></div>')
+        self.assertRegex(cards["gsm8k"], r'<div class="bench-card-runs run-tags"[^>]*><span class="bench-card-badge-row run-tags"><span class="std-tag">Agents</span></span><span class="cat-tag">Math</span></div>')
         self.assertIn('data-f-origin="official&#10;experiment&#10;"', cards["locomo"])              # a filter, not a tag
         self.assertNotIn('origin-tag', cards["locomo"])
         self.assertIn('title="Real-world questions', cards["gaia"])                                 # its domain, as its tooltip

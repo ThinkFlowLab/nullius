@@ -4,6 +4,9 @@
 /* the cards' controls row, under the title */
 .bench-index > .table-controls { margin: 0 0 24px; }
 .bench-card[hidden] { display: none; }
+.card-group { padding-top: 24px; }
+.card-group > .bench-grid { margin-top: 16px; }
+.bench-card-badge-row { flex-basis: 100%; }
 /* four cards a line on a wide screen, two on a narrower one, one on a phone */
 .bench-grid { --n: 4; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1180px) { .bench-grid { --n: 2; } }

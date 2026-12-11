@@ -26,9 +26,9 @@
     </ul>
   {% endcall %}
 
-  {#- A card's fields (web/catalogue.py `_card`); subject and category share its badge row. Origin, runner and needs stay in the filters and columns. #}
+  {#- A card's fields (web/catalogue.py `_card`); subjects have their own badge row, category below. Origin, runner and needs stay in the filters and columns. #}
   {% set cols = [dict(key='icon', label='Mark', card='icon', table=false, class='bench-mark'), dict(key='title', label='Name', card='title'),
-                 dict(key='evaluates', label='Evaluates', card='badge', class='std-tag', filter='dropdown', filter_icon='target'),
+                 dict(key='evaluates', label='Evaluates', card='badge', card_row=true, class='std-tag', filter='dropdown', filter_icon='target'),
                  dict(key='category', label='Category', card='badge', class='cat-tag', filter='dropdown', width='expand'), dict(key='origin', label='Origin', class='origin-tag', filter='dropdown', filter_icon='origin'),
                  dict(key='domain', label='Domain', card='text', class='std-clamp', off=true), dict(key='runs', label='Runs with', class='run-tag', filter='dropdown', filter_icon='runner'),
                  dict(key='tasks', label='Tasks', card='stat', type='num'), dict(key='datasets', label='Datasets', card='stat', type='num'),

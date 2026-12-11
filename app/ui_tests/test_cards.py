@@ -46,6 +46,9 @@ class Macros(unittest.TestCase):
                       '<svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button></span></div>', html)   # the title row's right: check, then delete
         self.assertIn('<div class="bench-card-foot"><span>ready</span><span class="bench-card-tags"><span class="cat-tag">coding</span></span>'
                       '<span class="bench-harness">v1</span></div></article>', html)                                       # the last row
+        own_row = self.render([dict(c, card_row=True) if c['key'] == 'badge' else c for c in COLS], [FULL])
+        self.assertIn('<span class="bench-card-badge-row run-tags"><span class="run-tag rt-standard">Nullius</span>'
+                      '<span class="run-tag">Harbor</span></span>', own_row)    # a field's multiple values stay together
 
     def test_empty_slots_take_no_space(self):
         html = self.render(COLS, [{'href': '/b', 'title': 'Beta', 'stat1': 0, 'badge': [], 'tag': '', 'note': None}])
