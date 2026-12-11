@@ -201,7 +201,7 @@ class RunFactsOnTheJobPage(unittest.TestCase):
             "Trials": [("Concurrent", "3"), ("Retries", "2"), ("Turns", "30"), ("Model calls", "100"), ("Execution limit", "10 min")]})
         self.assertNotIn(SECRET, html)
         self.assertEqual(self.text(html, r'<div class="kv" id="run-cap".*?</div>'), "Spending cap $0.50")    # the cap stays under Run totals
-        self.assertIn("Benchmark fakebench 2 Dataset all", self.text(self.header(html), r".*"))             # the names on the cards
+        self.assertIn("Benchmark fakebench 2 Dataset All tasks", self.text(self.header(html), r".*"))             # the names on the cards
         self.assertIn("fake v1.2 m-1", self.text(self.header(html), r".*"))
         self.assertRegex(self.header(html), r'^<div class="run-meta run-identity"[^>]*>\s*<div class="run-identity-card">\s*'
                                             r'<div><span class="k">Runner</span>')                          # the runner has nothing more
