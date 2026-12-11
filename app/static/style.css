@@ -118,7 +118,7 @@
   --resolved: #3f6e4f;
   --scored: #66741a;
   --patch_failed_tests: #9a6700;
-  --failed_verification: #e04c3d; /* lighter than the amber and the orange beside it: 11.9 and 12.8 from them under deuteranopia */
+  --failed_verification: #a00000; /* darker than the amber, the orange and the green beside it: under deuteranopia or protanopia its nearest of them is the amber, at 15.0 */
   --patch_not_applied: #c2500d;
   --no_patch: #6d45d9;
   --agent_error: #7c111d;
