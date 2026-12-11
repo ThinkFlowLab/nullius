@@ -148,14 +148,14 @@ class LeaderboardBrowser(unittest.TestCase):
         key = goose.get_attribute("data-key")
         self.selection("agents")
         self.page.locator(f'[data-choose="row"]:not([value="{key}"])').uncheck()
-        expect(self.page.locator('#lb-tab-agents')).to_have_text("Agents 1 of 2")   # the draft's count
+        expect(self.page.locator('#lb-tab-agents')).to_have_text("Setups 1 of 2")   # the draft's count
         self.apply()
         expect(self.page).to_have_url(re.compile(f"row={re.escape(key)}"))
         expect(retrieval).to_contain_text("3 shared")
         expect(goose.locator('[data-col="rank"]')).to_have_text("1")
         # none counted is an empty `row=`, never every row
         self.selection("agents")
-        expect(self.page.locator('#lb-tab-agents')).to_have_text("Agents 1 of 2")
+        expect(self.page.locator('#lb-tab-agents')).to_have_text("Setups 1 of 2")
         self.page.locator(f'[data-choose="row"][value="{key}"]').uncheck()
         self.apply()
         expect(self.page).to_have_url(re.compile(r"row=(&|$)"))
