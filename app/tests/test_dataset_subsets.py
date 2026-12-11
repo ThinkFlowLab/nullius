@@ -79,6 +79,17 @@ class Declared(unittest.TestCase):
         older = definitions.get("benchmark", "osworld1@044bc33")         # there every cut passed its nop
         self.assertEqual(prove.carried(older, prove.status(older))["test_all"], {})
 
+    def test_a_carried_check_says_how_much_of_the_cut_ran_and_leaves_a_whole_its_own_record(self):
+        # no shipped record covers part of a cut, or fails on a whole and a cut at once: both lists are made here
+        made = {"datasets": [{"id": "all", "label": "All", "units": 10},
+                             {"id": "small", "label": "Small", "subset_of": "all", "units": 4}],
+                "proven": {"small": {"failed": {"leak": {"passed": "2/4", "limit": 4, "problems": ["the reference showed"]}}}}}
+        self.assertEqual(prove.carried(made, prove.status(made))["all"]["leak"],
+                         {"cut": "Small", "says": "2/4 · the reference showed · over the first 4"})
+        own = copy.deepcopy(made)                                        # the whole failed it too, over its own units
+        own["proven"]["all"] = {"failed": {"leak": {"passed": "9/10"}}}
+        self.assertEqual(prove.carried(own, prove.status(own))["all"], {})
+
     def test_a_run_still_names_the_list_it_runs(self):
         b = definitions.get("benchmark", "osworld1@044bc33")
         out = recipe.compile({"version": 1, "harness": "standard", "name": "osw", "title": "t", "benchmark": "osworld1@044bc33",
