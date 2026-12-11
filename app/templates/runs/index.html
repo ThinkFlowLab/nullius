@@ -88,17 +88,17 @@
 {% for root in unsearched %}<p class="alert warn">Cannot search <span class="mono">{{ root }}</span>: its runs are not listed.</p>{% endfor %}
 <div class="runs-filters">
 <div class="runs-views" role="group" aria-label="View">
-  <a class="rv{{ ' on' if view == 'launch' }}" href="?view=launch" data-view="launch" aria-pressed="{{ 'true' if view == 'launch' else 'false' }}">By launch</a>
-  <a class="rv{{ ' on' if view == 'all' }}" href="?view=all" data-view="all" aria-pressed="{{ 'true' if view == 'all' else 'false' }}">All runs</a>
+  <a class="rv{{ ' on' if view == 'launch' }}" href="?view=launch" data-view="launch" aria-current="{{ 'true' if view == 'launch' else 'false' }}">By launch</a>
+  <a class="rv{{ ' on' if view == 'all' }}" href="?view=all" data-view="all" aria-current="{{ 'true' if view == 'all' else 'false' }}">All runs</a>
 </div>
 <div class="legend">
   {% for k in ORDER %}{% if totals[k] %}
-    <button class="chip oc-{{ k }}{{ ' sb-banded' if k == 'scored' and jobs|selectattr('score_bands')|first }}" data-outcome="{{ k }}"
+    <button class="chip oc-{{ k }}{{ ' sb-banded' if k == 'scored' and jobs|selectattr('score_bands')|first }}" data-outcome="{{ k }}" aria-pressed="false"
             title="Show runs containing a {{ LABELS[k]|lower }} trial">{{ LABELS[k] }} <b>{{ totals[k] }}</b></button>
   {% endif %}{% endfor %}
   {% set n_regr = jobs|map(attribute='n_regressions')|sum %}
   {% if n_regr %}
-    <button class="chip regression-chip" data-outcome="regression"
+    <button class="chip regression-chip" data-outcome="regression" aria-pressed="false"
             title="Runs containing a patch that broke previously-passing tests"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> Broke tests <b>{{ n_regr }}</b></button>
   {% endif %}
   <button class="chip clear" id="clear-filter" hidden>Clear filter <svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
@@ -320,7 +320,7 @@
       if (hit) shown++;
     });
     document.querySelectorAll('[data-outcome]').forEach(el =>
-      el.classList.toggle('active', el.dataset.outcome === active));
+      { const on = el.dataset.outcome === active; el.classList.toggle('active', on); el.setAttribute('aria-pressed', String(on)); });
     // the launch view's rows: dimmed rather than hidden, so a launch keeps its shape
     document.querySelectorAll('.launch-agents tbody tr').forEach(r =>
       r.classList.toggle('dim', !!active && !(r.dataset.outcomes || '').split(' ').includes(active)));
@@ -349,7 +349,7 @@
   document.querySelectorAll('.runs-views [data-view]').forEach(a => a.addEventListener('click', e => {
     e.preventDefault();
     const v = a.dataset.view;
-    document.querySelectorAll('.runs-views [data-view]').forEach(x => { const on = x === a; x.classList.toggle('on', on); x.setAttribute('aria-pressed', String(on)); });
+    document.querySelectorAll('.runs-views [data-view]').forEach(x => { const on = x === a; x.classList.toggle('on', on); x.setAttribute('aria-current', String(on)); });
     document.getElementById('view-launch').hidden = v !== 'launch';
     document.getElementById('view-all').hidden = v !== 'all';
     const u = new URL(location.href); u.searchParams.set('view', v); history.replaceState(null, '', u);
