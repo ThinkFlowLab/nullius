@@ -345,6 +345,13 @@
         else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
       }
     });
+    // A dialog opened from the drawer closes it; focus its opener cannot take goes back to the menu button.
+    document.addEventListener('focusin', e => {
+      const dialog = e.target.closest?.('dialog[open]');
+      if (!dialog || !side?.classList.contains('drawer-open')) return;
+      openDrawer(false, false);
+      dialog.addEventListener('close', () => setTimeout(() => { const at = document.activeElement; if (!at || at === document.body || at.closest('dialog:not([open]), [inert]')) railOpen?.focus(); }), {once: true});
+    });
 
     // One handler for every [data-copy] button: put the text on the clipboard and say so, or say
     // that it failed. The execCommand fallback covers non-secure origins, where navigator.clipboard
