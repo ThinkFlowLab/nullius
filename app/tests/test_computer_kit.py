@@ -276,6 +276,8 @@ class Draw(unittest.TestCase):
                     self.assertGreater(y, f.tk.Canvas.call_args.kwargs["height"])
                     self.assertLessEqual(x + width, f.tk.Canvas.call_args.kwargs["width"])
                     self.assertLessEqual(y + 7 * fixture.SCROLL_SCALE, canvas.configure.call_args.kwargs["scrollregion"][3])
+                    rows = [call.args[2] for call in bitmap.call_args_list[:-1]]
+                    self.assertEqual(len(rows), len(set(rows)))      # no two rows alike: a scroll always changes the screen
 
 
 class Image(unittest.TestCase):
