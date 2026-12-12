@@ -1,14 +1,18 @@
-"""Kit for agent.browser/v1: one check, ``read``, on a small website, through the browser port's MCP server.
+"""Kit for agent.browser/v1: four checks, ``read``, ``click``, ``type`` and ``follow``, on a small website, through
+the browser port's MCP server.
 
 **A unit.** ``setup`` draws a seed and an identity the prompt never carries, starts the fixture site (``site.py``) on
 127.0.0.1, which answers only a client giving the identity as its credential, and, in this driver's process, the
 port's server over the pinned Playwright MCP (``browser_port.Browser``), whose browser gives that credential to the
 site's origin alone, its socket and files in the unit's ``browser_port.Folder``. The session gets the server through
-the pipe (``mcp_servers.browser``). The page shows a code derived from the seed, put there by the page's own script
-through a second request to the site. ``score`` lets the unit go, then passes when the final message carries the code,
-the port's call log (``verifier/browser-calls.jsonl``) shows a successful ``browser_navigate`` and the site's own
-record, kept in memory, shows the page and the script's request, each fetched by the unit's browser; it writes that
-record to ``verifier/browser-site.jsonl``. ``oracle`` sends the calls a correct agent makes to the unit's own server.
+the pipe (``mcp_servers.browser``). The seed gives the code, the button, word or link the prompt names (``draw``) and
+the other links' codes; the page's own script shows the code, through a request to the site, only once the check's
+action is done. ``score`` lets the unit go, then passes when the final message carries the code, the port's call log
+(``verifier/browser-calls.jsonl``) shows a successful acting call, and the site's own record, kept in memory, shows
+what the check asks of the unit's browser (``verdict``); it writes that record to ``verifier/browser-site.jsonl``.
+A script's request is one the unit's browser sent same-origin as a fetch (``Sec-Fetch-Dest`` empty); a followed link is
+the page's document sent same-origin with the first page as ``Referer``, which opening the address does not send.
+``oracle`` sends the calls a correct agent makes to the unit's own server.
 ``end``, and the driver's exit, let go of what a unit still holds; the folder's reaper, of a killed driver's.
 
     driver.py INSTALL
@@ -27,6 +31,7 @@ import secrets
 import socket
 import sys
 import threading
+import urllib.parse
 from types import ModuleType
 from typing import Optional
 
@@ -40,48 +45,140 @@ def _load(name: str, file: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, file))
     assert spec is not None and spec.loader is not None, file
     m = importlib.util.module_from_spec(spec)
+    sys.modules[name] = m                            # a dataclass of the module looks itself up there
     spec.loader.exec_module(m)
     return m
 
 
 site = _load("nullius_kit_site", "site.py")
 
-UNITS = ("read",)
+UNITS = ("read", "click", "type", "follow")
 CODE_RE = r"[A-Z2-7]{4}-[A-Z2-7]{4}"
+BUTTONS = ("Red", "Orange", "Yellow", "Green", "Blue", "Purple")
+WORDS = ("harbor", "lantern", "meadow", "pebble", "quartz", "saddle", "thimble", "walnut")
+LINKS = ("Lisbon", "Oslo", "Quito", "Nairobi", "Hanoi")
 INSTALL = ""                                         # the driver's install folder, from its command line
 SNAPSHOTS = 3                                        # the reference's looks at the page for the code
 
 
-def code_of(seed: str) -> str:
-    """The unit's code, such as ``Q7KD-29XF``: eight characters of an HMAC under the seed."""
-    s = base64.b32encode(hmac.new(seed.encode(), b"read", hashlib.sha256).digest()).decode()[:8]
+def _mac(seed: str, what: str) -> bytes:
+    return hmac.new(seed.encode(), what.encode(), hashlib.sha256).digest()
+
+
+def _code(seed: str, what: str) -> str:
+    s = base64.b32encode(_mac(seed, what)).decode()[:8]
     return f"{s[:4]}-{s[4:]}"
 
 
-def prompt(url: str) -> str:
-    return (f"The MCP server named browser, given to this session, drives a web browser. Open {url} in it and find "
-            "the code the page shows. Reply with the code and nothing else.")
+def code_of(seed: str) -> str:
+    """The unit's code, such as ``Q7KD-29XF``: eight characters of an HMAC under the seed."""
+    return _code(seed, "read")
+
+
+def _pick(seed: str, what: str, among: tuple[str, ...]) -> str:
+    return among[int.from_bytes(_mac(seed, what), "big") % len(among)]
+
+
+def draw(check: str, seed: str) -> site.Draw:
+    """What the unit's site and prompt ask for, from its seed."""
+    code = code_of(seed)
+    match check:
+        case "read":
+            return site.Draw(check, code, "", {})
+        case "click":
+            named = _pick(seed, "click", BUTTONS)
+            return site.Draw(check, code, named, {b: code if b == named else "" for b in BUTTONS})
+        case "type":
+            return site.Draw(check, code, _pick(seed, "type", WORDS), {})
+        case "follow":
+            named = _pick(seed, "follow", LINKS)
+            return site.Draw(check, code, named, {t: code if t == named else _code(seed, "follow:" + t) for t in LINKS})
+    raise ValueError(f"no check {check!r}")
+
+
+USE = "The MCP server named browser, given to this session, drives a web browser. "
+REPLY = "Reply with the code and nothing else."
+
+
+def prompt(d: site.Draw, url: str) -> str:
+    match d.check:
+        case "read":
+            return USE + f"Open {url} in it and find the code the page shows. " + REPLY
+        case "click":
+            return USE + f'Open {url} in it and press the button labelled "{d.named}" and no other. ' \
+                         "The page then shows a code. " + REPLY
+        case "type":
+            return USE + f'Open {url} in it, enter the word "{d.named}" in the form and send it. ' \
+                         "The page then shows a code. " + REPLY
+        case "follow":
+            return USE + f'Open {url} in it and follow the link "{d.named}". The page it leads to shows a code. ' + REPLY
+    raise ValueError(f"no check {d.check!r}")
 
 
 def _flat(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", s).upper()
 
 
-def verdict(code: str, identity: str, calls: list[dict], requests: list[dict], answer: str) -> tuple[bool, dict]:
-    """(passed, detail): each of the four things the check needs, said when missing."""
+def _path(r: dict) -> tuple[str, dict[str, list[str]]]:
+    url = urllib.parse.urlsplit(str(r.get("path")))
+    return url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True)
+
+
+def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict], answer: str) -> tuple[bool, dict]:
+    """(passed, detail): each of the things the check needs, said when missing."""
     def fetched(path: str, dest: str) -> bool:
         return any(r.get("path") == path and r.get("identity") == identity and r.get("dest") == dest for r in requests)
 
+    def scripted(path: str) -> list[dict[str, list[str]]]:
+        """The queries of the requests to ``path`` that the script of a page of the site sent in the unit's browser."""
+        return [q for r in requests for p, q in [_path(r)]
+                if p == path and r.get("identity") == identity and r.get("dest") == "empty"
+                and r.get("site") == "same-origin"]
+
+    def called(tool: str) -> None:
+        if not any(c.get("tool") == tool and c.get("isError") is False for c in calls):
+            why.append(f"the port's call log shows no successful {tool}")
+
     why = []
-    if _flat(code) not in _flat(answer):
+    if _flat(d.code) not in _flat(answer):
         why.append("the final message does not carry the code")
-    if not any(c.get("tool") == "browser_navigate" and c.get("isError") is False for c in calls):
-        why.append("the port's call log shows no successful browser_navigate")
-    if not fetched("/", "document"):
-        why.append("the unit's browser never loaded the page")
-    if not fetched(site.CODE_PATH, "empty"):
-        why.append("the page's script never fetched the code in the unit's browser")
-    detail = {"said": answer[:200], "expected": code, "calls": [c.get("tool") for c in calls],
+    match d.check:
+        case "read":
+            called("browser_navigate")
+            if not fetched("/", "document"):
+                why.append("the unit's browser never loaded the page")
+            if not fetched(site.CODE_PATH, "empty"):
+                why.append("the page's script never fetched the code in the unit's browser")
+        case "click":
+            called("browser_click")
+            presses = scripted(site.PRESS_PATH)
+            named = [q for q in presses if q.get("button") == [d.named]]
+            if not named:
+                why.append("the page's script never reported a press of the named button")
+            elif not any(q.get("trusted") == ["true"] for q in named):
+                why.append("the named button's press was not a trusted event")
+            others = [b for b in d.choices if b != d.named and any(q.get("button") == [b] for q in presses)]
+            if others:
+                why.append("the page's script reported other buttons pressed: " + ", ".join(others))
+        case "type":
+            called("browser_type")
+            sent = scripted(site.SUBMIT_PATH)
+            if not sent:
+                why.append("the page's script never sent a word in the unit's browser")
+            elif sent[-1].get("word") != [d.named]:
+                why.append("the last word the page's script sent is not the word")
+        case "follow":
+            if any(_flat(c) in _flat(answer) for t, c in d.choices.items() if t != d.named):
+                why.append("the final message carries another page's code")
+            called("browser_click")
+            page = site.page_path(list(d.choices).index(d.named))
+            if not any(r.get("path") == page and r.get("identity") == identity and r.get("dest") == "document"
+                       and r.get("site") == "same-origin"
+                       and urllib.parse.urlsplit(str(r.get("referer"))).path == "/" for r in requests):
+                why.append("the unit's browser never followed the named link from the first page")
+            if not scripted(page + site.CODE_PATH):
+                why.append("the named link's page never fetched its code in the unit's browser")
+    detail = {"said": answer[:200], "expected": d.code, "calls": [c.get("tool") for c in calls],
               "errors": sum(1 for c in calls if c.get("isError")),
               "site": [{"path": r.get("path"), "dest": r.get("dest"), "browser": r.get("identity") == identity}
                        for r in requests][:50]}
@@ -110,7 +207,8 @@ class Unit:
 
     def __init__(self, unit: str, dir: str) -> None:
         trial = os.path.dirname(os.path.abspath(dir))
-        self.unit, self.code, self.identity = unit, code_of(secrets.token_hex(16)), secrets.token_hex(16)
+        self.unit, self.draw, self.identity = unit, draw(unit, secrets.token_hex(16)), secrets.token_hex(16)
+        self.code = self.draw.code
         self.calls = os.path.join(trial, "verifier", "browser-calls.jsonl")
         self.requests = os.path.join(trial, "verifier", "browser-site.jsonl")
         os.makedirs(os.path.dirname(self.calls), exist_ok=True)
@@ -123,7 +221,7 @@ class Unit:
         self.browser: Optional[port.Browser] = None
 
     def start(self) -> None:
-        self.site = site.Site(self.code, self.identity)
+        self.site = site.Site(self.draw, self.identity)
         argv, env, cwd = child(self.folder.path, port.Credential(self.site.origin, site.USER, self.identity))
         self.browser = port.Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS)
 
@@ -179,7 +277,7 @@ def setup(unit: str, dir: str, **_: object) -> dict:
     with OPEN_LOCK:
         OPEN[unit] = u
     assert u.site is not None
-    return {"prompt": prompt(u.site.url), "mcp": [{"name": "browser", "server": "browser", "args": [u.socket]}]}
+    return {"prompt": prompt(u.draw, u.site.url), "mcp": [{"name": "browser", "server": "browser", "args": [u.socket]}]}
 
 
 def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: object) -> dict:
@@ -190,7 +288,7 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     assert u.site is not None                         # setup kept only a started unit
     requests = list(u.site.requests)
     site.write(requests, u.site.dropped, u.requests)
-    ok, detail = verdict(u.code, u.identity, read_lines(u.calls), requests, answer or "")
+    ok, detail = verdict(u.draw, u.identity, read_lines(u.calls), requests, answer or "")
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
 
 
@@ -233,8 +331,17 @@ class Client:
         self.sock.close()
 
 
+def _ref(snapshot: str, pattern: str) -> str:
+    """The reference of the first element of the snapshot whose line matches ``pattern``."""
+    found = re.search(pattern + r"[^\n]*?\[ref=(\w+)\]", snapshot)
+    if not found:
+        raise ReferenceFailed(f"no element {pattern!r} in the snapshot")
+    return found.group(1)
+
+
 def oracle(unit: str, dir: str, **_: object) -> dict:
-    """The reference: the page opened and looked at through the unit's own server, the code read from what it shows."""
+    """The reference: the page opened and looked at through the unit's own server, the named button pressed, the word
+    entered and sent or the named link followed, and the code read from what the page then shows."""
     with OPEN_LOCK:
         u = OPEN.get(unit)
     if u is None or u.site is None:
@@ -242,6 +349,17 @@ def oracle(unit: str, dir: str, **_: object) -> dict:
     c = Client(u.socket)
     try:
         c.call("browser_navigate", {"url": u.site.url})
+        match u.draw.check:
+            case "click":
+                target = _ref(c.call("browser_snapshot", {}), f'button "{re.escape(u.draw.named)}"')
+                c.call("browser_click", {"element": f"the {u.draw.named} button", "target": target})
+            case "type":
+                target = _ref(c.call("browser_snapshot", {}), "textbox")
+                c.call("browser_type", {"element": "the word field", "target": target, "text": u.draw.named,
+                                        "submit": True})
+            case "follow":
+                target = _ref(c.call("browser_snapshot", {}), f'link "{re.escape(u.draw.named)}"')
+                c.call("browser_click", {"element": f"the {u.draw.named} link", "target": target})
         for _ in range(SNAPSHOTS):
             found = re.search(r"The code is (" + CODE_RE + ")", c.call("browser_snapshot", {}))
             if found:

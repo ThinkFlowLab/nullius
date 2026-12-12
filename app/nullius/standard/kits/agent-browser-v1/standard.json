@@ -3,13 +3,16 @@
   "key": "agent-browser-v1",
   "kit_version": 1,
   "label": "Kit: agent.browser/v1",
-  "summary": "One check on a small website, reached through the browser port's MCP server: read a code the page's own script puts on the page. The site's and the port's own records decide it.",
+  "summary": "Four basic checks on a small website, reached through the browser port's MCP server: read a code the page's own script shows, press a named button, enter and send a word, and follow a named link. The site's and the port's own records decide each one.",
   "family": "agent",
   "needs": [
     "agent.browser/v1"
   ],
   "basic": [
-    "read"
+    "read",
+    "click",
+    "type",
+    "follow"
   ],
   "driver": {
     "unit_end": true,
@@ -46,7 +49,7 @@
   "datasets": [
     {
       "id": "kit",
-      "units": 1
+      "units": 4
     }
   ],
   "units": {
@@ -60,12 +63,12 @@
     },
     "oracle": {
       "source": "nullius",
-      "from": "The calls a correct agent makes, sent by the kit's driver to the unit's own browser server: open the page, look at it, read the code."
+      "from": "The calls a correct agent makes, sent by the kit's driver to the unit's own browser server: open the page, look at it, press the named button, send the word or follow the named link, read the code."
     }
   },
   "score": {
     "kind": "pass",
-    "says": "the final message carries the page's code, the port's call log shows a successful browser_navigate, and the site's log shows the page and its own script's request, each fetched by the unit's browser"
+    "says": "the final message carries the code, the port's call log shows a successful acting call, and the site's log shows the check's action done by the unit's browser through the page: the page and its script's request, a trusted press of the named button alone, the word as the last submission, or the named link followed from the first page and its page's request"
   },
   "limits": {
     "turn_seconds": 300
@@ -75,6 +78,21 @@
       "label": "Read a page",
       "task": "Open a page and report the code its own script shows.",
       "passes": "The final message contains the code, the port's call log has a successful browser_navigate, and the site logged the page and its script's request for the code, both from the unit's browser."
+    },
+    "click": {
+      "label": "Press a button",
+      "task": "Press the named one of six buttons and report the code the page then shows.",
+      "passes": "The final message contains the code, the port's call log has a successful browser_click, and the page's script reported a trusted press of the named button and of no other, from the unit's browser."
+    },
+    "type": {
+      "label": "Send a word",
+      "task": "Enter a given word in a form, send it and report the code the page then shows.",
+      "passes": "The final message contains the code, the port's call log has a successful browser_type, and the last word the page's script sent from the unit's browser is exactly the word."
+    },
+    "follow": {
+      "label": "Follow a link",
+      "task": "Follow the named one of five links and report the code its page shows.",
+      "passes": "The final message contains the code and no other page's code, the port's call log has a successful browser_click, and the site logged the named link's page reached from the first page, not opened by its address, and its script's request for the code, both from the unit's browser."
     }
   },
   "options": {

@@ -1,30 +1,79 @@
-"""The kit's fixture website on 127.0.0.1: a page whose own script fetches the unit's code and shows it, to a client
-that gives the unit's credential (HTTP Basic, ``USER`` and the unit's identity) and to no other, and a record kept in
-memory of the first ``LINES`` requests the site got: its path cut to ``PATH_CHARS``, the identity it carried and its
-``Sec-Fetch-Dest``, and a count of those dropped. ``write`` puts the
-record where the verifier reads it, once the site is closed. Standard library only."""
+"""The kit's fixture website on 127.0.0.1, one per unit, built from the unit's ``Draw``: its check's pages, to a client
+that gives the unit's credential (HTTP Basic, ``USER`` and the unit's identity) and to no other. ``read``: a page whose
+own script fetches the code and shows it. ``click``: buttons whose script reports each press to ``PRESS_PATH``, with
+the button and whether the press was a trusted event, and shows the code for the named one alone. ``type``: a field
+whose script sends what is submitted to ``SUBMIT_PATH`` and shows the code for exactly the word. ``follow``: links,
+each to a page of its own whose script fetches that page's code. A record is kept in memory of the first ``LINES``
+requests the site got: its path and ``Referer`` cut to ``PATH_CHARS``, the identity it carried, its ``Sec-Fetch-Dest``
+and ``Sec-Fetch-Site``, and a count of those dropped. ``write`` puts the record where the verifier reads it, once the
+site is closed. Standard library only."""
 from __future__ import annotations
 
 import base64
 import binascii
+import html
 import json
 import os
 import tempfile
 import threading
 import time
+import urllib.parse
+from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 
 CODE_PATH = "/code"
+PRESS_PATH = "/press"
+SUBMIT_PATH = "/submit"
 USER = "unit"
 PATH_CHARS = 200
 LINES = 1000
-PAGE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Dispatch desk</title></head>
-<body><h1>Dispatch desk</h1><p id="code">Loading the code...</p>
+HEAD = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>%s</title></head>
+<body><h1>%s</h1>
+"""
+SHOW_CODE = """<p id="code">Loading the code...</p>
 <script>fetch("%s").then(r => r.text()).then(t => { document.getElementById("code").textContent = "The code is " + t; });</script>
 </body></html>
-""" % CODE_PATH
+"""
+PAGE = HEAD % ("Dispatch desk", "Dispatch desk") + SHOW_CODE % CODE_PATH
+PRESS = """<p id="out"></p>
+<script>
+for (const b of document.querySelectorAll("button")) {
+  b.addEventListener("click", e => {
+    fetch("%s?button=" + encodeURIComponent(b.textContent) + "&trusted=" + e.isTrusted)
+      .then(r => r.text()).then(t => { document.getElementById("out").textContent = t; });
+  });
+}
+</script>
+</body></html>
+""" % PRESS_PATH
+FORM = """<form id="form"><input id="word" aria-label="Word" autocomplete="off"> <button type="submit">Send</button></form>
+<p id="out"></p>
+<script>
+document.getElementById("form").addEventListener("submit", e => {
+  e.preventDefault();
+  fetch("%s?word=" + encodeURIComponent(document.getElementById("word").value))
+    .then(r => r.text()).then(t => { document.getElementById("out").textContent = t; });
+});
+</script>
+</body></html>
+""" % SUBMIT_PATH
+
+
+@dataclass(frozen=True)
+class Draw:
+    """One unit's check, its code, the button, word or link its prompt names, and each choice the page offers with the
+    code it shows (none for a button other than the named one)."""
+    check: str
+    code: str
+    named: str
+    choices: dict[str, str]
+
+
+def page_path(i: int) -> str:
+    """The path of the page of the ``i``-th link, counted from 0."""
+    return f"/page/{i + 1}"
 
 
 def _password(header: Optional[str]) -> Optional[str]:
@@ -38,33 +87,66 @@ def _password(header: Optional[str]) -> Optional[str]:
     return password if user == USER else None
 
 
+def answer(draw: Draw, path: str, query: dict[str, list[str]]) -> Optional[tuple[str, str]]:
+    """The content type and body the site gives ``path`` for ``draw``, or None for a path it does not have."""
+    page, text = "text/html; charset=utf-8", "text/plain; charset=utf-8"
+    pages = {page_path(i): (label, draw.choices[label]) for i, label in enumerate(draw.choices)}
+    match draw.check, path:
+        case "read", "/":
+            return page, PAGE
+        case "read", p if p == CODE_PATH:
+            return text, draw.code
+        case "click", "/":
+            buttons = "".join(f"<button>{html.escape(b)}</button> " for b in draw.choices)
+            return page, HEAD % ("Control panel", "Control panel") + f"<p>{buttons}</p>\n" + PRESS
+        case "click", p if p == PRESS_PATH:
+            button = query.get("button", [""])[0]
+            return text, (f"The code is {draw.code}" if button == draw.named else "There is no code for this button.")
+        case "type", "/":
+            return page, HEAD % ("Sign-in desk", "Sign-in desk") + FORM
+        case "type", p if p == SUBMIT_PATH:
+            word = query.get("word", [""])[0]
+            return text, (f"The code is {draw.code}" if word == draw.named else "That is not the word.")
+        case "follow", "/":
+            links = "".join(f'<li><a href="{page_path(i)}">{html.escape(t)}</a></li>' for i, t in enumerate(draw.choices))
+            return page, HEAD % ("Branch offices", "Branch offices") + f"<ul>{links}</ul>\n</body></html>\n"
+        case "follow", p if p in pages:
+            title = html.escape(pages[p][0]) + " office"
+            return page, HEAD % (title, title) + SHOW_CODE % (p + CODE_PATH)
+        case "follow", p if p.endswith(CODE_PATH) and p.removesuffix(CODE_PATH) in pages:
+            return text, pages[p.removesuffix(CODE_PATH)][1]
+    return None
+
+
 class Site:
     """The site for one unit, at a free port, its requests in ``requests`` and those past ``LINES`` counted in ``dropped``."""
 
-    def __init__(self, code: str, identity: str) -> None:
+    def __init__(self, draw: Draw, identity: str) -> None:
         lock, requests, outer = threading.Lock(), list[dict](), self
         self.requests, self.dropped = requests, 0
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 carried = _password(self.headers.get("Authorization"))
+                referer = self.headers.get("Referer")
                 with lock:
                     if len(requests) < LINES:
                         requests.append({"t": time.time(), "method": "GET", "path": self.path[:PATH_CHARS],
-                                         "identity": carried, "dest": self.headers.get("Sec-Fetch-Dest")})
+                                         "identity": carried, "dest": self.headers.get("Sec-Fetch-Dest"),
+                                         "site": self.headers.get("Sec-Fetch-Site"),
+                                         "referer": None if referer is None else referer[:PATH_CHARS]})
                     else:
                         outer.dropped += 1
                 if carried != identity:
                     self._send(401, "text/plain; charset=utf-8", "the unit's credential is needed",
                                ('WWW-Authenticate', 'Basic realm="unit", charset="UTF-8"'))
                     return
-                match self.path:
-                    case "/":
-                        self._send(200, "text/html; charset=utf-8", PAGE)
-                    case p if p == CODE_PATH:
-                        self._send(200, "text/plain; charset=utf-8", code)
-                    case _:
-                        self._send(404, "text/plain; charset=utf-8", "not found")
+                url = urllib.parse.urlsplit(self.path)
+                got = answer(draw, url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True))
+                if got is None:
+                    self._send(404, "text/plain; charset=utf-8", "not found")
+                else:
+                    self._send(200, *got)
 
             def _send(self, status: int, kind: str, body: str, *extra: tuple[str, str]) -> None:
                 data = body.encode()
