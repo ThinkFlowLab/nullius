@@ -1,13 +1,14 @@
 """Kit for agent.browser/v1: one check, ``read``, on a small website, through the browser port's MCP server.
 
-**A unit.** ``setup`` draws a seed the prompt never carries, starts the fixture site (``site.py``) on 127.0.0.1 and,
-in this driver's process, the port's server over the pinned Playwright MCP (``browser_port.Browser``), its socket
-and files in a folder of this user's alone. The session gets the server through the pipe (``mcp_servers.browser``).
-The page shows a code derived from the seed, put there by the page's own script through a second request to the
-site. ``score`` passes when the final message carries the code, the port's call log
-(``verifier/browser-calls.jsonl``) shows a successful call and the site's log (``verifier/browser-site.jsonl``) shows
-the script's request; it then lets the unit go. ``oracle`` sends the calls a correct agent makes to the unit's own
-server. ``end``, and the driver's exit, let go of what a unit still holds.
+**A unit.** ``setup`` draws a seed and an identity the prompt never carries, starts the fixture site (``site.py``) on
+127.0.0.1 and, in this driver's process, the port's server over the pinned Playwright MCP (``browser_port.Browser``),
+whose browser sends the identity with every request, its socket and files in the unit's ``browser_port.Folder``. The
+session gets the server through the pipe (``mcp_servers.browser``). The page shows a code derived from the seed, put
+there by the page's own script through a second request to the site. ``score`` passes when the final message
+carries the code, the port's call log (``verifier/browser-calls.jsonl``) shows a successful ``browser_navigate`` and
+the site's log (``verifier/browser-site.jsonl``) shows the page and the script's request, each fetched by the unit's
+browser; it then lets the unit go. ``oracle`` sends the calls a correct agent makes to the unit's own server.
+``end``, and the driver's exit, let go of what a unit still holds; the folder's reaper, of a killed driver's.
 
     driver.py INSTALL
 """
@@ -22,10 +23,8 @@ import json
 import os
 import re
 import secrets
-import shutil
 import socket
 import sys
-import tempfile
 import threading
 from types import ModuleType
 from typing import Optional
@@ -67,28 +66,34 @@ def _flat(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", s).upper()
 
 
-def verdict(code: str, calls: list[dict], requests: list[dict], answer: str) -> tuple[bool, dict]:
-    """(passed, detail): the code in the final message, a successful call in the port's log and the script's request
-    in the site's log, each said when missing."""
+def verdict(code: str, identity: str, calls: list[dict], requests: list[dict], answer: str) -> tuple[bool, dict]:
+    """(passed, detail): each of the four things the check needs, said when missing."""
+    def fetched(path: str, dest: str) -> bool:
+        return any(r.get("path") == path and r.get("identity") == identity and r.get("dest") == dest for r in requests)
+
     why = []
     if _flat(code) not in _flat(answer):
         why.append("the final message does not carry the code")
-    if not any(c.get("isError") is False for c in calls):
-        why.append("the port's call log shows no successful call")
-    if not any(r.get("path") == site.CODE_PATH for r in requests):
-        why.append("the site never got the page script's request")
+    if not any(c.get("tool") == "browser_navigate" and c.get("isError") is False for c in calls):
+        why.append("the port's call log shows no successful browser_navigate")
+    if not fetched("/", "document"):
+        why.append("the unit's browser never loaded the page")
+    if not fetched(site.CODE_PATH, "empty"):
+        why.append("the page's script never fetched the code in the unit's browser")
     detail = {"said": answer[:200], "expected": code, "calls": [c.get("tool") for c in calls],
-              "errors": sum(1 for c in calls if c.get("isError")), "site": [r.get("path") for r in requests][:50]}
+              "errors": sum(1 for c in calls if c.get("isError")),
+              "site": [{"path": r.get("path"), "dest": r.get("dest"), "browser": r.get("identity") == identity}
+                       for r in requests][:50]}
     if why:
         detail["why"] = "; ".join(why)
     return not why, detail
 
 
-def child(folder: str) -> tuple[list[str], dict[str, str], str]:
+def child(folder: str, headers: dict[str, str]) -> tuple[list[str], dict[str, str], str]:
     """The browser's command, environment and working folder: the pinned Playwright MCP of the driver's install."""
     if not INSTALL:
         raise RuntimeError("the driver was started without its install folder")
-    return port.playwright(INSTALL, folder)
+    return port.playwright(INSTALL, folder, headers)
 
 
 def read_lines(path: str) -> list[dict]:
@@ -104,21 +109,21 @@ class Unit:
 
     def __init__(self, unit: str, dir: str) -> None:
         trial = os.path.dirname(os.path.abspath(dir))
-        self.unit, self.code = unit, code_of(secrets.token_hex(16))
+        self.unit, self.code, self.identity = unit, code_of(secrets.token_hex(16)), secrets.token_hex(16)
         self.calls = os.path.join(trial, "verifier", "browser-calls.jsonl")
         self.requests = os.path.join(trial, "verifier", "browser-site.jsonl")
         os.makedirs(os.path.dirname(self.calls), exist_ok=True)
         for path in (self.calls, self.requests):
             if os.path.exists(path):
                 os.remove(path)
-        self.folder = tempfile.mkdtemp(prefix="nullius-browser-")
-        self.socket = os.path.join(self.folder, "sock")
+        self.folder = port.Folder("nullius-browser-")
+        self.socket = os.path.join(self.folder.path, "sock")
         self.site: Optional[site.Site] = None
         self.browser: Optional[port.Browser] = None
 
     def start(self) -> None:
         self.site = site.Site(self.code, self.requests)
-        argv, env, cwd = child(self.folder)
+        argv, env, cwd = child(self.folder.path, {site.HEADER: self.identity})
         self.browser = port.Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS)
 
     def close(self) -> None:
@@ -131,7 +136,7 @@ class Unit:
                 if self.site is not None:
                     self.site.close()
             finally:
-                shutil.rmtree(self.folder, ignore_errors=True)
+                self.folder.close()
 
 
 OPEN: dict[str, Unit] = {}
@@ -181,7 +186,7 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     if u is None:
         raise ValueError(f"{unit} was not set up")
     u.close()                                         # no call or request is logged once the unit is let go
-    ok, detail = verdict(u.code, read_lines(u.calls), site.requests(u.requests), answer or "")
+    ok, detail = verdict(u.code, u.identity, read_lines(u.calls), site.requests(u.requests), answer or "")
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
 
 

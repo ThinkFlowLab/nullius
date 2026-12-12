@@ -65,7 +65,7 @@
   },
   "score": {
     "kind": "pass",
-    "says": "the final message carries the page's code, the port's call log shows a successful call, and the site's log shows the request of the page's own script"
+    "says": "the final message carries the page's code, the port's call log shows a successful browser_navigate, and the site's log shows the page and its own script's request, each fetched by the unit's browser"
   },
   "limits": {
     "turn_seconds": 300
@@ -74,7 +74,7 @@
     "read": {
       "label": "Read a page",
       "task": "Open a page and report the code its own script shows.",
-      "passes": "The final message contains the code, the port's call log has a successful call, and the site logged the page script's request for the code."
+      "passes": "The final message contains the code, the port's call log has a successful browser_navigate, and the site logged the page and its script's request for the code, both from the unit's browser."
     }
   },
   "options": {
@@ -102,7 +102,7 @@
   "host": {
     "node": {
       "label": "Node.js",
-      "summary": "Node.js 20 or later, which runs Playwright MCP.",
+      "summary": "Node.js on PATH, which runs Playwright MCP; the pinned package's engines field names the version it needs.",
       "check": [
         "node"
       ]
