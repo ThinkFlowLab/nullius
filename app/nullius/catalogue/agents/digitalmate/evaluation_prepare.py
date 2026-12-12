@@ -33,9 +33,12 @@ def main():
     parser.add_argument("--dm-commit", required=True)
     parser.add_argument("--catalogue", type=Path, required=True)
     parser.add_argument("--source", type=Path, help="use an existing DM clone to fetch the selected revision")
+    parser.add_argument("--catalogue-only", action="store_true", help="write the job definition without installing")
     args = parser.parse_args()
     directory = args.catalogue.resolve()
     pin(directory, args.dm_commit)
+    if args.catalogue_only:
+        return
     os.environ["NULLIUS_CATALOGUE"] = str(directory)
     from nullius import paths, settings
     settings.load(paths.settings_file())
