@@ -41,7 +41,8 @@ class EvaluationTest(unittest.TestCase):
             (package / "acp.py").write_text("import json, sys; print(json.dumps(sys.argv[1:]))")
             args = [s.replace("{here}", str(ENTRY)).replace("{install}", tmp) for s in agent["start"]["acp"]]
             for provider in agent["options"]["search_provider"]["values"]:
-                env = dict(os.environ, PYTHONPATH=tmp, DM_EVALUATION_SEARCH_PROVIDER=provider)
+                env = dict(os.environ, HOME=tmp, PYTHONPATH=tmp, DM_EVALUATION_SEARCH_PROVIDER=provider)
                 env.pop("DM_EVALUATION_TURN_SECONDS", None)
                 result = subprocess.check_output([sys.executable, *args[1:]], env=env, text=True)
-                self.assertEqual(json.loads(result), ["--source", tmp + "/src", "--search-provider", provider])
+                self.assertEqual(json.loads(result), ["--source", tmp + "/src", "--search-provider", provider,
+                                                     "--evidence", tmp + "/.dm-evaluation"])
