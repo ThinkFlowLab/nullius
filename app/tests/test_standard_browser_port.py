@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from nullius.standard.protocols import browser_port as bp
 
@@ -232,6 +233,39 @@ class Layer(unittest.TestCase):
         self.assertTrue(self.browser.child.p.stdout.closed)
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
+
+
+HOLDER = r'''
+import subprocess, sys
+holder = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], start_new_session=True)
+with open(sys.argv[1], "w") as f:
+    f.write(str(holder.pid))
+sys.stdin.read()
+'''
+
+
+class Close(unittest.TestCase):
+    def test_close_returns_within_its_bound_while_another_process_holds_the_childs_stdout(self) -> None:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        pidfile = os.path.join(tmp, "holder.pid")
+        child = bp.Child([sys.executable, "-c", HOLDER, pidfile], {"PATH": os.environ.get("PATH", "")}, tmp)
+        deadline = time.monotonic() + 30
+        while not (os.path.exists(pidfile) and os.path.getsize(pidfile)) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        with open(pidfile) as f:
+            holder = int(f.read())
+
+        def release() -> None:
+            os.kill(holder, signal.SIGKILL)
+            child.reader.join(30)
+            child.p.stdout.close()
+        self.addCleanup(release)
+        start = time.monotonic()
+        with mock.patch.object(bp, "CLOSE_SECONDS", 1):
+            child.close()
+        self.assertLess(time.monotonic() - start, 5)
+        self.assertIsNotNone(child.p.poll())
 
 
 class Folder(unittest.TestCase):

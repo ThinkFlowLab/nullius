@@ -185,11 +185,37 @@ class Site(unittest.TestCase):
         with open(target, "w") as f:
             f.write("kept\n")
         os.symlink(target, log)
-        driver.site.write([{"path": "/"}], log)
+        driver.site.write([{"path": "/"}], 0, log)
         self.assertFalse(os.path.islink(log))
         self.assertEqual(driver.read_lines(log), [{"path": "/"}])
+        self.assertEqual(os.stat(log).st_mode & 0o777, 0o644)
         with open(target) as f:
             self.assertEqual(f.read(), "kept\n")
+
+    def test_its_record_cuts_a_long_path(self) -> None:
+        s = driver.site.Site(CODE, ME)
+        self.addCleanup(s.close)
+        self.assertEqual(status(urllib.request.Request(s.url + "x" * 5000)), 401)
+        self.assertEqual([r["path"] for r in s.requests], ["/" + "x" * (driver.site.PATH_CHARS - 1)])
+
+    def test_past_its_bound_the_record_drops_and_counts_and_what_came_before_still_passes(self) -> None:
+        s = driver.site.Site(CODE, ME)
+        self.addCleanup(s.close)
+        me = {"Authorization": basic(driver.site.USER, ME)}
+        with mock.patch.object(driver.site, "LINES", 3):
+            status(urllib.request.Request(s.url, headers={**me, "Sec-Fetch-Dest": "document"}))
+            status(urllib.request.Request(s.url.rstrip("/") + driver.site.CODE_PATH, headers={**me, "Sec-Fetch-Dest": "empty"}))
+            for _ in range(5):
+                status(urllib.request.Request(s.url))
+        self.assertEqual(len(s.requests), 3)
+        self.assertEqual(s.dropped, 4)
+        ok, detail = driver.verdict(CODE, ME, GOOD, s.requests, CODE)
+        self.assertTrue(ok, detail)
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        log = os.path.join(tmp, "site.jsonl")
+        driver.site.write(s.requests, s.dropped, log)
+        self.assertEqual(driver.read_lines(log)[-1], {"dropped": 4})
 
 
 class Driver(unittest.TestCase):

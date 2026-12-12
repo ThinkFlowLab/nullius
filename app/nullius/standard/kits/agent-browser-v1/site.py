@@ -1,6 +1,7 @@
 """The kit's fixture website on 127.0.0.1: a page whose own script fetches the unit's code and shows it, to a client
 that gives the unit's credential (HTTP Basic, ``USER`` and the unit's identity) and to no other, and a record kept in
-memory of every request the site got: its path, the identity it carried and its ``Sec-Fetch-Dest``. ``write`` puts the
+memory of the first ``LINES`` requests the site got: its path cut to ``PATH_CHARS``, the identity it carried and its
+``Sec-Fetch-Dest``, and a count of those dropped. ``write`` puts the
 record where the verifier reads it, once the site is closed. Standard library only."""
 from __future__ import annotations
 
@@ -16,6 +17,8 @@ from typing import Optional
 
 CODE_PATH = "/code"
 USER = "unit"
+PATH_CHARS = 200
+LINES = 1000
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Dispatch desk</title></head>
 <body><h1>Dispatch desk</h1><p id="code">Loading the code...</p>
@@ -36,18 +39,21 @@ def _password(header: Optional[str]) -> Optional[str]:
 
 
 class Site:
-    """The site for one unit, at a free port, its requests in ``requests``."""
+    """The site for one unit, at a free port, its requests in ``requests`` and those past ``LINES`` counted in ``dropped``."""
 
     def __init__(self, code: str, identity: str) -> None:
-        lock, requests = threading.Lock(), list[dict]()
-        self.requests = requests
+        lock, requests, outer = threading.Lock(), list[dict](), self
+        self.requests, self.dropped = requests, 0
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 carried = _password(self.headers.get("Authorization"))
                 with lock:
-                    requests.append({"t": time.time(), "method": "GET", "path": self.path, "identity": carried,
-                                     "dest": self.headers.get("Sec-Fetch-Dest")})
+                    if len(requests) < LINES:
+                        requests.append({"t": time.time(), "method": "GET", "path": self.path[:PATH_CHARS],
+                                         "identity": carried, "dest": self.headers.get("Sec-Fetch-Dest")})
+                    else:
+                        outer.dropped += 1
                 if carried != identity:
                     self._send(401, "text/plain; charset=utf-8", "the unit's credential is needed",
                                ('WWW-Authenticate', 'Basic realm="unit", charset="UTF-8"'))
@@ -84,12 +90,15 @@ class Site:
         self.http.server_close()
 
 
-def write(requests: list[dict], path: str) -> None:
-    """``requests`` as JSON lines at ``path``, in place of whatever is there, a link included."""
+def write(requests: list[dict], dropped: int, path: str) -> None:
+    """``requests``, then ``{"dropped": n}`` when some were, as JSON lines at ``path`` (0644), a link there included."""
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".browser-site-")
     try:
+        os.fchmod(fd, 0o644)
         with open(fd, "w", encoding="utf-8") as f:
             f.writelines(json.dumps(r) + "\n" for r in requests)
+            if dropped:
+                f.write(json.dumps({"dropped": dropped}) + "\n")
         os.replace(tmp, path)
     except BaseException:
         os.remove(tmp)
