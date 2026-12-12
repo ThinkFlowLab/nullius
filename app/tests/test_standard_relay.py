@@ -318,7 +318,7 @@ class RelayTest(unittest.TestCase):
                 self.up.finish_progress.set()
             self.assertEqual(response.read(), CHAT_SSE[8:])
         self.assertEqual(evidence(), [])
-        self.assertEqual([c["call_id"] for c in self.relay.calls(tag)], [events[0]["call_id"]])
+        self.assertEqual([c["t0"] for c in self.relay.calls(tag)], [events[0]["t0"]])
 
     def test_a_stream_cut_off_after_its_headers_is_a_failed_call(self):
         for mode in ("cut", "short"):

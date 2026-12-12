@@ -1501,8 +1501,7 @@ class Relay:
         whole = False                            # the reply read to its end: its connection can be kept
         if r is not None and not (streamed and status == 200):      # an error is read whole, even streamed, to cut the key out
             try:
-                body = r.read()
-                whole = True
+                body, whole = r.read(), True
             except Exception as e:               # cut off mid-reply
                 status, kind, back, cut = 502, "application/json", [], True
                 body = json.dumps({"error": {"message": "the endpoint's reply was cut off: " + self._said(e)}}).encode()
@@ -1627,8 +1626,6 @@ class Relay:
                 state["done"] = True
             if number is not None:
                 rec = {"n": number, **rec}
-            if call_id:
-                rec["call_id"] = call_id
             with self.lock:
                 with open(os.path.join(self.dir, tag + ".jsonl"), "a") as f:
                     f.write(json.dumps(exchange_store._cut_key(rec, self.exchanges.keys) if self.exchanges else rec) + "\n")
@@ -1831,14 +1828,14 @@ def pending_calls(directory: str, tag: str, calls: list) -> str:
     """Only requests still unaccounted for at the trial boundary. No usage or outcome is inferred."""
     import glob
 
-    done = {row.get("call_id") for row in calls}
+    done = {row.get("t0") for row in calls}
     now = time.time()
     rows = []
     for path in sorted(glob.glob(glob.escape(os.path.join(directory, tag)) + ".*.inflight")):
         try:
             with open(path, encoding="ascii") as f:
                 row = json.load(f)
-            if row["call_id"] not in done:
+            if row["t0"] not in done:
                 rows.append(json.dumps(dict(call_id=row["call_id"], t0=row["t0"],
                                             elapsed=max(0, now - row["t0"]), outcome="unknown")))
         except (OSError, ValueError, KeyError, TypeError):
