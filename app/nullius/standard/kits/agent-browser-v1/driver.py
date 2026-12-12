@@ -189,7 +189,7 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     u.close()                                         # no call or request is logged once the unit is let go
     assert u.site is not None                         # setup kept only a started unit
     requests = list(u.site.requests)
-    site.write(requests, u.requests)
+    site.write(requests, u.site.dropped, u.requests)
     ok, detail = verdict(u.code, u.identity, read_lines(u.calls), requests, answer or "")
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
 

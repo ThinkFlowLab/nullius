@@ -217,7 +217,8 @@ class Child:
             os.killpg(self.p.pid, signal.SIGKILL)
             self.p.wait(CLOSE_SECONDS)
         self.reader.join(CLOSE_SECONDS)                  # its output ends with it
-        self.p.stdout.close()
+        if not self.reader.is_alive():                   # else another process holds the pipe: the reader ends at EOF
+            self.p.stdout.close()
 
 
 class Server(port.Server):
