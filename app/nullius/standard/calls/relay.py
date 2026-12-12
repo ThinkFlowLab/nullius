@@ -1468,18 +1468,8 @@ class Relay:
                 self._refuse(h, tag, rest, req, asked, why, by, number=number)
                 return
         t0 = time.time()
+        marker = None
         call_id = uuid.uuid4().hex if agent_route(tag) and h.command == "POST" and not retrieval else None
-
-        def progress(event, **fields):
-            if call_id is None:
-                return
-            row = dict(call_id=call_id, t0=t0, at=time.time(), event=event, **fields)
-            try:
-                with self.lock:
-                    with open(os.path.join(self.dir, tag + ".progress"), "a", encoding="ascii") as f:
-                        f.write(json.dumps(row) + "\n")
-            except OSError:
-                pass  # diagnostic evidence is best effort; a write failure cannot change an upstream reply
 
         conn, r, back, body = None, None, [], b""
         marks: List[tuple] = []                  # a streamed reply's reads: (the bytes read by its end, when), for its latency
@@ -1491,33 +1481,29 @@ class Relay:
             # a Responses reply names its provider in the routing facts alone; a Messages reply names it of itself
             facts = bool(pinned) and up.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
             sent_headers = self._headers(h.headers, tag, facts, bool(gemini))
-            progress("start")
+            if call_id:
+                marker = os.path.join(self.dir, f"{tag}.{call_id}.inflight")
+                try:
+                    ondisk.write_whole(marker, json.dumps(dict(call_id=call_id, t0=t0)))
+                except OSError:
+                    pass  # Evidence must never prevent forwarding.
             conn, r = pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
             headers_at = time.time()
-            progress("headers", status=r.status)
             status, kind, back = r.status, r.getheader("Content-Type") or "application/json", returned(r.headers)
         except Exception as e:
             status, kind = 502, "application/json"
             # the connection was never made (refused, unknown or unreachable address, a timeout or TLS failing as
             # it opened): never sent. Anything else came after the request may have gone out: it may have been
             # billed, so its booking is kept
-            progress("relay_stopped" if self.stopping.is_set() else "upstream_error", error=type(e).__name__)
             cut = not getattr(e, "unsent", False)
             body = json.dumps({"error": {"message": "the relay could not reach the endpoint: " + self._said(e)}}).encode()
         streamed = r is not None and "text/event-stream" in kind
         whole = False                            # the reply read to its end: its connection can be kept
         if r is not None and not (streamed and status == 200):      # an error is read whole, even streamed, to cut the key out
             try:
-                first = r.read(1) if call_id is not None else b""
-                if first:
-                    progress("first_body_byte")
-                body = first + r.read()
-                if r.length:
-                    raise http.client.IncompleteRead(body, r.length)
+                body = r.read()
                 whole = True
-                progress("upstream_end")
             except Exception as e:               # cut off mid-reply
-                progress("relay_stopped" if self.stopping.is_set() else "upstream_error", error=type(e).__name__)
                 status, kind, back, cut = 502, "application/json", [], True
                 body = json.dumps({"error": {"message": "the endpoint's reply was cut off: " + self._said(e)}}).encode()
         empty = _hollow(rest, body) if status == 200 and not streamed and h.command == "POST" \
@@ -1641,9 +1627,16 @@ class Relay:
                 state["done"] = True
             if number is not None:
                 rec = {"n": number, **rec}
+            if call_id:
+                rec["call_id"] = call_id
             with self.lock:
                 with open(os.path.join(self.dir, tag + ".jsonl"), "a") as f:
                     f.write(json.dumps(exchange_store._cut_key(rec, self.exchanges.keys) if self.exchanges else rec) + "\n")
+                if marker:
+                    try:
+                        os.unlink(marker)
+                    except OSError:
+                        pass  # A terminal row also supersedes a leftover marker.
                 if not side and not self.models.get(tag) and overflowed(rec):
                     with open(os.path.join(self.dir, STOP), "a") as f:
                         f.write(OVERFLOW + "\n")
@@ -1683,10 +1676,7 @@ class Relay:
                         if r.length:
                             raise http.client.IncompleteRead(b"", r.length)
                         whole = True
-                        progress("upstream_end")
                         break
-                    if not parts:
-                        progress("first_body_byte")
                     parts.append(chunk)
                     marks.append(((marks[-1][0] if marks else 0) + len(chunk), time.time()))
                     try:
@@ -1695,7 +1685,6 @@ class Relay:
                     except OSError:
                         pass                     # the caller went away; the record still completes
             except Exception as e:
-                progress("relay_stopped" if self.stopping.is_set() else "upstream_error", error=type(e).__name__)
                 status, cut, cut_off = 502, True, "the endpoint's reply was cut off: " + self._said(e)
             record(b"".join(parts))              # before the connection closes: the caller's end of stream
         else:
@@ -1838,14 +1827,23 @@ class Relay:
             p.close()
 
 
-def call_progress(directory: str, tag: str) -> str:
-    """Snapshot complete event lines only. A process can stop during its last write."""
-    try:
-        with open(os.path.join(directory, tag + ".progress"), "rb") as f:
-            raw = f.read()
-    except OSError:
-        return ""
-    return raw[:raw.rfind(b"\n") + 1].decode("ascii")
+def pending_calls(directory: str, tag: str, calls: list) -> str:
+    """Only requests still unaccounted for at the trial boundary. No usage or outcome is inferred."""
+    import glob
+
+    done = {row.get("call_id") for row in calls}
+    now = time.time()
+    rows = []
+    for path in sorted(glob.glob(glob.escape(os.path.join(directory, tag)) + ".*.inflight")):
+        try:
+            with open(path, encoding="ascii") as f:
+                row = json.load(f)
+            if row["call_id"] not in done:
+                rows.append(json.dumps(dict(call_id=row["call_id"], t0=row["t0"],
+                                            elapsed=max(0, now - row["t0"]), outcome="unknown")))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return "".join(line + "\n" for line in rows)
 
 
 def agent_route(tag: str) -> bool:

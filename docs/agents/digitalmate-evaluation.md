@@ -24,9 +24,7 @@ grants no port proof. To test a different DM revision, call
 with Nullius on the Python path, then run with `NULLIUS_CATALOGUE=NEW_DIRECTORY`.
 The caller selects the revision and the units.
 
-Each trial with observed agent model requests writes `agent/call-events.jsonl`.
-Group events by `call_id`. Match `t0` to a completed entry in `agent/calls.jsonl`.
-The relay records the start of forwarding, HTTP response headers, first body
-byte and end of the upstream body as it observes them. A transport error or
-relay shutdown can interrupt the call. With no terminal event, the upstream
-outcome is unknown. Events carry no prompt, reply or credentials.
+Finished model calls, including truncated responses recorded as 502, remain in
+`agent/calls.jsonl`. If an agent request has no terminal row at trial shutdown,
+`agent/pending-calls.jsonl` records its call ID, start time and elapsed seconds.
+Its outcome is unknown. This diagnostic supplies no usage or score.

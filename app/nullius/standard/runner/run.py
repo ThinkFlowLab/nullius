@@ -2228,9 +2228,9 @@ class Run:
                 self.ticker.drop(name)           # Its last counts are given one tick before its end.
         calls = rl.calls(tag) if rl is not None else []
         if rl is not None:
-            progress = relay.call_progress(rl.dir, tag)
+            progress = relay.pending_calls(rl.dir, tag, calls)
             if progress:
-                logs = dict(logs or {}, **{"call-events.jsonl": progress})
+                logs = dict(logs or {}, **{"pending-calls.jsonl": progress})
         words = not self.bench.get("gated")
         failed = relay.failure(calls, words, agent=True)
         if failed and clock.get("cut") and failed[0] not in (ledgers.ERROR, ledgers.UNIT_ERROR):
