@@ -6,9 +6,10 @@ sees, and it denies by default: ``tools/list`` shows the tools of ``ALLOWED`` al
 schemas, and a call to any other name is refused without reaching the child. One call reaches the child at a time,
 under the layer's own request ids. Each tool call is one line of the call log: ``{tool, start, end, isError}``.
 
-The caller names the headers the browser sends with each request (a kit's identity of its unit's browser, or none);
-they reach the child in a configuration file of the unit's folder, never on its command line. ``Folder`` is the unit's
-folder, removed by its reaper once the caller's process is gone, however it went.
+The caller names the credential the browser gives one origin when that origin asks for it (a kit's identity of its
+unit's browser, or none); it reaches the child in a configuration file of the unit's folder, never on its command line,
+and the browser gives it to no other origin. ``Folder`` is the unit's folder, removed by its reaper once the caller's
+process is gone, however it went.
 
 Bounds: a line either way is at most ``computer_port.LINE_BYTES`` (an answer over it fails its call); a call the child
 does not answer in ``call_seconds`` fails; once the child has exited, every call fails saying so; ``close`` gives the
@@ -29,6 +30,7 @@ import sys
 import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from typing import IO, Optional
 
 from nullius.standard.protocols import computer_port as port
@@ -57,6 +59,14 @@ class ChildError(Exception):
     """The child did not answer a request as it should."""
 
 
+@dataclass(frozen=True)
+class Credential:
+    """HTTP Basic credentials the browser gives ``origin`` alone, such as ``http://127.0.0.1:4321``, when it asks."""
+    origin: str
+    username: str
+    password: str
+
+
 class Folder:
     """A folder of this user's alone, removed by ``close`` or, once this process is gone, by its reaper."""
 
@@ -71,27 +81,32 @@ class Folder:
             raise
 
     def close(self) -> None:
-        """The folder removed, then the reaper let go; it ends at once when the folder is gone."""
+        """The folder removed, then the reaper let go; a failed removal ends the reaper and is raised at once."""
         try:
             shutil.rmtree(self.path)
         except FileNotFoundError:
             pass
-        finally:
+        except BaseException:
+            self.reaper.kill()
             self.reaper.stdin.close()
-            try:
-                self.reaper.wait(CLOSE_SECONDS)
-            except subprocess.TimeoutExpired:
-                pass                                 # still removing what a failed rmtree left: it ends on its own
+            self.reaper.wait()
+            raise
+        self.reaper.stdin.close()
+        try:
+            self.reaper.wait(CLOSE_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass                                     # still removing what an exiting browser wrote: it ends on its own
 
 
-def playwright(install: str, folder: str, headers: dict[str, str]) -> tuple[list[str], dict[str, str], str]:
-    """The pinned Playwright MCP under ``install`` sending ``headers``: its command, environment and working folder."""
+def playwright(install: str, folder: str, credential: Optional[Credential]) -> tuple[list[str], dict[str, str], str]:
+    """The pinned Playwright MCP under ``install`` with ``credential``: its command, environment and working folder."""
     home, tmp, out = (os.path.join(folder, n) for n in ("home", "tmp", "out"))
     for d in (home, tmp, out):
         os.makedirs(d, mode=0o700, exist_ok=True)
     config = os.path.join(folder, "config.json")
     with open(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-        json.dump({"browser": {"contextOptions": {"extraHTTPHeaders": headers}}}, f)
+        json.dump({"browser": {} if credential is None else {"contextOptions": {"httpCredentials": {
+            "username": credential.username, "password": credential.password, "origin": credential.origin}}}}, f)
     argv = ["node", os.path.join(install, "node_modules", "@playwright", "mcp", "cli.js"),
             "--headless", "--isolated", "--browser", "chromium", "--output-dir", out, "--config", config]
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": home, "TMPDIR": tmp,
@@ -108,7 +123,8 @@ class Child:
         self.answers: queue.Queue[object] = queue.Queue()
         self.ids = itertools.count(1)
         self.write_lock, self.gone = threading.Lock(), threading.Event()
-        threading.Thread(target=self._read, name="browser-child", daemon=True).start()
+        self.reader = threading.Thread(target=self._read, name="browser-child", daemon=True)
+        self.reader.start()
 
     def _read(self) -> None:
         out: IO[bytes] = self.p.stdout
@@ -200,6 +216,8 @@ class Child:
         except subprocess.TimeoutExpired:
             os.killpg(self.p.pid, signal.SIGKILL)
             self.p.wait(CLOSE_SECONDS)
+        self.reader.join(CLOSE_SECONDS)                  # its output ends with it
+        self.p.stdout.close()
 
 
 class Server(port.Server):

@@ -1,13 +1,14 @@
 """Kit for agent.browser/v1: one check, ``read``, on a small website, through the browser port's MCP server.
 
 **A unit.** ``setup`` draws a seed and an identity the prompt never carries, starts the fixture site (``site.py``) on
-127.0.0.1 and, in this driver's process, the port's server over the pinned Playwright MCP (``browser_port.Browser``),
-whose browser sends the identity with every request, its socket and files in the unit's ``browser_port.Folder``. The
-session gets the server through the pipe (``mcp_servers.browser``). The page shows a code derived from the seed, put
-there by the page's own script through a second request to the site. ``score`` passes when the final message
-carries the code, the port's call log (``verifier/browser-calls.jsonl``) shows a successful ``browser_navigate`` and
-the site's log (``verifier/browser-site.jsonl``) shows the page and the script's request, each fetched by the unit's
-browser; it then lets the unit go. ``oracle`` sends the calls a correct agent makes to the unit's own server.
+127.0.0.1, which answers only a client giving the identity as its credential, and, in this driver's process, the
+port's server over the pinned Playwright MCP (``browser_port.Browser``), whose browser gives that credential to the
+site's origin alone, its socket and files in the unit's ``browser_port.Folder``. The session gets the server through
+the pipe (``mcp_servers.browser``). The page shows a code derived from the seed, put there by the page's own script
+through a second request to the site. ``score`` lets the unit go, then passes when the final message carries the code,
+the port's call log (``verifier/browser-calls.jsonl``) shows a successful ``browser_navigate`` and the site's own
+record, kept in memory, shows the page and the script's request, each fetched by the unit's browser; it writes that
+record to ``verifier/browser-site.jsonl``. ``oracle`` sends the calls a correct agent makes to the unit's own server.
 ``end``, and the driver's exit, let go of what a unit still holds; the folder's reaper, of a killed driver's.
 
     driver.py INSTALL
@@ -89,11 +90,11 @@ def verdict(code: str, identity: str, calls: list[dict], requests: list[dict], a
     return not why, detail
 
 
-def child(folder: str, headers: dict[str, str]) -> tuple[list[str], dict[str, str], str]:
+def child(folder: str, credential: port.Credential) -> tuple[list[str], dict[str, str], str]:
     """The browser's command, environment and working folder: the pinned Playwright MCP of the driver's install."""
     if not INSTALL:
         raise RuntimeError("the driver was started without its install folder")
-    return port.playwright(INSTALL, folder, headers)
+    return port.playwright(INSTALL, folder, credential)
 
 
 def read_lines(path: str) -> list[dict]:
@@ -122,8 +123,8 @@ class Unit:
         self.browser: Optional[port.Browser] = None
 
     def start(self) -> None:
-        self.site = site.Site(self.code, self.requests)
-        argv, env, cwd = child(self.folder.path, {site.HEADER: self.identity})
+        self.site = site.Site(self.code, self.identity)
+        argv, env, cwd = child(self.folder.path, port.Credential(self.site.origin, site.USER, self.identity))
         self.browser = port.Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS)
 
     def close(self) -> None:
@@ -186,7 +187,10 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     if u is None:
         raise ValueError(f"{unit} was not set up")
     u.close()                                         # no call or request is logged once the unit is let go
-    ok, detail = verdict(u.code, u.identity, read_lines(u.calls), site.requests(u.requests), answer or "")
+    assert u.site is not None                         # setup kept only a started unit
+    requests = list(u.site.requests)
+    site.write(requests, u.requests)
+    ok, detail = verdict(u.code, u.identity, read_lines(u.calls), requests, answer or "")
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
 
 

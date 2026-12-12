@@ -229,6 +229,7 @@ class Layer(unittest.TestCase):
         self.browser.close()
         self.assertFalse(os.path.exists(self.path))
         self.assertIsNotNone(self.browser.child.p.poll())
+        self.assertTrue(self.browser.child.p.stdout.closed)
         with self.assertRaises(ProcessLookupError):
             os.kill(pid, 0)
 
@@ -241,6 +242,20 @@ class Folder(unittest.TestCase):
         f.close()
         self.assertFalse(os.path.exists(f.path))
         self.assertIsNotNone(f.reaper.poll())
+
+    def test_a_failed_removal_raises_at_once_without_waiting_for_the_reaper(self) -> None:
+        f = bp.Folder("nullius-test-")
+        other = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, other, True)
+        os.rmdir(f.path)
+        os.symlink(other, f.path)                            # rmtree refuses a link
+        self.addCleanup(os.remove, f.path)
+        t = time.monotonic()
+        with self.assertRaises(OSError):
+            f.close()
+        self.assertLess(time.monotonic() - t, bp.CLOSE_SECONDS / 4)
+        self.assertIsNotNone(f.reaper.poll())
+        self.assertTrue(os.path.isdir(other))
 
     def test_the_folder_is_removed_once_its_owner_is_killed(self) -> None:
         owner = subprocess.Popen(
@@ -263,7 +278,7 @@ class Command(unittest.TestCase):
     def test_playwright_runs_headless_isolated_restricted_with_named_variables_alone(self) -> None:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        argv, env, cwd = bp.playwright("/opt/inst", folder, {"X-Unit": "secret-identity"})
+        argv, env, cwd = bp.playwright("/opt/inst", folder, None)
         self.assertEqual(argv[:2], ["node", "/opt/inst/node_modules/@playwright/mcp/cli.js"])
         for flag in ("--headless", "--isolated"):
             self.assertIn(flag, argv)
@@ -277,17 +292,25 @@ class Command(unittest.TestCase):
             self.assertTrue(os.path.isdir(env[k]) and env[k].startswith(folder), k)
         self.assertTrue(cwd.startswith(folder) and os.path.isdir(cwd))
 
-    def test_the_headers_reach_the_browser_in_a_file_of_the_owner_alone_never_its_command(self) -> None:
+    def test_the_credential_reaches_the_browser_in_a_file_of_the_owner_alone_scoped_to_its_origin(self) -> None:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        argv, _, _ = bp.playwright("/opt/inst", folder, {"X-Unit": "secret-identity"})
+        credential = bp.Credential("http://127.0.0.1:4321", "unit", "secret-identity")
+        argv, _, _ = bp.playwright("/opt/inst", folder, credential)
         self.assertFalse(any("secret-identity" in a for a in argv))
         config = argv[argv.index("--config") + 1]
         self.assertTrue(config.startswith(folder))
         self.assertEqual(os.stat(config).st_mode & 0o777, 0o600)
         with open(config) as f:
-            self.assertEqual(json.load(f)["browser"]["contextOptions"], {"extraHTTPHeaders": {"X-Unit": "secret-identity"}})
+            self.assertEqual(json.load(f), {"browser": {"contextOptions": {"httpCredentials": {
+                "username": "unit", "password": "secret-identity", "origin": "http://127.0.0.1:4321"}}}})
 
+    def test_a_browser_without_a_credential_is_configured_with_none(self) -> None:
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        argv, _, _ = bp.playwright("/opt/inst", folder, None)
+        with open(argv[argv.index("--config") + 1]) as f:
+            self.assertEqual(json.load(f), {"browser": {}})
 
 if __name__ == "__main__":
     unittest.main()

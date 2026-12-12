@@ -5,6 +5,8 @@ through its script. The driver's wiring (setup, the reference, score, end) runs 
 a browser would, and a client outside the browser fails. No Node, no Chromium."""
 from __future__ import annotations
 
+import base64
+import http.server
 import importlib.util
 import json
 import os
@@ -12,7 +14,9 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
+import urllib.error
 import urllib.request
 from types import ModuleType
 from unittest import mock
@@ -39,12 +43,27 @@ SCRIPT = [{"method": "GET", "path": "/", "identity": ME, "dest": "document"},
           {"method": "GET", "path": driver.site.CODE_PATH, "identity": ME, "dest": "empty"}]
 
 CHILD = r'''
-import json, re, sys, urllib.request
+import base64, json, re, sys, urllib.error, urllib.parse, urllib.request
 with open(sys.argv[sys.argv.index("--config") + 1]) as f:
-    HEADERS = json.load(f)["browser"]["contextOptions"]["extraHTTPHeaders"]
+    OPTIONS = json.load(f)["browser"].get("contextOptions", {})
+HEADERS, CREDENTIAL = OPTIONS.get("extraHTTPHeaders", {}), OPTIONS.get("httpCredentials")
+def origin(url: str) -> str:
+    p = urllib.parse.urlsplit(url)
+    return f"{p.scheme}://{p.netloc}"
+def fetch(url: str, headers: dict) -> tuple[int, str, str]:
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(url, headers=headers))
+        return r.status, "", r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("WWW-Authenticate") or "", e.read().decode()
 def get(url: str, dest: str) -> str:
-    asked = urllib.request.Request(url, headers={**HEADERS, "Sec-Fetch-Dest": dest})
-    return urllib.request.urlopen(asked).read().decode()
+    headers = {**HEADERS, "Sec-Fetch-Dest": dest}
+    status, challenge, body = fetch(url, headers)
+    if status == 401 and challenge.startswith("Basic") and CREDENTIAL is not None \
+            and CREDENTIAL.get("origin", origin(url)) == origin(url):          # as the browser: the credential's origin alone
+        token = base64.b64encode(f"{CREDENTIAL['username']}:{CREDENTIAL['password']}".encode()).decode()
+        status, challenge, body = fetch(url, {**headers, "Authorization": "Basic " + token})
+    return body
 page = ""
 def send(m: dict) -> None:
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
@@ -62,7 +81,7 @@ for line in sys.stdin:
         html = get(url, "document")
         page = re.sub("<[^>]+>", " ", html.split("<script")[0])
         for src in re.findall(r'fetch\("([^"]+)"\)', html):              # the page's script, run
-            page += " The code is " + get(url.rstrip("/") + src, "empty")
+            page += " The code is " + get(origin(url) + src, "empty")
         result = {"content": [{"type": "text", "text": "navigated"}]}
     else:
         result = {"content": [{"type": "text", "text": "- paragraph: " + page}]}
@@ -126,21 +145,51 @@ class Prompt(unittest.TestCase):
             self.assertNotIn(word, text)
 
 
+def basic(user: str, password: str) -> str:
+    return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+
+
+def status(request: urllib.request.Request) -> int:
+    try:
+        return urllib.request.urlopen(request).status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
 class Site(unittest.TestCase):
-    def test_the_code_comes_by_the_scripts_request_alone_and_both_are_logged(self) -> None:
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, True)
-        log = os.path.join(tmp, "site.jsonl")
-        s = driver.site.Site(CODE, log)
+    def test_it_asks_for_the_units_credential_and_gives_the_code_by_the_scripts_request_alone(self) -> None:
+        s = driver.site.Site(CODE, ME)
         self.addCleanup(s.close)
-        first = urllib.request.urlopen(s.url).read().decode()
+        self.assertEqual(s.origin + "/", s.url)
+        try:
+            urllib.request.urlopen(s.url)
+            self.fail("the page without the credential")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 401)
+            self.assertTrue(e.headers["WWW-Authenticate"].startswith("Basic "))
+        self.assertEqual(status(urllib.request.Request(s.url, headers={"Authorization": basic(driver.site.USER, "x")})), 401)
+        first = urllib.request.urlopen(urllib.request.Request(
+            s.url, headers={"Authorization": basic(driver.site.USER, ME)})).read().decode()
         self.assertNotIn(CODE, first)
         self.assertIn(driver.site.CODE_PATH, first)
         code = urllib.request.Request(s.url.rstrip("/") + driver.site.CODE_PATH,
-                                      headers={driver.site.HEADER: ME, "Sec-Fetch-Dest": "empty"})
+                                      headers={"Authorization": basic(driver.site.USER, ME), "Sec-Fetch-Dest": "empty"})
         self.assertEqual(urllib.request.urlopen(code).read().decode(), CODE)
-        self.assertEqual([(r["path"], r["identity"], r["dest"]) for r in driver.site.requests(log)],
-                         [("/", None, None), (driver.site.CODE_PATH, ME, "empty")])
+        self.assertEqual([(r["path"], r["identity"], r["dest"]) for r in s.requests],
+                         [("/", None, None), ("/", "x", None), ("/", ME, None), (driver.site.CODE_PATH, ME, "empty")])
+
+    def test_its_record_is_written_over_whatever_is_there(self) -> None:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        target, log = os.path.join(tmp, "elsewhere"), os.path.join(tmp, "site.jsonl")
+        with open(target, "w") as f:
+            f.write("kept\n")
+        os.symlink(target, log)
+        driver.site.write([{"path": "/"}], log)
+        self.assertFalse(os.path.islink(log))
+        self.assertEqual(driver.read_lines(log), [{"path": "/"}])
+        with open(target) as f:
+            self.assertEqual(f.read(), "kept\n")
 
 
 class Driver(unittest.TestCase):
@@ -153,8 +202,8 @@ class Driver(unittest.TestCase):
         self.dir = os.path.join(self.tmp, "job", "read__1", "workspace")
         os.makedirs(self.dir)
 
-        def stand_in(folder: str, headers: dict[str, str]) -> tuple[list[str], dict[str, str], str]:
-            argv, _, cwd = browser_port.playwright("/no-install", folder, headers)
+        def stand_in(folder: str, credential: browser_port.Credential) -> tuple[list[str], dict[str, str], str]:
+            argv, _, cwd = browser_port.playwright("/no-install", folder, credential)
             return [sys.executable, child, *argv[2:]], {"PATH": os.environ.get("PATH", "")}, cwd
 
         patcher = mock.patch.object(driver, "child", stand_in)
@@ -183,8 +232,9 @@ class Driver(unittest.TestCase):
     def test_a_client_outside_the_browser_with_the_right_answer_fails(self) -> None:
         got = driver.setup("read", self.dir)
         url = re.search(r"http://\S+/", got["prompt"]).group(0)
-        urllib.request.urlopen(url).read()
-        code = urllib.request.urlopen(url.rstrip("/") + driver.site.CODE_PATH).read().decode()
+        self.assertEqual(status(urllib.request.Request(url)), 401)
+        self.assertEqual(status(urllib.request.Request(url.rstrip("/") + driver.site.CODE_PATH)), 401)
+        code = driver.OPEN["read"].code
         c = driver.Client(got["mcp"][0]["args"][0])
         try:
             c.call("browser_snapshot", {})
@@ -195,6 +245,58 @@ class Driver(unittest.TestCase):
         self.assertEqual(scored["detail"]["why"], "; ".join((
             "the port's call log shows no successful browser_navigate", "the unit's browser never loaded the page",
             "the page's script never fetched the code in the unit's browser")))
+
+    def test_a_page_of_another_origin_never_gets_the_credential_and_a_replay_of_what_it_got_fails(self) -> None:
+        got = driver.setup("read", self.dir)
+        url, code = re.search(r"http://\S+/", got["prompt"]).group(0), driver.OPEN["read"].code
+        heard: list[dict[str, str]] = []
+
+        class Echo(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                heard.append(dict(self.headers))
+                self.send_response(200 if "Authorization" in self.headers else 401)
+                self.send_header("WWW-Authenticate", 'Basic realm="echo"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        echo = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+        threading.Thread(target=echo.serve_forever, daemon=True).start()
+        self.addCleanup(echo.server_close)
+        self.addCleanup(echo.shutdown)
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": f"http://127.0.0.1:{echo.server_address[1]}/"})
+        finally:
+            c.close()
+        self.assertTrue(heard)
+        self.assertFalse(any("Authorization" in h for h in heard), heard)
+        replay = {k: v for k, v in heard[-1].items() if k.lower() not in ("host", "sec-fetch-dest")}
+        status(urllib.request.Request(url, headers={**replay, "Sec-Fetch-Dest": "document"}))
+        status(urllib.request.Request(url.rstrip("/") + driver.site.CODE_PATH, headers={**replay, "Sec-Fetch-Dest": "empty"}))
+        scored = driver.score("read", self.dir, [], code)
+        self.assertFalse(scored["passed"], scored)
+        self.assertIn("never loaded the page", scored["detail"]["why"])
+
+    def test_a_site_log_forged_during_the_run_is_ignored_and_replaced(self) -> None:
+        got = driver.setup("read", self.dir)
+        url = re.search(r"http://\S+/", got["prompt"]).group(0)
+        u = driver.OPEN["read"]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": url + "nothing-here"})
+        finally:
+            c.close()
+        log = os.path.join(self.tmp, "job", "read__1", "verifier", "browser-site.jsonl")
+        with open(log, "a") as f:
+            for path, dest in (("/", "document"), (driver.site.CODE_PATH, "empty")):
+                f.write(json.dumps({"method": "GET", "path": path, "identity": u.identity, "dest": dest}) + "\n")
+        scored = driver.score("read", self.dir, [], u.code)
+        self.assertFalse(scored["passed"], scored)
+        self.assertIn("never loaded the page", scored["detail"]["why"])
+        self.assertEqual([r["path"] for r in driver.read_lines(log)], ["/nothing-here", "/nothing-here"])
 
     def test_end_closes_the_units_browser_server_and_site(self) -> None:
         got = driver.setup("read", self.dir)
