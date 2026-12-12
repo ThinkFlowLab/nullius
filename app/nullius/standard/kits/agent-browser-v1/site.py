@@ -1,5 +1,6 @@
 """The kit's fixture website on 127.0.0.1: a page whose own script fetches the unit's code and shows it, and a log of
-every request the site got, one JSON line each, outside the agent's workspace. Standard library only."""
+every request the site got, one JSON line each, outside the agent's workspace: its path, the identity it carried
+(the ``HEADER`` the unit's browser sends) and its ``Sec-Fetch-Dest``. Standard library only."""
 from __future__ import annotations
 
 import json
@@ -8,6 +9,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 CODE_PATH = "/code"
+HEADER = "X-Nullius-Browser"
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Dispatch desk</title></head>
 <body><h1>Dispatch desk</h1><p id="code">Loading the code...</p>
@@ -25,7 +27,9 @@ class Site:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 with lock, open(log, "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"t": time.time(), "method": "GET", "path": self.path}) + "\n")
+                    f.write(json.dumps({"t": time.time(), "method": "GET", "path": self.path,
+                                        "identity": self.headers.get(HEADER),
+                                        "dest": self.headers.get("Sec-Fetch-Dest")}) + "\n")
                 match self.path:
                     case "/":
                         self._send(200, "text/html; charset=utf-8", PAGE)

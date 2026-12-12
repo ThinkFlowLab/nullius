@@ -6,6 +6,10 @@ sees, and it denies by default: ``tools/list`` shows the tools of ``ALLOWED`` al
 schemas, and a call to any other name is refused without reaching the child. One call reaches the child at a time,
 under the layer's own request ids. Each tool call is one line of the call log: ``{tool, start, end, isError}``.
 
+The caller names the headers the browser sends with each request (a kit's identity of its unit's browser, or none);
+they reach the child in a configuration file of the unit's folder, never on its command line. ``Folder`` is the unit's
+folder, removed by its reaper once the caller's process is gone, however it went.
+
 Bounds: a line either way is at most ``computer_port.LINE_BYTES`` (an answer over it fails its call); a call the child
 does not answer in ``call_seconds`` fails; once the child has exited, every call fails saying so; ``close`` gives the
 child ``CLOSE_SECONDS`` to end its browser before its process group is killed.
@@ -18,9 +22,11 @@ import itertools
 import json
 import os
 import queue
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from typing import IO, Optional
@@ -34,6 +40,13 @@ CALL_SECONDS = 90                                    # above Playwright's own 60
 CLOSE_SECONDS = 10
 GONE = object()                                      # the child's output ended
 OVER = object()                                      # a line of the child's over LINE_BYTES
+REAP = """import os, shutil, sys, time
+sys.stdin.buffer.read()
+end = time.monotonic() + float(sys.argv[2])
+while os.path.lexists(sys.argv[1]) and time.monotonic() < end:
+    shutil.rmtree(sys.argv[1], ignore_errors=True)
+    time.sleep(0.2)
+"""                                                  # a browser still ending may write into the folder as it goes
 
 
 class ChildGone(Exception):
@@ -44,14 +57,43 @@ class ChildError(Exception):
     """The child did not answer a request as it should."""
 
 
-def playwright(install: str, folder: str) -> tuple[list[str], dict[str, str], str]:
-    """The pinned Playwright MCP under ``install``: its command (``node`` found on the child's PATH), environment and
-    working folder, all its files in ``folder``."""
+class Folder:
+    """A folder of this user's alone, removed by ``close`` or, once this process is gone, by its reaper."""
+
+    def __init__(self, prefix: str) -> None:
+        self.path = tempfile.mkdtemp(prefix=prefix)
+        try:
+            self.reaper = subprocess.Popen([sys.executable, "-I", "-c", REAP, self.path, str(CLOSE_SECONDS)],
+                                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                           stderr=subprocess.DEVNULL, start_new_session=True)
+        except BaseException:
+            shutil.rmtree(self.path)
+            raise
+
+    def close(self) -> None:
+        """The folder removed, then the reaper let go; it ends at once when the folder is gone."""
+        try:
+            shutil.rmtree(self.path)
+        except FileNotFoundError:
+            pass
+        finally:
+            self.reaper.stdin.close()
+            try:
+                self.reaper.wait(CLOSE_SECONDS)
+            except subprocess.TimeoutExpired:
+                pass                                 # still removing what a failed rmtree left: it ends on its own
+
+
+def playwright(install: str, folder: str, headers: dict[str, str]) -> tuple[list[str], dict[str, str], str]:
+    """The pinned Playwright MCP under ``install`` sending ``headers``: its command, environment and working folder."""
     home, tmp, out = (os.path.join(folder, n) for n in ("home", "tmp", "out"))
     for d in (home, tmp, out):
         os.makedirs(d, mode=0o700, exist_ok=True)
+    config = os.path.join(folder, "config.json")
+    with open(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+        json.dump({"browser": {"contextOptions": {"extraHTTPHeaders": headers}}}, f)
     argv = ["node", os.path.join(install, "node_modules", "@playwright", "mcp", "cli.js"),
-            "--headless", "--isolated", "--browser", "chromium", "--output-dir", out]
+            "--headless", "--isolated", "--browser", "chromium", "--output-dir", out, "--config", config]
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": home, "TMPDIR": tmp,
            "PLAYWRIGHT_BROWSERS_PATH": os.path.join(install, "browsers")}
     return argv, env, out
@@ -148,7 +190,7 @@ class Child:
                 return got                               # any other id is a late answer to a call already failed
 
     def close(self) -> None:
-        """Its input closed, which ends Playwright MCP and its browser; its process group killed past CLOSE_SECONDS."""
+        """Input closed, group killed past CLOSE_SECONDS; Chromium, in a session of its own, ends with its pipe to it."""
         try:
             self.p.stdin.close()
         except BrokenPipeError:
@@ -223,6 +265,10 @@ class Browser:
             if not cursor:
                 break
         shown = [t for t in tools if t.get("name") in self.allowed]
+        names = [t["name"] for t in shown]
+        twice = sorted({n for n in names if names.count(n) > 1})
+        if twice:
+            raise ChildError(f"the browser's server lists {', '.join(twice)} more than once")
         missing = sorted(set(self.allowed) - {t["name"] for t in shown})
         if missing:
             raise ChildError(f"the browser's server has no {', '.join(missing)}")

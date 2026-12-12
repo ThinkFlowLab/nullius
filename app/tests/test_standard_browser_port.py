@@ -1,11 +1,14 @@
 """The browser port's layer (``nullius.standard.protocols.browser_port``) over a stand-in child MCP server: only the
-allowed tools are listed and reach the child, every call is logged without its arguments, and a child that exits,
-hangs or answers past the line bound makes a call fail. No Node, no Chromium."""
+allowed tools are listed and reach the child, every call is logged without its arguments, a child that exits, hangs
+or answers past the line bound makes a call fail and a late or doubled answer never answers another call; the unit's
+folder goes with its owner, however it ends. No Node, no Chromium."""
 from __future__ import annotations
 
 import json
 import os
+import pathlib
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -18,9 +21,12 @@ from nullius.standard.protocols import browser_port as bp
 CHILD = r'''
 import json, os, sys, time
 SEEN = os.environ["CHILD_SEEN"]
+NAMES = ("browser_navigate", "browser_snapshot", "browser_evaluate", "browser_run_code_unsafe") + (
+    ("browser_navigate",) if os.environ.get("CHILD_TWICE") else ())
 TOOLS = [{"name": n, "description": "the " + n, "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}}}
-         for n in ("browser_navigate", "browser_snapshot", "browser_evaluate", "browser_run_code_unsafe")]
-def send(m):
+         for n in NAMES]
+LATE = float(os.environ["CHILD_LATE"])
+def send(m: dict) -> None:
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
 for line in sys.stdin:
     m = json.loads(line)
@@ -38,6 +44,18 @@ for line in sys.stdin:
     elif method == "tools/call":
         url = (m["params"].get("arguments") or {}).get("url")
         if url == "hang":
+            continue
+        if url == "late":
+            time.sleep(LATE)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": "late answer"}]}})
+            continue
+        if url == "late-huge":
+            time.sleep(LATE)
+            send({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": "x" * int(os.environ["CHILD_HUGE"])}]}})
+            continue
+        if url == "twice":
+            for text in ("first", "second copy"):
+                send({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": text}]}})
             continue
         if url == "exit":
             sys.exit(3)
@@ -67,38 +85,48 @@ class Client:
         self.sock.close()
 
 
+APP = pathlib.Path(bp.__file__).resolve().parents[3]
+
+
 class Layer(unittest.TestCase):
-    def start(self, call_seconds: float) -> None:
+    def child(self, extra: dict[str, str]) -> tuple[list[str], dict[str, str]]:
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         child = os.path.join(self.tmp, "child.py")
         with open(child, "w") as f:
             f.write(CHILD)
         self.seen, self.log, self.path = (os.path.join(self.tmp, n) for n in ("seen.jsonl", "calls.jsonl", "sock"))
-        env = {"PATH": os.environ.get("PATH", ""), "CHILD_SEEN": self.seen, "CHILD_HUGE": str(bp.LINE_BYTES + 10)}
-        self.browser = bp.Browser([sys.executable, child], env, self.tmp, self.path, self.log, call_seconds)
+        return [sys.executable, child], {"PATH": os.environ.get("PATH", ""), "CHILD_SEEN": self.seen,
+                                         "CHILD_HUGE": str(bp.LINE_BYTES + 10), "CHILD_LATE": "1.5", **extra}
+
+    def start(self, call_seconds: float) -> None:
+        argv, env = self.child({})
+        self.browser = bp.Browser(argv, env, self.tmp, self.path, self.log, call_seconds)
         self.addCleanup(self.browser.close)
         self.client = Client(self.path)
         self.addCleanup(self.client.close)
         init = self.client.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
         self.assertEqual(init["result"]["serverInfo"]["name"], "browser")
 
-    def calls_seen(self) -> list:
+    def seen_messages(self) -> list[dict]:
         with open(self.seen) as f:
-            return [m["params"]["name"] for m in map(json.loads, f) if m.get("method") == "tools/call"]
+            return [json.loads(line) for line in f]
 
-    def logged(self) -> list:
+    def calls_seen(self) -> list[str]:
+        return [m["params"]["name"] for m in self.seen_messages() if m.get("method") == "tools/call"]
+
+    def logged(self) -> list[dict]:
         with open(self.log) as f:
             return [json.loads(line) for line in f]
 
-    def test_only_the_allowed_tools_are_listed_with_the_childs_schemas(self):
+    def test_only_the_allowed_tools_are_listed_with_the_childs_schemas(self) -> None:
         self.start(30)
         tools = self.client.ask("tools/list", {})["result"]["tools"]
         self.assertEqual([t["name"] for t in tools], ["browser_navigate", "browser_snapshot"])
         self.assertEqual(tools[0]["description"], "the browser_navigate")
         self.assertEqual(tools[0]["inputSchema"]["properties"], {"url": {"type": "string"}})
 
-    def test_a_hidden_tool_is_refused_logged_and_never_reaches_the_child(self):
+    def test_a_hidden_tool_is_refused_logged_and_never_reaches_the_child(self) -> None:
         self.start(30)
         for name in ("browser_evaluate", "browser_run_code_unsafe", "nothing"):
             r = self.client.ask("tools/call", {"name": name, "arguments": {"url": "x"}})
@@ -109,7 +137,7 @@ class Layer(unittest.TestCase):
         self.assertEqual([(c["tool"], c["isError"]) for c in lines],
                          [("browser_evaluate", True), ("browser_run_code_unsafe", True), ("nothing", True)])
 
-    def test_an_allowed_call_is_forwarded_answered_and_logged_without_its_arguments(self):
+    def test_an_allowed_call_is_forwarded_answered_and_logged_without_its_arguments(self) -> None:
         self.start(30)
         r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "http://127.0.0.1:1/"}})
         self.assertEqual(r["result"]["content"][0]["text"], "went to http://127.0.0.1:1/")
@@ -120,7 +148,7 @@ class Layer(unittest.TestCase):
         self.assertEqual((line["tool"], line["isError"]), ("browser_navigate", False))
         self.assertLessEqual(line["start"], line["end"])
 
-    def test_once_the_child_has_exited_every_call_fails_saying_so(self):
+    def test_once_the_child_has_exited_every_call_fails_saying_so(self) -> None:
         self.start(30)
         first = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "exit"}})
         self.assertTrue(first["result"]["isError"])
@@ -129,18 +157,65 @@ class Layer(unittest.TestCase):
         self.assertIn("exited", again["result"]["content"][0]["text"])
         self.assertEqual([c["isError"] for c in self.logged()], [True, True])
 
-    def test_a_call_the_child_does_not_answer_is_cut_at_the_bound(self):
+    def test_a_call_the_child_does_not_answer_is_cut_at_the_bound(self) -> None:
         self.start(1)
         t = time.monotonic()
         r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "hang"}})
         self.assertLess(time.monotonic() - t, 10)
         self.assertTrue(r["result"]["isError"])
         self.assertIn("did not answer", r["result"]["content"][0]["text"])
+        self.assertEqual([c["isError"] for c in self.logged()], [True])
+
+    def test_an_answer_after_the_bound_is_dropped_and_the_next_call_gets_its_own(self) -> None:
+        self.start(1)
+        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "late"}})
+        self.assertIn("did not answer", r["result"]["content"][0]["text"])
         after = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "http://a/"}})
-        self.assertEqual(after["result"]["content"][0]["text"], "went to http://a/")       # a late answer is never taken for it
+        self.assertEqual(after["result"]["content"][0]["text"], "went to http://a/")
         self.assertEqual([c["isError"] for c in self.logged()], [True, False])
 
-    def test_an_answer_over_the_line_bound_fails_the_call(self):
+    def test_a_late_answer_over_the_line_bound_does_not_fail_the_next_call(self) -> None:
+        self.start(1)
+        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "late-huge"}})
+        self.assertIn("did not answer", r["result"]["content"][0]["text"])
+        deadline = time.monotonic() + 30
+        while self.browser.child.answers.empty():             # the late line read and dropped before the next call
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(0.05)
+        after = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "http://b/"}})
+        self.assertEqual(after["result"]["content"][0]["text"], "went to http://b/")
+
+    def test_a_doubled_answer_is_dropped(self) -> None:
+        self.start(30)
+        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "twice"}})
+        self.assertEqual(r["result"]["content"][0]["text"], "first")
+        for url in ("http://c/", "http://d/"):
+            after = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": url}})
+            self.assertEqual(after["result"]["content"][0]["text"], "went to " + url)
+
+    def test_the_methods_it_answers_and_those_it_refuses_without_the_child(self) -> None:
+        self.start(30)
+        for method in ("resources/read", "prompts/get", "completion/complete"):
+            r = self.client.ask(method, {})
+            self.assertEqual(r["error"]["code"], -32601, method)
+        self.assertEqual(self.client.ask("ping", {})["result"], {})
+        self.assertEqual(self.client.ask("resources/list", {})["result"], {"resources": []})
+        self.assertEqual(self.client.ask("prompts/list", {})["result"], {"prompts": []})
+        init = self.client.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})["result"]
+        self.assertEqual(init, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
+                                "serverInfo": {"name": "browser", "version": "1"}})
+        self.assertEqual([t["name"] for t in self.client.ask("tools/list", {})["result"]["tools"]],
+                         ["browser_navigate", "browser_snapshot"])
+        self.assertEqual([m["method"] for m in self.seen_messages()],
+                         ["initialize", "notifications/initialized", "tools/list"])
+
+    def test_a_child_that_lists_an_allowed_tool_twice_fails_the_handshake(self) -> None:
+        argv, env = self.child({"CHILD_TWICE": "1"})
+        with self.assertRaisesRegex(bp.ChildError, "browser_navigate more than once"):
+            bp.Browser(argv, env, self.tmp, self.path, self.log, 30)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_an_answer_over_the_line_bound_fails_the_call(self) -> None:
         self.start(30)
         r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "huge"}})
         self.assertTrue(r["result"]["isError"])
@@ -148,7 +223,7 @@ class Layer(unittest.TestCase):
         after = self.client.ask("tools/call", {"name": "browser_snapshot", "arguments": {"url": "b"}})
         self.assertEqual(after["result"]["content"][0]["text"], "went to b")
 
-    def test_close_ends_the_child_and_removes_the_socket(self):
+    def test_close_ends_the_child_and_removes_the_socket(self) -> None:
         self.start(30)
         pid = self.browser.child.p.pid
         self.browser.close()
@@ -158,11 +233,37 @@ class Layer(unittest.TestCase):
             os.kill(pid, 0)
 
 
+class Folder(unittest.TestCase):
+    def test_close_removes_the_folder_and_ends_its_reaper(self) -> None:
+        f = bp.Folder("nullius-test-")
+        with open(os.path.join(f.path, "x"), "w") as out:
+            out.write("x")
+        f.close()
+        self.assertFalse(os.path.exists(f.path))
+        self.assertIsNotNone(f.reaper.poll())
+
+    def test_the_folder_is_removed_once_its_owner_is_killed(self) -> None:
+        owner = subprocess.Popen(
+            [sys.executable, "-c", "import sys, time\nfrom nullius.standard.protocols import browser_port as bp\n"
+                                   "print(bp.Folder('nullius-test-').path, flush=True)\ntime.sleep(120)"],
+            stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": str(APP)})
+        self.addCleanup(owner.wait)
+        self.addCleanup(owner.kill)
+        path = owner.stdout.readline().strip()
+        owner.stdout.close()
+        self.assertTrue(os.path.isdir(path), path)
+        os.kill(owner.pid, signal.SIGKILL)
+        deadline = time.monotonic() + 10
+        while os.path.exists(path):
+            self.assertLess(time.monotonic(), deadline, path)
+            time.sleep(0.1)
+
+
 class Command(unittest.TestCase):
-    def test_playwright_runs_headless_isolated_restricted_with_named_variables_alone(self):
+    def test_playwright_runs_headless_isolated_restricted_with_named_variables_alone(self) -> None:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        argv, env, cwd = bp.playwright("/opt/inst", folder)
+        argv, env, cwd = bp.playwright("/opt/inst", folder, {"X-Unit": "secret-identity"})
         self.assertEqual(argv[:2], ["node", "/opt/inst/node_modules/@playwright/mcp/cli.js"])
         for flag in ("--headless", "--isolated"):
             self.assertIn(flag, argv)
@@ -175,6 +276,17 @@ class Command(unittest.TestCase):
         for k in ("HOME", "TMPDIR"):
             self.assertTrue(os.path.isdir(env[k]) and env[k].startswith(folder), k)
         self.assertTrue(cwd.startswith(folder) and os.path.isdir(cwd))
+
+    def test_the_headers_reach_the_browser_in_a_file_of_the_owner_alone_never_its_command(self) -> None:
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        argv, _, _ = bp.playwright("/opt/inst", folder, {"X-Unit": "secret-identity"})
+        self.assertFalse(any("secret-identity" in a for a in argv))
+        config = argv[argv.index("--config") + 1]
+        self.assertTrue(config.startswith(folder))
+        self.assertEqual(os.stat(config).st_mode & 0o777, 0o600)
+        with open(config) as f:
+            self.assertEqual(json.load(f)["browser"]["contextOptions"], {"extraHTTPHeaders": {"X-Unit": "secret-identity"}})
 
 
 if __name__ == "__main__":
