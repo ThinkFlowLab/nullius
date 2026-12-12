@@ -2,8 +2,10 @@
 server ``browser`` on a Unix socket, which the session reaches through ``computer_pipe.py``.
 
 The browser is the pinned Playwright MCP (``playwright``), a child over stdio. The layer is the only server the agent
-sees, and it denies by default: ``tools/list`` shows the tools of ``ALLOWED`` alone, with the child's own names and
-schemas, and a call to any other name is refused without reaching the child. One call reaches the child at a time,
+sees, and it denies by default: ``tools/list`` shows the tools of ``ALLOWED`` alone (open an address, look at the page,
+click, type, press a key, go back), with the child's own names and schemas, and a call to any other name is refused
+without reaching the child; so is a ``browser_navigate`` to anything but an http or https address, such as a
+``javascript:`` one, which would run script in the page. One call reaches the child at a time,
 under the layer's own request ids. Each tool call is one line of the call log: ``{tool, start, end, isError}``.
 
 The caller names the credential the browser gives one origin when that origin asks for it (a kit's identity of its
@@ -36,7 +38,9 @@ from typing import IO, Optional
 from nullius.standard.protocols import computer_port as port
 
 NAME = "browser"
-ALLOWED = ("browser_navigate", "browser_snapshot")
+ALLOWED = ("browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press_key",
+           "browser_navigate_back")
+WEB = ("http://", "https://")
 LINE_BYTES = port.LINE_BYTES
 CALL_SECONDS = 90                                    # above Playwright's own 60 s navigation timeout
 CLOSE_SECONDS = 10
@@ -112,6 +116,14 @@ def playwright(install: str, folder: str, credential: Optional[Credential]) -> t
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": home, "TMPDIR": tmp,
            "PLAYWRIGHT_BROWSERS_PATH": os.path.join(install, "browsers")}
     return argv, env, out
+
+
+def web_address(url: object) -> Optional[str]:
+    """``url`` cleaned as a browser's URL parser cleans it, when it is an http or https address; else None."""
+    if not isinstance(url, str):
+        return None
+    cleaned = url.translate({9: None, 10: None, 13: None}).strip("".join(map(chr, range(0x21))))
+    return cleaned if cleaned.lower().startswith(WEB) else None
 
 
 class Child:
@@ -295,6 +307,13 @@ class Browser:
 
     def call(self, name: str, arguments: object) -> dict:
         """The child's ``result`` or ``error`` for one allowed call, or a failed result of the layer's own."""
+        if name == "browser_navigate":
+            url = web_address(arguments.get("url") if isinstance(arguments, dict) else None)
+            if url is None:
+                return {"result": {"content": [{"type": "text", "text": "only http and https addresses are opened"}],
+                                   "isError": True}}
+            assert isinstance(arguments, dict)
+            arguments = {**arguments, "url": url}
         with self.lock:
             try:
                 got = self.child.request("tools/call", {"name": name, "arguments": arguments}, self.call_seconds)

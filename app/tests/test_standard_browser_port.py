@@ -1,6 +1,7 @@
 """The browser port's layer (``nullius.standard.protocols.browser_port``) over a stand-in child MCP server: only the
 allowed tools are listed and reach the child, every call is logged without its arguments, a child that exits, hangs
-or answers past the line bound makes a call fail and a late or doubled answer never answers another call; the unit's
+or answers past the line bound makes a call fail and a late or doubled answer never answers another call; a navigation
+to anything but an http or https address is refused before the child; the unit's
 folder goes with its owner, however it ends. No Node, no Chromium."""
 from __future__ import annotations
 
@@ -22,7 +23,8 @@ from nullius.standard.protocols import browser_port as bp
 CHILD = r'''
 import json, os, sys, time
 SEEN = os.environ["CHILD_SEEN"]
-NAMES = ("browser_navigate", "browser_snapshot", "browser_evaluate", "browser_run_code_unsafe") + (
+NAMES = ("browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press_key",
+         "browser_navigate_back", "browser_evaluate", "browser_run_code_unsafe", "browser_drag") + (
     ("browser_navigate",) if os.environ.get("CHILD_TWICE") else ())
 TOOLS = [{"name": n, "description": "the " + n, "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}}}
          for n in NAMES]
@@ -123,20 +125,61 @@ class Layer(unittest.TestCase):
     def test_only_the_allowed_tools_are_listed_with_the_childs_schemas(self) -> None:
         self.start(30)
         tools = self.client.ask("tools/list", {})["result"]["tools"]
-        self.assertEqual([t["name"] for t in tools], ["browser_navigate", "browser_snapshot"])
+        self.assertEqual([t["name"] for t in tools], ["browser_navigate", "browser_snapshot", "browser_click",
+                                                      "browser_type", "browser_press_key", "browser_navigate_back"])
         self.assertEqual(tools[0]["description"], "the browser_navigate")
         self.assertEqual(tools[0]["inputSchema"]["properties"], {"url": {"type": "string"}})
 
     def test_a_hidden_tool_is_refused_logged_and_never_reaches_the_child(self) -> None:
         self.start(30)
-        for name in ("browser_evaluate", "browser_run_code_unsafe", "nothing"):
+        for name in ("browser_evaluate", "browser_run_code_unsafe", "browser_drag", "nothing"):
             r = self.client.ask("tools/call", {"name": name, "arguments": {"url": "x"}})
             self.assertIn("error", r, name)
             self.assertNotIn("result", r, name)
         self.assertEqual(self.calls_seen(), [])
         lines = self.logged()
         self.assertEqual([(c["tool"], c["isError"]) for c in lines],
-                         [("browser_evaluate", True), ("browser_run_code_unsafe", True), ("nothing", True)])
+                         [("browser_evaluate", True), ("browser_run_code_unsafe", True), ("browser_drag", True),
+                          ("nothing", True)])
+
+    def test_each_acting_tool_is_forwarded_answered_and_logged(self) -> None:
+        self.start(30)
+        for name in ("browser_click", "browser_type", "browser_press_key", "browser_navigate_back"):
+            r = self.client.ask("tools/call", {"name": name, "arguments": {"url": name}})
+            self.assertEqual(r["result"]["content"][0]["text"], "went to " + name)
+        self.assertEqual(self.calls_seen(), ["browser_click", "browser_type", "browser_press_key", "browser_navigate_back"])
+        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()],
+                         [("browser_click", False), ("browser_type", False), ("browser_press_key", False),
+                          ("browser_navigate_back", False)])
+
+    def test_a_navigation_to_anything_but_an_http_or_https_address_is_refused_logged_and_never_reaches_the_child(self) -> None:
+        self.start(30)
+        refused: list[object] = ["javascript:fetch('/press')", "JaVaScRiPt:fetch('/press')", " javascript:alert(1)",
+                                 "java\tscript:alert(1)", "java\nscript:alert(1)", "\x01javascript:alert(1)",
+                                 "data:text/html,<p>x</p>", "file:///etc/passwd", "about:blank", "blob:http://a/b",
+                                 "view-source:http://a/", "chrome://version", "/relative", "127.0.0.1:4321/",
+                                 "http:/one-slash", "", 7, None, ["http://a/"]]
+        for url in refused:
+            r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": url}})
+            self.assertTrue(r["result"]["isError"], url)
+            self.assertIn("only http and https addresses", r["result"]["content"][0]["text"], url)
+        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {}})
+        self.assertTrue(r["result"]["isError"])
+        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": "http://a/"})
+        self.assertTrue(r["result"]["isError"])
+        self.assertEqual(self.calls_seen(), [])
+        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()], [("browser_navigate", True)] * (len(refused) + 2))
+
+    def test_an_http_or_https_address_in_any_case_is_forwarded_cleaned(self) -> None:
+        self.start(30)
+        for url, cleaned in (("http://127.0.0.1:1/", "http://127.0.0.1:1/"), ("HTTPS://a.test/x", "HTTPS://a.test/x"),
+                             ("  hTtP://a.test/\n ", "hTtP://a.test/"), ("ht\ttp://a.te\nst/p\r", "http://a.test/p"),
+                             ("\x00\x1fhttp://a.test/ \x7f", "http://a.test/ \x7f")):
+            r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": url}})
+            self.assertEqual(r["result"]["content"][0]["text"], "went to " + cleaned, repr(url))
+        sent = [m["params"]["arguments"]["url"] for m in self.seen_messages() if m.get("method") == "tools/call"]
+        self.assertEqual(sent, ["http://127.0.0.1:1/", "HTTPS://a.test/x", "hTtP://a.test/", "http://a.test/p",
+                                "http://a.test/ \x7f"])
 
     def test_an_allowed_call_is_forwarded_answered_and_logged_without_its_arguments(self) -> None:
         self.start(30)
@@ -151,7 +194,7 @@ class Layer(unittest.TestCase):
 
     def test_once_the_child_has_exited_every_call_fails_saying_so(self) -> None:
         self.start(30)
-        first = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "exit"}})
+        first = self.client.ask("tools/call", {"name": "browser_click", "arguments": {"url": "exit"}})
         self.assertTrue(first["result"]["isError"])
         again = self.client.ask("tools/call", {"name": "browser_snapshot", "arguments": {}})
         self.assertTrue(again["result"]["isError"])
@@ -161,7 +204,7 @@ class Layer(unittest.TestCase):
     def test_a_call_the_child_does_not_answer_is_cut_at_the_bound(self) -> None:
         self.start(1)
         t = time.monotonic()
-        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "hang"}})
+        r = self.client.ask("tools/call", {"name": "browser_click", "arguments": {"url": "hang"}})
         self.assertLess(time.monotonic() - t, 10)
         self.assertTrue(r["result"]["isError"])
         self.assertIn("did not answer", r["result"]["content"][0]["text"])
@@ -169,7 +212,7 @@ class Layer(unittest.TestCase):
 
     def test_an_answer_after_the_bound_is_dropped_and_the_next_call_gets_its_own(self) -> None:
         self.start(1)
-        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "late"}})
+        r = self.client.ask("tools/call", {"name": "browser_click", "arguments": {"url": "late"}})
         self.assertIn("did not answer", r["result"]["content"][0]["text"])
         after = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "http://a/"}})
         self.assertEqual(after["result"]["content"][0]["text"], "went to http://a/")
@@ -177,7 +220,7 @@ class Layer(unittest.TestCase):
 
     def test_a_late_answer_over_the_line_bound_does_not_fail_the_next_call(self) -> None:
         self.start(1)
-        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "late-huge"}})
+        r = self.client.ask("tools/call", {"name": "browser_click", "arguments": {"url": "late-huge"}})
         self.assertIn("did not answer", r["result"]["content"][0]["text"])
         deadline = time.monotonic() + 30
         while self.browser.child.answers.empty():             # the late line read and dropped before the next call
@@ -188,7 +231,7 @@ class Layer(unittest.TestCase):
 
     def test_a_doubled_answer_is_dropped(self) -> None:
         self.start(30)
-        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "twice"}})
+        r = self.client.ask("tools/call", {"name": "browser_click", "arguments": {"url": "twice"}})
         self.assertEqual(r["result"]["content"][0]["text"], "first")
         for url in ("http://c/", "http://d/"):
             after = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": url}})
@@ -206,7 +249,7 @@ class Layer(unittest.TestCase):
         self.assertEqual(init, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
                                 "serverInfo": {"name": "browser", "version": "1"}})
         self.assertEqual([t["name"] for t in self.client.ask("tools/list", {})["result"]["tools"]],
-                         ["browser_navigate", "browser_snapshot"])
+                         list(bp.ALLOWED))
         self.assertEqual([m["method"] for m in self.seen_messages()],
                          ["initialize", "notifications/initialized", "tools/list"])
 
@@ -218,7 +261,7 @@ class Layer(unittest.TestCase):
 
     def test_an_answer_over_the_line_bound_fails_the_call(self) -> None:
         self.start(30)
-        r = self.client.ask("tools/call", {"name": "browser_navigate", "arguments": {"url": "huge"}})
+        r = self.client.ask("tools/call", {"name": "browser_click", "arguments": {"url": "huge"}})
         self.assertTrue(r["result"]["isError"])
         self.assertIn(str(bp.LINE_BYTES), r["result"]["content"][0]["text"])
         after = self.client.ask("tools/call", {"name": "browser_snapshot", "arguments": {"url": "b"}})
