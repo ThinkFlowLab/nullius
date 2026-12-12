@@ -49,7 +49,7 @@ PORTS = {
         "label": "Browser",
         "family": "agent",
         "summary": "A browser reached through an MCP server Nullius starts.",
-        "kit": None,
+        "kit": "agent-browser-v1",
     },
     "agent.computer/v1": {
         "label": "Computer use",

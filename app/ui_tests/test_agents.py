@@ -301,7 +301,7 @@ process.stdout.write(JSON.stringify(states));
         self.assertIn("Fake agent", card)
         self.assertIn(">1/1</b>", card)
         self.assertIn('<th scope="col">Kit</th>', card)                                              # agent.task/v1's score
-        self.assertEqual(card.count("<b>no kit yet</b>"), 1)                             # agent.browser/v1
+        self.assertNotIn("<b>no kit yet</b>", card)                                       # every port has its kit
         self.assertIn('href="/new-run?standard=fakebench&amp;other=fake"', card)         # a fitting pair opens its recipe
         self.assertNotIn("fakememo", card)                                                # a Module benchmark is not an agent's
 

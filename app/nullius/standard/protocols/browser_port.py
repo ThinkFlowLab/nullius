@@ -1,0 +1,246 @@
+"""The browser port, ``agent.browser/v1``: one headless browser for one unit, served to the agent's session as the MCP
+server ``browser`` on a Unix socket, which the session reaches through ``computer_pipe.py``.
+
+The browser is the pinned Playwright MCP (``playwright``), a child over stdio. The layer is the only server the agent
+sees, and it denies by default: ``tools/list`` shows the tools of ``ALLOWED`` alone, with the child's own names and
+schemas, and a call to any other name is refused without reaching the child. One call reaches the child at a time,
+under the layer's own request ids. Each tool call is one line of the call log: ``{tool, start, end, isError}``.
+
+Bounds: a line either way is at most ``computer_port.LINE_BYTES`` (an answer over it fails its call); a call the child
+does not answer in ``call_seconds`` fails; once the child has exited, every call fails saying so; ``close`` gives the
+child ``CLOSE_SECONDS`` to end its browser before its process group is killed.
+
+Standard library only.
+"""
+from __future__ import annotations
+
+import itertools
+import json
+import os
+import queue
+import signal
+import subprocess
+import sys
+import threading
+import time
+from typing import IO, Optional
+
+from nullius.standard.protocols import computer_port as port
+
+NAME = "browser"
+ALLOWED = ("browser_navigate", "browser_snapshot")
+LINE_BYTES = port.LINE_BYTES
+CALL_SECONDS = 90                                    # above Playwright's own 60 s navigation timeout
+CLOSE_SECONDS = 10
+GONE = object()                                      # the child's output ended
+OVER = object()                                      # a line of the child's over LINE_BYTES
+
+
+class ChildGone(Exception):
+    """The child has exited."""
+
+
+class ChildError(Exception):
+    """The child did not answer a request as it should."""
+
+
+def playwright(install: str, folder: str) -> tuple[list[str], dict[str, str], str]:
+    """The pinned Playwright MCP under ``install``: its command (``node`` found on the child's PATH), environment and
+    working folder, all its files in ``folder``."""
+    home, tmp, out = (os.path.join(folder, n) for n in ("home", "tmp", "out"))
+    for d in (home, tmp, out):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    argv = ["node", os.path.join(install, "node_modules", "@playwright", "mcp", "cli.js"),
+            "--headless", "--isolated", "--browser", "chromium", "--output-dir", out]
+    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": home, "TMPDIR": tmp,
+           "PLAYWRIGHT_BROWSERS_PATH": os.path.join(install, "browsers")}
+    return argv, env, out
+
+
+class Child:
+    """An MCP server over stdio, in a process group of its own; one request at a time."""
+
+    def __init__(self, argv: list[str], env: dict[str, str], cwd: str) -> None:
+        self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, cwd=cwd,
+                                  start_new_session=True)
+        self.answers: queue.Queue[object] = queue.Queue()
+        self.ids = itertools.count(1)
+        self.write_lock, self.gone = threading.Lock(), threading.Event()
+        threading.Thread(target=self._read, name="browser-child", daemon=True).start()
+
+    def _read(self) -> None:
+        out: IO[bytes] = self.p.stdout
+        while True:
+            line = out.readline(LINE_BYTES + 1)
+            if not line:
+                break
+            if len(line) > LINE_BYTES or not line.endswith(b"\n"):
+                while line and not line.endswith(b"\n"):     # the rest of the line, dropped
+                    line = out.readline(LINE_BYTES)
+                self.answers.put(OVER)
+                continue
+            try:
+                m = json.loads(line)
+            except ValueError:
+                m = None
+            if not isinstance(m, dict):
+                sys.stderr.write(f"browser: a line of the browser's server is not a JSON object: {line[:200]!r}\n")
+                continue
+            if "method" in m and "id" in m:              # the child asks: a ping is answered, nothing else is offered
+                try:
+                    self._send({"jsonrpc": "2.0", "id": m["id"], "result": {}} if m["method"] == "ping" else
+                               {"jsonrpc": "2.0", "id": m["id"], "error": {"code": -32601, "message": "not offered"}})
+                except ChildGone:
+                    break
+            elif "id" in m:
+                self.answers.put(m)
+        self.gone.set()
+        self.answers.put(GONE)
+
+    def _send(self, message: dict) -> None:
+        data = port.frame(message)
+        if len(data) > LINE_BYTES:
+            raise ChildError(f"a message to the browser is over {LINE_BYTES} bytes")
+        with self.write_lock:
+            try:
+                self.p.stdin.write(data)
+                self.p.stdin.flush()
+            except (BrokenPipeError, ValueError):
+                raise ChildGone(self.exited())
+
+    def exited(self) -> str:
+        code = self.p.poll()
+        return "the browser's server has exited" + ("" if code is None else f" (code {code})")
+
+    def notify(self, method: str, params: dict) -> None:
+        self._send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    def request(self, method: str, params: dict, seconds: float) -> dict:
+        """The child's answer to one request: its ``result`` or ``error`` message."""
+        while True:                                      # what a call already failed left behind
+            try:
+                stale = self.answers.get_nowait()
+            except queue.Empty:
+                break
+            if stale is GONE:
+                self.answers.put(GONE)
+                break
+        if self.gone.is_set():
+            raise ChildGone(self.exited())
+        rid = next(self.ids)
+        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        deadline = time.monotonic() + seconds
+        while True:
+            try:
+                got = self.answers.get(timeout=max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise TimeoutError(f"the browser did not answer within {seconds:g} s")
+            if got is GONE:
+                self.answers.put(GONE)
+                try:
+                    self.p.wait(1)                       # for its exit code, when it is exiting
+                except subprocess.TimeoutExpired:
+                    pass
+                raise ChildGone(self.exited())
+            if got is OVER:
+                raise ChildError(f"the browser's answer is over {LINE_BYTES} bytes")
+            if isinstance(got, dict) and got.get("id") == rid:
+                return got                               # any other id is a late answer to a call already failed
+
+    def close(self) -> None:
+        """Its input closed, which ends Playwright MCP and its browser; its process group killed past CLOSE_SECONDS."""
+        try:
+            self.p.stdin.close()
+        except BrokenPipeError:
+            pass
+        try:
+            self.p.wait(CLOSE_SECONDS)
+        except subprocess.TimeoutExpired:
+            os.killpg(self.p.pid, signal.SIGKILL)
+            self.p.wait(CLOSE_SECONDS)
+
+
+class Server(port.Server):
+    """The MCP server ``browser`` at ``path`` over a ``Browser``: the computer port's connections, its own methods."""
+
+    def handle(self, m: object, wire: port.Wire) -> Optional[dict]:
+        if isinstance(m, dict) and m.get("jsonrpc") == "2.0" and isinstance(m.get("params", {}), dict) \
+                and "id" in m and port._good_id(m["id"]):
+            params = m.get("params", {})
+            match m.get("method"):
+                case "initialize":
+                    return {"jsonrpc": "2.0", "id": m["id"], "result": {
+                        "protocolVersion": params.get("protocolVersion") or port.PROTOCOL,
+                        "capabilities": {"tools": {}}, "serverInfo": {"name": NAME, "version": "1"}}}
+                case "tools/list":
+                    return {"jsonrpc": "2.0", "id": m["id"], "result": {"tools": self.bridge.tools}}
+        return super().handle(m, wire)
+
+    def call(self, rid: object, params: dict, wire: port.Wire) -> None:
+        name, start = params.get("name"), time.time()
+        wire.opened()
+        if not isinstance(name, str) or name not in self.bridge.allowed:
+            reply = {"jsonrpc": "2.0", "id": rid, "error": {"code": -32602, "message": f"no tool {str(name)[:100]!r}"}}
+            failed = True
+        else:
+            answer = self.bridge.call(name, params.get("arguments", {}))
+            reply = {"jsonrpc": "2.0", "id": rid, **answer}
+            failed = "error" in answer or answer["result"].get("isError") is True
+        data, over = port.bounded(reply)
+        self.record({"tool": name[:100] if isinstance(name, str) else None, "start": start, "end": time.time(),
+                     "isError": failed or over})
+        wire.send(data)
+        wire.answered()
+
+
+class Browser:
+    """One unit's browser: the child started, its handshake done and its allowed tools read, the server up."""
+
+    def __init__(self, argv: list[str], env: dict[str, str], cwd: str, path: str, log: str, call_seconds: float) -> None:
+        self.allowed, self.call_seconds, self.lock = ALLOWED, call_seconds, threading.Lock()
+        self.child = Child(argv, env, cwd)
+        try:
+            self.tools = self._handshake()
+            self.server = Server(self, path, log)
+        except BaseException:
+            self.child.close()
+            raise
+
+    def _handshake(self) -> list[dict]:
+        init = self.child.request("initialize", {"protocolVersion": port.PROTOCOL, "capabilities": {},
+                                                 "clientInfo": {"name": "nullius-browser", "version": "1"}},
+                                  self.call_seconds)
+        if "result" not in init:
+            raise ChildError(f"the browser refused initialize: {json.dumps(init.get('error'))[:300]}")
+        self.child.notify("notifications/initialized", {})
+        tools, cursor = [], None
+        while True:
+            got = self.child.request("tools/list", {"cursor": cursor} if cursor else {}, self.call_seconds)
+            if "result" not in got:
+                raise ChildError(f"the browser refused tools/list: {json.dumps(got.get('error'))[:300]}")
+            tools += got["result"].get("tools") or []
+            cursor = got["result"].get("nextCursor")
+            if not cursor:
+                break
+        shown = [t for t in tools if t.get("name") in self.allowed]
+        missing = sorted(set(self.allowed) - {t["name"] for t in shown})
+        if missing:
+            raise ChildError(f"the browser's server has no {', '.join(missing)}")
+        return shown
+
+    def call(self, name: str, arguments: object) -> dict:
+        """The child's ``result`` or ``error`` for one allowed call, or a failed result of the layer's own."""
+        with self.lock:
+            try:
+                got = self.child.request("tools/call", {"name": name, "arguments": arguments}, self.call_seconds)
+            except (ChildGone, ChildError, TimeoutError) as e:
+                return {"result": {"content": [{"type": "text", "text": str(e)}], "isError": True}}
+        if "error" in got:
+            return {"error": got["error"]}
+        if not isinstance(got.get("result"), dict):
+            return {"result": {"content": [{"type": "text", "text": "the browser's answer had no result"}], "isError": True}}
+        return {"result": got["result"]}
+
+    def close(self) -> None:
+        self.server.close()
+        self.child.close()
