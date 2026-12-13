@@ -173,8 +173,7 @@ contents):
   then takes either way (`--option way=cli`), each with kit scores of its own;
   else `fidelity.command`, carrying `{prompt}`, for fidelity alone.
 - Omit `offers` and `proven`: its ports follow from `start`; `cli conform` writes
-  each kit's score in `proofs.json`, beside the definition, a score and never a
-  gate. Never copy another entry's proof file.
+  each kit's score in `proofs.json`, beside the definition. Never copy another entry's proof file.
 
 Then `cli check` - no problems.
 

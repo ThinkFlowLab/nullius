@@ -165,7 +165,7 @@ See `docs/standard.md`, "Native capabilities and composition".
    `options` as an agent's, the agents' settings (`reasoning_effort`) among
    them when it calls a model. Omit `offers` and `proven`: its port follows from
    its `kind`; `cli conform` writes its kit's score in `proofs.json`, beside the
-   definition, a score and never a gate. Never copy another entry's proof file.
+   definition. Never copy another entry's proof file.
 5. `cli check` - no problems.
 
 ## 3. Prove
