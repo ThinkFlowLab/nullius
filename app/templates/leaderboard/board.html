@@ -80,7 +80,7 @@
 <dialog class="std-how lb-scoring" id="lb-scoring" aria-labelledby="lb-scoring-h" data-csrf="{{ csrf_token() }}">
   <div class="std-how-head"><h2 id="lb-scoring-h">Scoring</h2><button type="button" class="std-how-x" id="lb-scoring-close" aria-label="Close" data-scoring-close><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   {% if board.suites %}<div class="lb-scoring-row"><h3>Suite</h3>
-    <select data-suite aria-label="Suite"><option value="">None</option>{% for s in board.suites %}<option value="{{ s.id }}"{{ ' selected' if s.id == board.suite }}>{{ s.name }}</option>{% endfor %}</select></div>{% endif %}
+    <select data-suite aria-label="Suite"><option value="none"{{ ' selected' if not board.suite }}>None</option>{% for s in board.suites %}<option value="{{ s.id }}"{{ ' selected' if s.id == board.suite }}>{{ s.name }}</option>{% endfor %}</select></div>{% endif %}
   <div class="lb-scoring-row"><h3>Tasks</h3>
     <div class="seg-toggle" aria-label="Tasks">{% for value, text in [('shared', 'Shared'), ('every', 'Every task')] %}<button type="button" data-set="tasks" value="{{ value }}" aria-pressed="{{ 'true' if board.tasks == value else 'false' }}">{{ text }}</button>{% endfor %}</div></div>
   <div class="lb-scoring-row"><h3>Agents never run</h3>

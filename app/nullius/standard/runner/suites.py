@@ -112,6 +112,9 @@ def load(root: Optional[str] = None) -> Tuple[List[dict], List[str]]:
         if key in benchmarks:                    # else a recipe or a command naming the benchmark would run the suite
             bad.append(f"suite {key}: a benchmark has this key: give the suite another")
             continue
+        if key == "none":                        # the Leaderboard's word for no suite
+            bad.append("suite none: this key means no suite: give the suite another")
+            continue
         try:
             out += _read(folder, key)
         except (OSError, ValueError) as e:

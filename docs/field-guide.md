@@ -346,6 +346,8 @@ the page, and the command's text, give its definition.
 dialog, `--suite KEY@VERSION` on the command, *Leaderboard* on the suite's
 page), the board counts the tasks of its list alone, whichever run of the
 workspace evaluated them: a run of the same tasks outside the suite counts.
+By default it is the suite version the workspace's runs ran last; *None*
+(`none`) is the whole board.
 
 - The *Suite* line counts every task of the suite, whatever is hidden, the
   view, the axes or the other rows. A member a suite run records as Unsupported

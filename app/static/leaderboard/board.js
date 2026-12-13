@@ -620,7 +620,7 @@
       else all.filter(b=>!b.checked).forEach(b=>q.append(name,b.value));
     });
     /* another suite is other rows: the agents named are left */
-    if(suite&&suite.value!==data.suite){q.delete('row');if(suite.value)q.set('suite',suite.value);else q.delete('suite');}
+    if(suite&&suite.value!==(data.suite||'none')){q.delete('row');q.set('suite',suite.value);}
     return q;
   }
   /* each tab counts its ticked boxes; Apply waits for a draft that differs from the board, and for every weight to be a number */
