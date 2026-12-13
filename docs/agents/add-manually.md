@@ -123,8 +123,8 @@ nullius standard new agent another-agent
 | A CLI that takes a prompt | `start.command` with `{prompt}` | Task, workspace and search |
 | Its MCP servers | `{mcp}` in each command: a JSON file, `{"mcpServers": {name: {command, args, env}}}` | Tools and a desktop too |
 | A later prompt of the session | `start.resume` with `{prompt}` | A conversation too |
-| Both | `start.acp` and `start.command` | Either: `--option way=cli` picks the CLI; with none, ACP, or the CLI when only it can run the benchmark. Each way has kit scores of its own, the CLI's under `proven.cli` |
-| A way whose own code drops a port | `lacks`, per way, from its source: `{"acp": ["agent.tools/v1"]}` (an adapter that never passes MCP servers on); a version may say its own, `{}` for none | All but those, that way. Never from a kit's score |
+| Both | `start.acp` and `start.command` | Either: `--option way=cli` picks the CLI; by default ACP, or the CLI when only it fits. Each way has kit scores of its own, the CLI's under `proven.cli` |
+| A way whose own code drops a port | `lacks`, per way, read in its source: `{"acp": ["agent.tools/v1"]}`; a version's own replaces it, `{}` for none | All but those, that way. Never set from a kit's score |
 
 ```json title="agent.json · a command entry point (mini-swe-agent)"
 {

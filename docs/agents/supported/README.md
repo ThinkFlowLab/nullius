@@ -22,7 +22,7 @@ Every agent in the catalogue, each version's kit scores, and the benchmarks it f
 | [SWE-agent](swe-agent.md) | `swe-agent` | Princeton’s software engineering agent with its upstream tool bundles. | its CLI | repository | MIT |
 | [Terminus 2](terminus-2.md) | `terminus-2` | Harbor's terminal agent, used by Terminal-Bench. | its CLI | PyPI | Apache-2.0 |
 
-- ACP (`start.acp`) takes every port; a CLI (`start.command` with `{prompt}`) task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`; either way less the ports its own code drops (`lacks`, read in its pinned source). An agent with both runs either way (`--option way=cli`; with none, ACP, or its CLI when only that can), each way with kit scores of its own.
+- ACP (`start.acp`) takes every port; a CLI (`start.command` with `{prompt}`) task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`; either way less the ports its own code drops (`lacks`). An agent with both runs either way (`--option way=cli`; by default ACP, or the CLI when only it fits), each way with kit scores of its own.
 
 ### Kit scores
 

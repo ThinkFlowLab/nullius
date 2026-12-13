@@ -31,13 +31,10 @@ Then [read its results](results.md).
 | Where | **Hosts**: this machine or Settings hosts. **Sandboxes**: Boat VMs, within the account’s sizes and capacity. Choose isolation where available; VM benchmarks keep their own VM provider. In containers, **Network** narrows what the benchmark grants a unit and turns agents' web tools off ([a network tier](cli/run.md#a-network-tier)); not with an Original setup |
 | Review | One row per decision and the prerequisites. **Run** |
 
-**Evaluates** identifies the benchmark's primary subject: Models, Agents or Modules.
-A Models benchmark can still offer compatible agents in **Setup**.
-Setup hides incompatible agents and Modules. Kit scores, including zero or not
-run, do not hide compatible choices.
-For agents with both interfaces, a new choice uses ACP when it fits, otherwise
-CLI. Interface offers only compatible ways; an explicit saved choice stays for
-Review to validate. One interface must fit every selected suite member.
+**Evaluates**: Models, Agents or Modules. A Models benchmark may still offer agents.
+**Setup** offers only the agents and Modules that fit.
+An agent with ACP and a CLI: ACP when it fits, else the CLI. A saved choice stays; Review checks it.
+In a suite, one way must fit every selected member.
 
 Original setups run on local processes or in Docker; Docker changes isolation only.
 A unit whose credential is unset is **not run**; an unset credential the driver
@@ -113,7 +110,7 @@ and Delete work only from a browser on the application host.
 | Docker or Podman | Must answer `ps`, or the run stops before it starts |
 | Stop | Ends the current part (exit 130), records `stopped`; the next part never starts. `stopping` until its host answers |
 | Copy back | A host run whose job three copies in a row could not fetch reads `failed`, with rsync's words. **Copy back**, on its job page, copies it again |
-| Run again | On a suite's launch once its runs have ended, while a member has no job: the suite's command again in each run, where it ran, with the same names. A member whose job's `config.json` is there is skipped; finish one from its job page. On a host, the run takes the current definitions; proofs it wrote stay |
+| Run again | On a suite's launch once its runs have ended, while a member has no job: the suite's command again in each run, where it ran, with the same names. A member whose job's `config.json` is there is skipped; finish one from its job page. On a host, with the current definitions, its proofs kept |
 | Delete launch | Once every run of the launch has ended. Deletes each run's `<RUNS_DIR>/<name>/` (a shard per machine included), every job of the launch, their judgements unless a copy of a job is found under another run or a workspace's root, or one of those roots cannot be read, and each run's copy on its host when ticked. A run still going, copying its job back, or with a job being rerun is refused: stop it first. Its files that cannot be removed wait in `<RUNS_DIR>/.deleting/` and go at the next start. One stopping on a host that has not answered the Stop goes from this machine only; its host copy stays. A launch with jobs from elsewhere has no Delete |
 | Restart of Nullius | Reattaches; the job goes back into the workspace it started in, under the name a rename gave it, while that workspace exists, without opening it. The workspace open before the restart opens again. One process follows a runs folder: a second `nullius serve` on it stops with a message |
 | Cannot run from the page | Generated tasks and custom agents are not supported by Run |
@@ -126,19 +123,16 @@ One Run of [`nullius standard run SUITE@VERSION PARTICIPANT`](cli/run.md#a-suite
 
 | Stage | For a suite |
 | --- | --- |
-| Dataset | All members start selected. Toggle a member, **Select all**, or **Unselect all**. Choose at least one to run. Drafts and saved recipes keep the selection; old recipes without one take every member. Each selected member keeps the suite's pin and task list |
-| Setup | Agent and Module choices support every selected member. Changing members removes newly incompatible choices; opening a saved recipe keeps its choices. Fixed Original/model members demand no participant ports. Explicit CLI and saved partial runs remain valid; Review says each `unsupported` member with why |
+| Dataset | Every member by default; at least one. A saved recipe keeps the selection; one without takes every member. A member keeps the suite's pin and task list |
+| Setup | Agents and Modules that fit every selected member; a member run by its own procedure needs no port. Editing members drops a choice that no longer fits. A saved recipe keeps its choices; Review says each `unsupported` member with why |
 | Model | One model for every member, sent as its provider serves it (`openai/gpt-4.1-mini` on OpenRouter). A judge when a member is judged, as a judged benchmark offers it: it reaches only the judged members; empty, each its own official one |
 | Limits | The spending cap is each selected member's, for each participant: a suite spends up to participants x selected members x cap. The task limit is each selected member's. No task set, start or benchmark option: a saved recipe that holds one is refused |
 | Where | Review lists the selected members' prerequisites. One that only some members need does not hold Run: Review says it on their rows, each fails as it starts, and the others run |
 
-**Run again** keeps the selection. Members left out are unmeasured on the suite's
-Leaderboard; its score still uses the whole suite's task count.
+**Run again** keeps the selection. A member left out stays [unmeasured](field-guide.md#leaderboard) on the suite's board.
 
-Member cards and `nullius standard list` show the included tasks' Leaderboard
-capabilities and domains, checked at the member's pin. Unchecked task labels
-are omitted and noted; missing labels do not imply that a task lacks a capability
-or domain.
+Member cards and `nullius standard list` show the capabilities and domains of the
+member's tasks, from labels checked at its pin; unchecked ones are left out, with a note.
 
 ## Harbor
 
