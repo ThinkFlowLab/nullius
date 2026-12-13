@@ -19,7 +19,7 @@ not a sandbox - what an agent runs, it runs as the user (``docs/standard.md``,
 "Safety"). ``docker``: the agent or the Module in a container of its own on
 an internal network with the unit's relay beside it (``container``); an
 own-image task may grant a public-address proxy with ``internet: true``, and
-an agent whose environment declares ``network`` gets a public web proxy.
+an agent whose environment declares ``network`` gets a public web proxy by default.
 On docker the agent's or Module's packages are installed in the base image, on the libc and tools its container runs on.
 A third, ``boat``: the agent's or Module's process alone in a Boat VM of
 its own, its relay still here, reached through the VM's tunnel (``boat.Backend``);
@@ -2447,7 +2447,7 @@ class Run:
         return None
 
     def first_probe(self) -> bool:
-        """True once a run: its first unit checks the public web proxy's route,
+        """True once a run: its first unit checks its route to the public web,
         the check before the run having found the public web reachable."""
         with _PROBED:
             first = not getattr(self, "_probed", False)
@@ -2702,6 +2702,7 @@ class Run:
                             servers=self.agent_servers(env_def) if network_requirements.keeps_licences(tier) else [], doors=doors, hosts={**(door.hosts if door else {}), **role_hosts} or None,
                             ledger=self.ledger_file(), serving=getattr(self, "serving", None), max_calls=self.max_calls, upstreams=upstreams,
                             **keep, timeout=self.call_seconds if self.call_seconds != relay.TIMEOUT else None,
+                            allow_direct=not own and not tier,
                             network_probe=probe, probe_now=bool(probe) and not tier and self.first_probe())
         rl.mcp_listeners = listeners
         try:

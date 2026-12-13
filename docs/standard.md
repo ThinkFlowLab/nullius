@@ -168,11 +168,11 @@ The container backend (`--backend container`) is the isolation, and needs no suc
 | --- | --- |
 | One base image | `nullius/base:<hash>`: Ubuntu 24.04, git, python3, curl, CA certificates, tmux, Node 22 and uv, pinned by digest. Environments are layers on it ([Per-task environments](#per-task-environments)), or each task's own image ([Own images](#own-images)) |
 | The agent's or Module's install | Made in the base image, with the image's Node and uv, into the install folder mounted at its own path. This machine's proxy and package index variables are passed on. Upstream clones use git on this machine, with its credentials. A new base image installs every agent again; older folders stay until removed. The machine needs no Node or uv for the agent |
-| The agent's container | Runs as you, no capabilities, only on the unit's internal network: no route out. Read-write: the unit's workspace and home, the MCP call log folder. Read-only, at its path here: the agent's install and definition folder, its MCP servers' files. Never `app/` (refused), the benchmark's folder or upstream |
+| The agent's container | Runs as you, no capabilities, on an internal network by default. Read-write: the unit's workspace and home, the MCP call log folder. Read-only, at its path here: the agent's install and definition folder, its MCP servers' files. Never `app/` (refused), the benchmark's folder or upstream |
 | The relay is a sidecar | On that network as `relay`, and on the default bridge: the model route, `http://relay:8080/<unit>/v1` (an own-image task may also grant the public-address proxy with `internet: true`); its port on 127.0.0.1 for the driver. The key reaches the relay's container only. It stays readable in that container until it stops. `docker inspect` does not show it, and it is never in the agent's environment, files or mounts |
-| Public web | Only for an agent whose environment declares `network`: an `agent-egress` proxy on the unit's network, to public addresses only ([Public web requirements](#public-web-requirements)) |
+| Public web | Only for an agent whose environment declares `network`: by default an `agent-egress` proxy on the unit's network, to public addresses only ([Public web requirements](#public-web-requirements)) |
 | A run's tier | `run --network` narrows what the benchmark grants a unit, for one run: [A network tier](cli/run.md#a-network-tier) |
-| A model server on this machine | An endpoint on its loopback (`http://localhost:11434/v1`) is reached by the relays as `host.docker.internal`. The agents' internal networks do not reach it |
+| A model server on this machine | An endpoint on its loopback (`http://localhost:11434/v1`) is reached by the relays as `host.docker.internal`. The default internal networks do not reach it |
 | Cleanup | Everything a unit starts is labelled `nullius.job=<job>` and removed when it ends, after an error too; the run sweeps the label. On Podman, `nullius-bridge` stays for the next run |
 
 Through Podman's Docker API (a docker CLI with `DOCKER_HOST` at `podman system service`'s socket), Nullius runs docker and needs `netns = "bridge"`, a DNS-enabled `default_network`, and `userns` at its default in `containers.conf`: with `keep-id`, a container's root is a sub-uid and cannot write the unit's folders.
@@ -358,7 +358,15 @@ An environment declares `"network": {"access": "public", "probe": "<an HTTPS URL
 | Backend | |
 | --- | --- |
 | Any | The probe must answer before any unit, or the run is refused |
-| container | Each unit gets an HTTP(S) proxy to public addresses only; its tools must honour the proxy variables. The first unit also probes through its proxy; a failed probe is its setup error |
+| container | By default each unit gets an HTTP(S) proxy to public addresses only; its tools must honour the proxy variables. The first unit also probes through its proxy; a failed probe is its setup error |
+
+For tools that resolve public names themselves, set `NULLIUS_ALLOW_DIRECT_EGRESS=1` on the runner for one run.
+Only agents with the public web requirement on the base image or a layer on it can use direct DNS and outbound connections.
+Any `--network` tier, a task's own image, a server door or a licence forwarder keeps the proxy.
+The first unit still probes its route. Model calls still use the relay.
+
+Direct access has no proxy filtering or proxy log. Use only on an isolated runner with external network controls
+that block private destinations, host services and cloud metadata. Unset the variable to restore the default.
 
 ### Docker Original setups
 
