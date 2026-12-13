@@ -290,7 +290,7 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
                 controls=[{"key": c, "label": definitions.CONTROL_LABEL[c], "source": "nullius", "from": "Each member's own check.",
                            "expect": {}, "must": ""} for c in definitions.CONTROLS if any(g["bench"] and definitions.control(g["bench"], c) for g in rows)],
                 judged=bool(judges), judge=", ".join(dict.fromkeys(j["model"] for j in judges)),
-                judge_retired=bool(retired), simulator="each member's own" if any(of(g).get("simulator") for g in rows) else "",
+                judge_retired=bool(retired), simulator="each member's own" if any(definitions.simulator_of(of(g), m["dataset"]) for g in rows for m in g["members"]) else "",
                 datasets=[{"id": m["id"], "label": of(g)["label"] + (f" · {label_of(g, m)}" if several(g) else ""), "summary": "",
                            "units": len(m["units"]), "judge": "", "environment": "", "subset_of": "", "controls": [], "selections": [],
                            "proofs": {}, "failed": {}, "sets": [], "labels": labels[m["id"]]} for g in rows for m in g["members"]],
@@ -953,7 +953,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             if pk.get("setup"):
                 who = f"{b['label']} · {who}"
             add("model", f"{providers.label(provider)} does not serve what {who} speaks: choose another provider.")
-    for role_, used_ in (("judge", judges), ("simulator", bool(b.get("simulator")) and any(not p["control"] for p in picks))):
+    # a user simulator only where a chosen dataset's user is played (definitions.simulator_of)
+    simulates = any(definitions.simulator_of(b, x) for x in dss or [None])
+    simulated = simulates and any(not p["control"] for p in picks)
+    for role_, used_ in (("judge", judges), ("simulator", simulated)):
         on_ = prov(role_)
         if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]):
             add("model", f"{providers.label(role_choice.get(role_, on_))} does not serve what {b['label']}'s {SERVED_LABEL[role_]} speaks: choose another provider.")
@@ -1170,8 +1173,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if (share or per_unit) and unpriced is not None:
         # the models each job names as it sends them, read where its run reads them (ledger.models): each
         # dataset with each choice, the dataset's own embeddings
-        sim = b.get("simulator")
-        called = [m for x in dss for judge in [definitions.judge_of(b, x)] for p in picks for m in ledger.models(
+        called = [m for x in dss for judge, sim in [(definitions.judge_of(b, x), definitions.simulator_of(b, x))] for p in picks for m in ledger.models(
             p["o"], None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
             (judge_model or providers.official_as(judge, prov("judge"))) if judge else judge_model if judges else None,
             (sim_model or providers.official_as(sim, prov("simulator"))) if sim else None,
@@ -1185,13 +1187,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             limits.of(t)
     except ValueError as e:
         add("where", f"{e}: fix it in Settings.")
-    sim_def = b.get("simulator")
-
     def sent_of(d: dict, p: dict) -> Dict[str, Optional[str]]:
         """Each model field's model as the job of ``p`` on dataset ``d`` sends it; None where it has none (a control has no model of its own)."""
         return {"model": None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
                 "judge": (judge_model or providers.official_as(judge_def, prov("judge"))) if (judge_def := definitions.judge_of(b, d)) else judge_model if judges else None,
-                "simulator": (sim_model or providers.official_as(sim_def, prov("simulator"))) if sim_def else None}
+                "simulator": (sim_model or providers.official_as(sim_def, prov("simulator"))) if (sim_def := definitions.simulator_of(b, d)) else None}
 
     def called_of(d: dict, p: dict) -> List[str]:
         s = sent_of(d, p)
@@ -1261,7 +1261,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model", f"Served by: no job of this recipe calls {roles[role]}; leave it empty.")
     # the roles whose own provider a job calls: their keys are the run's too (execution.Plan.roles)
     out["roles"] = {r: c for r, c in role_choice.items()
-                    if (judges if r == "judge" else bool(b.get("simulator")) and any(not p["control"] for p in picks))}
+                    if (judges if r == "judge" else simulated)}
     nouns = bench_nouns = (b.get("units") or {}).get("nouns", "units")   # a dataset's count is always the benchmark's
     if picks and all(p.get("setup") for p in picks):          # only setups: a unit is theirs (a conversation)
         nouns = picks[0]["o"]["units"]["nouns"]
@@ -1310,8 +1310,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                  *(["--max-calls", str(calls)] if calls and spends(p) and o.get("_kind") != "module" else []),
                  *(["--exchanges", keep] if keep != exchanges.DEFAULT else []),
                  *(["--exchanges-max-mb", str(keep_mb)] if keep_mb != exchanges.MAX_MB else []),
-                 *(["--simulator-model", sim_model] if sim_model and not p["control"] else []),
-                 *(["--simulator-provider", out["roles"]["simulator"]] if "simulator" in out["roles"] and not p["control"] else []),
+                 *(["--simulator-model", sim_model] if sim_model and not p["control"] and definitions.simulator_of(b, d) else []),
+                 *(["--simulator-provider", out["roles"]["simulator"]] if "simulator" in out["roles"] and not p["control"] and definitions.simulator_of(b, d) else []),
                  *(["--judge-model", judge_model] if judge_model else []),
                  *(["--judge-provider", out["roles"]["judge"]] if "judge" in out["roles"] else []),
                  "--name", job_of(d, p, index), *[w for k, v in given.items() for w in ("--option", f"{k}={v}")],
@@ -1405,7 +1405,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                      [STEP["model"], "Model", "none: a control calls no model" if keyless and all(p["control"] for p in listed)
                       else (f"{providers.label(agent_choice)} · " if provider in PROVIDERS else "")
                       + ((model or "not chosen") if not listed or any(not p["control"] for p in listed) else ", ".join(p["o"]["sent"] for p in picks if p.get("setup")) or "the judge only")
-                      + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if b.get("simulator") else "")
+                      + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if simulates else "")
                       + (f" on {providers.label(out['roles']['simulator'])}" if "simulator" in out["roles"] else "")
                       + (f" · judge {judge_model or official['judge']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") else "")
                       + (f" · {b['score']['experiment_judge']['label']} {judge_model} (experiment)" if judges and not (b.get("score") or {}).get("judge") else "")

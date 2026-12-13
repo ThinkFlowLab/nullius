@@ -100,7 +100,10 @@
   },
   "simulator": {
     "model": "anthropic/claude-opus-4.6",
-    "says": "the simulated user of the multi-turn tasks: the upstream's UserAgent with the task's persona, temperature 0.7"
+    "says": "the simulated user of the multi-turn tasks: the upstream's UserAgent with the task's persona, temperature 0.7",
+    "datasets": [
+      "multi_turn"
+    ]
   },
   "score": {
     "kind": "pass",

@@ -888,7 +888,8 @@ def boat_credentials(a, bench, other, vals) -> dict:
         base, key = run.provider_endpoint(a.provider, run_env(a.provider) if a.from_run else os.environ)
         out.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=base)
     for role, p in (("judge", getattr(a, "judge_provider", None) if judged else None),
-                    ("simulator", getattr(a, "simulator_provider", None) if bench.get("simulator") and other["_kind"] != "control" else None)):
+                    ("simulator", getattr(a, "simulator_provider", None) if definitions.simulator_of(bench, getattr(a, "dataset", None))
+                     and other["_kind"] != "control" else None)):
         if p:
             base, key = run.provider_endpoint(p, run_env(p, os.environ, role) if a.from_run else os.environ)
             out.update(zip(providers.role_vars(role), (key, base)))
@@ -938,7 +939,7 @@ def _boat_units(a, b, other) -> int:
     # Saved price overrides belong to the launching profile, not the fresh VM.
     needs = definitions.option_needs(b, vals)
     models = [a.model, other.get("sent"), a.judge_model or providers.official_as((definitions.judge_of(b, next((x for x in b["datasets"] if x["id"] == ds), None)) or {"model": ""}), a.judge_provider or a.provider),
-              a.simulator_model or providers.official_as((b.get("simulator") or {"model": ""}), a.simulator_provider or a.provider),
+              a.simulator_model or providers.official_as((definitions.simulator_of(b, ds) or {"model": ""}), a.simulator_provider or a.provider),
               *[providers.served_as(m, a.provider) for m in needs["embeddings"] + needs["reranker"]]]
     explicit = prices(a.price)
     for model, row in price_list.given(models, price_list.table()).items():

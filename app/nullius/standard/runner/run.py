@@ -1017,15 +1017,15 @@ class Run:
         role_env = dict(role_env or {})
         asked = {r: p for r, p in (("judge", judge_provider), ("simulator", simulator_provider))
                  if p and (p != provider or r in role_env)}
-        # A benchmark whose user a model plays: its driver's turns ask that model the same way, on <tag>-simulator.
-        # A control holds no conversation, so it never asks it.
-        sim = bench.get("simulator")
-        self.simulator_model = (simulator_model or providers.official_as(sim, asked.get("simulator", provider))) if sim else None
         # A control (definitions.control) calls no model: its run needs a key only for the benchmark's judge.
         ds = [d for d in bench["datasets"] if dataset in (None, d["id"])]
         if not ds:
             raise BenchmarkRefused(f"{bench['label']} has no dataset {dataset!r}: {[d['id'] for d in bench['datasets']]}")
         self.ds = ds[0]
+        # A benchmark whose user a model plays, on this dataset: its driver's turns ask that model the same way, on
+        # <tag>-simulator. A control holds no conversation, so it never asks it.
+        sim = definitions.simulator_of(bench, self.ds)
+        self.simulator_model = (simulator_model or providers.official_as(sim, asked.get("simulator", provider))) if sim else None
         # A benchmark scored by a model: the dataset's official judge, or the one asked for; its calls go through the relay
         # on a route of their own (<tag>-judge), recorded beside the unit's and never counted as the agent's.
         # The official one is written as its maker spells it; the run's provider may spell it otherwise.

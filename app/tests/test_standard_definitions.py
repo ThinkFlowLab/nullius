@@ -158,6 +158,18 @@ class Problems(unittest.TestCase):
         self.assertEqual([definitions.judge_of(d, x)["model"] for x in d["datasets"]], ["claude-opus-4.6", "gpt-4o"])
         self.bad(BENCH, "benchmark", lambda d: d["datasets"][0].update(judge=own), "datasets[0].judge")
 
+    def test_a_simulator_may_play_the_user_of_some_datasets_alone(self):
+        sim = {"model": "claude-opus-4.6", "says": "a customer"}
+        d = dict(BENCH, needs=["agent.conversation/v1"], datasets=[BENCH["datasets"][0], {"id": "talk", "units": 1}])
+        for scope, want in ((None, ["claude-opus-4.6", "claude-opus-4.6"]), (["talk"], [None, "claude-opus-4.6"])):
+            x = dict(d, simulator=dict(sim, **({"datasets": scope} if scope else {})))
+            self.assertEqual(definitions.problems(x, "benchmark"), [])
+            self.assertEqual([(definitions.simulator_of(x, ds) or {}).get("model") for ds in x["datasets"]], want)
+            self.assertEqual(definitions.simulator_of(x, "talk"), definitions.simulator_of(x), "by id; none given, the benchmark's")
+        for scope in ([], ["gone"], ["talk", "talk"], "talk", [1]):
+            with self.subTest(scope=scope):
+                self.bad(d, "benchmark", lambda y: y.update(simulator=dict(sim, datasets=scope)), "simulator.datasets")
+
     def test_an_example_is_marked_true_or_false_on_an_agent_or_a_feature(self):
         self.assertEqual(definitions.problems(dict(AGENT, example=True), "agent"), [])
         self.bad(AGENT, "agent", lambda d: d.update(example="yes"), "example: true or false")

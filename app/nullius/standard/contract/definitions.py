@@ -1373,6 +1373,14 @@ def judge_of(bench: dict, dataset: Optional[dict] = None) -> Optional[dict]:
     return ((dataset or {}).get("judge") or judge) if judge else None
 
 
+def simulator_of(bench: dict, dataset=None) -> Optional[dict]:
+    """The official simulated user of a benchmark whose user a model plays, on one of its datasets (a dataset or its
+    id): None on one its ``simulator.datasets`` leaves out. No dataset: the benchmark's, whichever dataset calls it."""
+    sim = bench.get("simulator")
+    ds = dataset.get("id") if isinstance(dataset, dict) else dataset
+    return sim if sim and (not ds or "datasets" not in sim or ds in sim["datasets"]) else None
+
+
 def environment_of(bench: dict, unit_setup: Optional[dict], dataset: Optional[dict] = None) -> Tuple[Optional[str], Optional[dict]]:
     """The environment a unit runs in: the one its setup names
     (``environment``), else its dataset's default, else none - the base image.
@@ -2076,6 +2084,11 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("simulator: only a benchmark that needs agent.conversation/v1 or agent.computer/v1 has a user to simulate")
             elif "agent.conversation/v1" not in needs and not (d.get("driver") or {}).get("task_given"):
                 bad.append("simulator: a desktop benchmark needs driver.task_given to receive its route")
+            elif "datasets" in sim and (not isinstance(sim["datasets"], list) or not sim["datasets"]
+                                       or not all(isinstance(x, str) for x in sim["datasets"]) or len(set(sim["datasets"])) < len(sim["datasets"])
+                                       or not set(sim["datasets"]) <= {
+                    x.get("id") for x in (ds if isinstance(ds, list) else []) if isinstance(x, dict)}):
+                bad.append("simulator.datasets: the ids of the datasets whose user it plays, each once; omitted, every dataset's")
             bad += _served_as("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)

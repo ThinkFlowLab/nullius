@@ -1484,6 +1484,14 @@ class RunTest(unittest.TestCase):
         typed = run.Run(b, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp,
                         judge_model="anthropic/claude-x", simulator_model="openai/gpt-5")
         self.assertEqual((typed.judge_model, typed.simulator_model), ("anthropic/claude-x", "openai/gpt-5"))   # what was typed goes as typed
+        # a simulator scoped to other datasets: this one's run asks none, and refuses its own provider
+        scoped = dict(b, simulator=dict(b["simulator"], datasets=["talk"]), datasets=b["datasets"] + [{"id": "talk", "units": 1}])
+        for ds, want in (("all", None), ("talk", "openai/gpt-4.1-2025-04-14")):
+            r = run.Run(scoped, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp, dataset=ds)
+            self.assertEqual(r.simulator_model, want)
+        with self.assertRaisesRegex(run.Refused, "--simulator-provider: .* has no user simulator"):
+            run.Run(scoped, o, model="m", provider="openrouter", env=dict(env, OPENAI_API_KEY="k"), unsandboxed=True,
+                    jobs_root=self.tmp, dataset="all", simulator_provider="openai")
 
     def test_an_experiment_judge_runs_only_as_the_model_the_run_names(self):
         b = definitions.get("benchmark", "fakebench", ROOT)

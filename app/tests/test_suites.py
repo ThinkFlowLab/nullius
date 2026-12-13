@@ -239,6 +239,8 @@ class ThePlan(Scratch):
             with self.subTest(b=b["key"], who=who, judge=judge):
                 self.assertEqual(suites.roles(b, "all", who, judge), want)
         self.assertEqual([r["roles"] for r in suites.plan(self.suite(MEMBERS), self.defs, "fake")["runs"]], [[], [], ["judge"]])
+        scoped = dict(bench, simulator={"model": "gpt-4.1", "datasets": ["more"]})   # its user is played on one dataset
+        self.assertEqual([suites.roles(scoped, ds, "fake") for ds in ("all", "more")], [[], ["simulator"]])
 
     def test_a_member_that_takes_no_agent_runs_its_own_procedure_or_is_unsupported_when_it_cannot(self):
         s = self.suite(MEMBERS, settings={"fakejudged": {"setup": "model", "bench_options": {"mode": "x"}}})

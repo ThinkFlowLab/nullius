@@ -202,12 +202,12 @@ def member_labels(s: dict, benches: List[dict]) -> Dict[str, dict]:
 def roles(b: dict, dataset: str, who: str, judge_model: str = "") -> List[str]:
     """The roles besides the participant's that a run of ``b``'s ``dataset`` by ``who`` calls a model for, as ``run``
     reads them: ``judge`` (its dataset's judge, a retired one only when named, an experiment judge only when named) and
-    ``simulator`` (a model playing its user, never asked by a check). A suite passes ``--judge-*`` and
+    ``simulator`` (a model playing its user on that dataset, never asked by a check). A suite passes ``--judge-*`` and
     ``--simulator-*`` to these members alone: ``run`` refuses a role's provider of a benchmark without that role."""
     j = definitions.judge_of(b, next((d for d in b["datasets"] if d["id"] == dataset), None))
     judged = bool(j) and (judge_model or not j.get("retired") or who not in definitions.CONTROLS) \
         or bool(judge_model and (b.get("score") or {}).get("experiment_judge"))
-    return [r for r, on in (("judge", judged), ("simulator", bool(b.get("simulator")) and who not in definitions.CONTROLS)) if on]
+    return [r for r, on in (("judge", judged), ("simulator", bool(definitions.simulator_of(b, dataset)) and who not in definitions.CONTROLS)) if on]
 
 
 # the command's options a suite refuses
