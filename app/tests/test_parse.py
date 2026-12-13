@@ -1,6 +1,4 @@
-"""Tests for the job-directory parser.
-
-Fixtures are built in temp dirs from the two result.json / config.json shapes
+"""Fixtures are built in temp dirs from the two result.json / config.json shapes
 Harbor actually writes — see harbor/src/harbor/models/{trial,job}/result.py.
 """
 

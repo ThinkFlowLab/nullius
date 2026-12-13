@@ -124,6 +124,13 @@ class BenchmarksList(PageCase):
             for n in (53, 86, 26):
                 self.assertIn(f"Tasks {n}", page)
 
+    def test_group_headings_do_not_skip_a_level(self):
+        for html in (self.html, self.get("/benchmarks?view=table")):
+            heads = re.findall(r'<h([1-3])(?: aria-level="(\d)")?', re.sub(r'(?s)<dialog.*?</dialog>', '', html))
+            levels = [int(lv or tag) for tag, lv in heads]
+            self.assertEqual(levels[0], 1)
+            self.assertTrue(all(b - a <= 1 for a, b in zip(levels, levels[1:])), levels)
+
     def test_every_listed_benchmark_is_a_card_opening_its_page(self):
         cat = catalog.load()
         keys = re.findall(r'<a class="card-link" href="/benchmarks/([^"]+)"', self.html)

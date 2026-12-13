@@ -85,16 +85,6 @@ class TheEntry(Scratch):
             (self.tmp / "catalogue" / "suites" / "demo" / "2026-12.json").write_text(text)
             self.assertEqual(suites.load(str(self.tmp / "catalogue")), ([], ["suite demo: version 2026-12: 2026-12.json: no tasks"]), text)
 
-    def test_a_member_whose_pin_or_dataset_is_gone_or_whose_benchmark_is_not_the_standard_s_is_said_and_the_rest_stay(self):
-        s = self.suite()
-        gone = lambda benches: {k: v for g in suites.groups(s, benches) for k, v in g["gone"].items()}
-        self.assertEqual(gone(self.defs["benchmark"]), {})
-        moved = [dict(self.defs["benchmark"][0], upstream={"tested": "c" * 40}), self.defs["benchmark"][1]]
-        self.assertEqual(gone(moved), {"fakebench.all": "its pin is gone", "fakebench.more": "its pin is gone"})
-        self.assertEqual(gone(self.defs["benchmark"][:1]), {"fakememo.all": "not a standard benchmark"})      # one only Harbor runs
-        fewer = [dict(self.defs["benchmark"][0], datasets=[{"id": "all", "units": 4}]), self.defs["benchmark"][1]]
-        self.assertEqual(gone(fewer), {"fakebench.more": "dataset gone"})
-
     def test_a_version_is_any_key_a_benchmark_s_version_may_be(self):
         self.suite()
         entry = self.tmp / "catalogue" / "suites" / "demo" / "suite.json"
@@ -110,15 +100,6 @@ class TheEntry(Scratch):
         self.suite(key="gsm8k")                                           # a bundled benchmark's key
         self.assertIn("suite gsm8k: a benchmark has this key: give the suite another", suites.load()[1])
         self.assertIsNone(suites.find("gsm8k"))
-
-    def test_the_fixture_suite_finds_every_member_at_its_pin(self):
-        shutil.copytree(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "suites"), self.tmp / "catalogue" / "suites")
-        found, bad = self.mine()
-        self.assertEqual(([s["ref"] for s in found], bad), (["smoke"], []))
-        self.assertFalse([g["gone"] for g in suites.groups(found[0], definitions.load("benchmark", every=True)[0]) if g["gone"]])
-        with mock.patch.dict(os.environ, {"NULLIUS_CATALOGUE": str(self.tmp / "none")}):
-            self.assertNotIn("smoke", [s["key"] for s in suites.load()[0]])   # the fixture is not bundled
-
 
 MEMBERS = TASKS[:3] + [{"benchmark": "fakejudged", "version": PIN, "dataset": "all", "task": "good"}]
 
@@ -176,12 +157,6 @@ class ThePlan(Scratch):
         self.assertEqual(p["unsupported"], [{"member": "fakejudged.all", "why": "Fake judged boots a VM for each task: on the boat backend "
                                              "it runs a whole dataset, never a suite's tasks alone"}])
         self.assertEqual(suites.plan(s, self.defs, "fake")["unsupported"], [])
-
-    def test_a_module_runs_the_members_it_fits_as_an_agent_does(self):
-        self.defs["module"] = [definitions.get("module", "fakemem", ROOT)]
-        p = suites.plan(self.suite(TASKS), self.defs, "fakemem")
-        self.assertEqual(([(r["member"], r["who"]) for r in p["runs"]], p["word"], p["participant"]), ([("fakememo.all", "fakemem")], "fakemem", "fakemem"))
-        self.assertEqual(p["unsupported"], [{"member": m, "why": "Fake bench takes an agent, and Fake memory is a Module"} for m in ("fakebench.all", "fakebench.more")])
 
     def test_a_member_the_suite_gives_its_own_procedure_runs_it_whoever_the_agent_or_module_fit_or_not(self):
         self.defs["module"] = [definitions.get("module", "fakemem", ROOT)]

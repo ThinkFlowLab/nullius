@@ -1,9 +1,6 @@
 """Module sentences, asserted against the rendered pages.
 
-Each test here is one statement a user could confirm by looking: it opens a
-workspace on the recorded fixture jobs, requests the page through the app's
-own test client, reduces it to the text of its main content, and asserts the
-statement's own sentence against that text.
+Each test here is one statement a user could confirm by looking.
 
 The workspace lives under a temporary workspace home and the fixture roots
 are only read; no judge key is in the environment, so the pages show the
