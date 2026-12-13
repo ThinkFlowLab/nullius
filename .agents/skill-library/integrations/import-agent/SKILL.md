@@ -176,8 +176,7 @@ contents):
   source (an adapter that stores the session's MCP servers and never passes
   them on, MCP images turned into text). Never from a kit that scored 0.
 - Omit `offers` and `proven`: its ports follow from `start`; `cli conform` writes
-  each kit's score in `proofs.json`, beside the definition, a score and never a
-  gate. Never copy another entry's proof file.
+  each kit's score in `proofs.json`, beside the definition. Never copy another entry's proof file.
 
 Then `cli check` - no problems.
 

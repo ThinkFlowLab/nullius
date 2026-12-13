@@ -95,7 +95,7 @@ Keep the whole copied definition, `model.env` and `options` included.
 
 | Rule | |
 | --- | --- |
-| Scores | Kit scores go to [proofs.json](../standard.md#what-is-proven), never by hand; kit jobs to `jobs_standard/`. A failed kit refuses no run |
+| Scores | Kit scores go to [proofs.json](../standard.md#what-is-proven), never by hand; kit jobs to `jobs_standard/` |
 | The builder | The same ports and scores as `fit` |
 
 To
