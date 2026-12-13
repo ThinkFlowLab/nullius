@@ -31,7 +31,6 @@ import re
 from typing import Dict, List, Optional, Tuple
 
 from nullius.catalogue import storage
-from nullius.leaderboard import labels
 from nullius.standard.contract import definitions, match
 
 SCHEMA = "nullius.suite/v1"
@@ -170,6 +169,7 @@ def member_labels(s: dict, benches: List[dict]) -> Dict[str, dict]:
     """Checked Leaderboard axes of each member's included tasks at its pin. Cuts and checked copies use their
     whole/source dataset's labels, as on the board. Unchecked task rules never supply badges; notes say when labels
     are missing, unreadable or unchecked. A missing family is left empty, never inferred from the category."""
+    from nullius.leaderboard import labels   # its data does not travel in a runner snapshot, which never asks this
     keys = {m["benchmark"] for m in s["members"]}
     loaded, out = labels.load([b for b in benches if b["key"] in keys]), {}
     for g in groups(s, benches):

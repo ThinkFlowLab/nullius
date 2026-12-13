@@ -342,7 +342,7 @@ class Snapshot(unittest.TestCase):
         key, here = payload.build(str(self.cache))
         self.assertFalse((Path(here) / "app/.env").exists())
         other = self.tmp / "elsewhere"; other.mkdir()
-        ran = subprocess.run([sys.executable, "-c", "import json; from nullius.standard.contract import definitions; "
+        ran = subprocess.run([sys.executable, "-c", "import json; import nullius.standard.cli; from nullius.standard.contract import definitions; "
                              "d = definitions.get('agent', 'goose'); "
                              "print(json.dumps({k: d[k] for k in ('label', 'offers', 'proven')}))"],
                              cwd=other, env=dict(os.environ, PYTHONPATH=str(Path(here) / "app"),
