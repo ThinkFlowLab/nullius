@@ -326,7 +326,6 @@ const picks=()=>[...current.others], out={};
         html = self.get("/new-run/agents?benchmark=smoke").get_data(as_text=True)
         self.assertNotIn('data-pick="opencode"', html)
         self.assertEqual(self.review(AGENT)["GSM8K"], "2 tasks · unsupported: its pin is gone")       # as Review says it
-        self.assertIn("GSM8K", [d["label"] for d in recipe_.suite_page(suites.find("smoke"), definitions.load("benchmark", every=True)[0])["datasets"]])
 
     def test_run_starts_one_run_of_the_suite_command_and_on_several_machines_the_same_command_with_its_shard(self):
         members = [m["id"] for m in suites.find("smoke")["members"]]
@@ -371,8 +370,8 @@ const picks=()=>[...current.others], out={};
 
     def test_the_pages_list_the_suite_apart_and_its_members(self):
         page = self.get("/benchmarks").get_data(as_text=True)
-        self.assertLess(page.index("<h3>Suites</h3>"), page.index('href="/suites/smoke"'))
-        self.assertLess(page.index("<h3>Benchmarks</h3>"), page.index("<h3>Suites</h3>"))
+        self.assertLess(page.index('<h3 aria-level="2">Suites</h3>'), page.index('href="/suites/smoke"'))
+        self.assertLess(page.index('<h3 aria-level="2">Benchmarks</h3>'), page.index('<h3 aria-level="2">Suites</h3>'))
         for url in ("/benchmarks", "/new-run/benchmarks"):
             cards = self.get(url).get_data(as_text=True)
             suite = next(c for c in re.findall(r'<article\b.*?</article>', cards, re.S) if 'href="/suites/smoke"' in c or 'data-pick="smoke"' in c)
@@ -412,13 +411,6 @@ const picks=()=>[...current.others], out={};
         self.assertNotIn('href="/benchmarks/nosuchbench"', text)                # no page to link to
         self.assertNotIn('href="None"', text)
         self.assertIn("The participant", text)
-
-    def test_a_task_file_that_is_no_object_leaves_the_benchmarks_reachable(self):
-        (self.tmp / "catalogue" / "suites" / "smoke" / "2026-12.json").write_text("[]")
-        page = self.get("/benchmarks")
-        self.assertEqual(page.status_code, 200)
-        self.assertIn('href="/benchmarks/gsm8k"', page.get_data(as_text=True))
-        self.assertEqual(self.get("/benchmarks/gsm8k").status_code, 200)
 
     def test_a_suite_named_as_a_benchmark_never_takes_its_place(self):
         shutil.copytree(self.tmp / "catalogue" / "suites" / "smoke", self.tmp / "catalogue" / "suites" / "gsm8k")

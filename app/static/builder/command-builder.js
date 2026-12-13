@@ -233,8 +233,9 @@
   // An unsupported draft opens nothing; its rejection is shown as a toast.
   else { let d = null; try { d = C.unpackDraft(localStorage.getItem(draftKey), query, loadNotes); } catch {} if (d && d.recipe) { recipe = d.recipe; step = d.step; tab = d.tab; savedId = d.saved; } else if (d && d.gone) opened = d.gone; }
   const saveDraft = () => { try { localStorage.setItem(draftKey, C.packDraft({recipe, step, tab, saved: savedId})); } catch {} };
-  // Settings closed: reload from the draft to read what changed
-  document.addEventListener('close', e => { if (e.target.id === 'settings-modal') { saveDraft(); location.replace(location.pathname); } }, true);
+  // Settings closed: reload from the draft to read what changed, then focus what opened it
+  const settingsBack = 'nullius.settings-closed';
+  document.addEventListener('close', e => { if (e.target.id === 'settings-modal') { saveDraft(); try { sessionStorage.setItem(settingsBack, '1'); } catch {} location.replace(location.pathname); } }, true);
   let compiled, pendingDirs, dirsSequence = 0;
   const r = () => recipe;
   const store = recipeStore({request: (...a) => nulliusFetch(...a), csrf: schema.csrf, storage: (() => { try { return localStorage; } catch { return {length: 0}; } })()});
@@ -1239,7 +1240,7 @@
         else if(tau3)html+=field('Main model','model',rec.model,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'})+`<div class="nb-two">${field('Model · customer','userModel',rec.userModel,{list:'nb-models',placeholder:'same as main model'})}${field('Model · evaluator','evalModel',rec.evalModel,{list:'nb-models',placeholder:'same as the customer'})}</div>`;
         else html+=field('Model','model',rec.model,{list:'nb-models',placeholder:'vendor/model, as the provider lists it'});
         html+=keyLine(rec);
-      }else html+=note('No model connection needed','The selected control agents and benchmark do not require one.');
+      }else html+=rec.agents.length?note('No model needed','A control calls no model, and its run is handed no key at all.'):note('Choose an agent','The model step follows the agent.');
     }
     if(category==='Extra parameters')html='<div class="nb-categoryhead"><h3>Extra parameters</h3><p>Pass additional typed options to the agent, to Harbor, to the environment or to the verifier.</p></div>';
     return html;
@@ -1640,6 +1641,7 @@
   });
   { const dl=document.getElementById('nb-models'); if(dl){const seen=new Set(); for(const o of [...dl.options]){const v=C.bareModel(o.value); if(!v||seen.has(v)){o.remove();continue;} seen.add(v); o.value=v;}} }
   render();
+  try { if (sessionStorage.getItem(settingsBack)) { sessionStorage.removeItem(settingsBack); const link = document.querySelector('#side a[href="/settings"]'); (link && !link.closest('[inert]') ? link : document.getElementById('rail-open'))?.focus(); } } catch {}
   status(opened||'');
   (async()=>{if(schema.local)try{const {refused,taken}=await store.move(),n=(k,w)=>k+' old recipe'+(k>1?'s':'')+w;const say=[refused&&n(refused,' could not be moved.'),taken&&n(taken,' not moved: '+(taken>1?'their names are':'its name is')+' already saved.')].filter(Boolean);if(say.length)status(say.join(' '));}catch(e){status('Recipes saved in this browser were not moved to Nullius: '+e.message+'. Trying again next time.');}loadSaved();})();
 })();
