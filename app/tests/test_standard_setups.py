@@ -5,12 +5,14 @@ of which setup ran, and the builder's recipe. No key, no network."""
 from __future__ import annotations
 
 import json
+import io
 import os
 import shutil
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from nullius import ondisk
@@ -131,6 +133,25 @@ class Schema(unittest.TestCase):
                 self.assertEqual(why, "")
                 self.assertEqual(participant["label"], label)
                 self.assertEqual(definitions.setup_label(b, method), label)
+
+    def test_primary_subject_in_the_cli_keeps_agent_compatibility(self):
+        from nullius.standard import cli
+        b = dict(self.b, family="agent", needs=["agent.task/v1"],
+                 setups={"original": dict(SETUPS["original"], answerer="model")})
+        agent = {"key": "reader", "label": "Reader", "_kind": "agent", "offers": ["agent.task/v1"]}
+        for answerer, expected in (("model", "Models"), ("agent", "Agents"), ("pipeline", "Agents")):
+            b["setups"]["original"]["answerer"] = answerer
+            self.assertEqual(definitions.EVALUATES[definitions.evaluation_kind(b)], expected)
+            self.assertEqual(match.fit(b, agent), [])
+            got = {"benchmark": [b], "agent": [agent], "module": []}
+            out = io.StringIO()
+            with patch.object(cli, "_all", return_value=(got, [])), patch.object(cli.suites, "load", return_value=([], [])), redirect_stdout(out):
+                self.assertEqual(cli.cmd_list(None), 0)
+            self.assertIn(f"evaluates {expected} · setup", out.getvalue())
+            self.assertNotIn("evaluates Models, Agents", out.getvalue())
+            self.assertIn("reader fits", out.getvalue())
+        self.assertEqual(definitions.evaluation_kind(self.b), "module")
+        self.assertEqual(definitions.evaluation_kind({}), "agent")
 
     def test_provider_specific_names_validate_and_preserve_legacy_prefixes(self):
         orig = dict(SETUPS["original"], served_as={"paper-1": {"openrouter": "maker/paper"}})

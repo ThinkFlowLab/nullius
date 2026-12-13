@@ -321,11 +321,12 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 The Leaderboard reads one workspace's completed runs of catalogue agents and
 benchmark setups. Model-only runs appear as **Model only** with their model; other procedures name
 their benchmark, recorded setup and version. Named reference agents are separate
-rows per benchmark, version and agent choice. Recorded procedure options distinguish rows and are scoped to their benchmark.
+rows per benchmark, version and agent choice.
 Older setup records without an `answerer` stay outside the board; their type is
 not inferred from today's catalogue.
 Controls, example agents, preparing or running jobs and standalone Module
-results do not count. Agent versions and execution setups are separate rows.
+results do not count. A row is an agent, version and model; provider, options and where it ran never split it.
+Of a row's runs of one benchmark version, the latest counts.
 A catalogue agent with no run here is a row only when *Agents never run* is
 *Show*, and is never ranked.
 
@@ -345,6 +346,7 @@ the page, and the command's text, give its definition.
 dialog, `--suite KEY@VERSION` on the command, *Leaderboard* on the suite's
 page), the board counts the tasks of its list alone, whichever run of the
 workspace evaluated them: a run of the same tasks outside the suite counts.
+Default: the suite version run last; *None* (`none`), the whole board.
 
 - The *Suite* line counts every task of the suite, whatever is hidden, the
   view, the axes or the other rows. A member a suite run records as Unsupported

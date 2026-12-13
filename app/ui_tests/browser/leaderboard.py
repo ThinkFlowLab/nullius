@@ -230,7 +230,7 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(evidence.locator('strong')).to_have_text('Retrieval')
         expect(evidence.locator('p')).to_have_text(said)
         radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Retrieval"]').dispatch_event('pointerover')
-        expect(evidence.locator('strong')).to_have_text('Retrieval · Codex')
+        expect(evidence.locator('strong')).to_have_text('Retrieval · Codex · model')
         # the strips' and the table's axis names open the same card; focus does as a hover does
         self.page.locator('[data-chart="strips-capabilities"] [data-axis-name="Retrieval"]').focus()
         expect(evidence.locator('p')).to_have_text(said)
@@ -248,7 +248,7 @@ class LeaderboardBrowser(unittest.TestCase):
         for width, height in ((1400, 1000), (390, 844)):
             self.page.set_viewport_size({"width": width, "height": height})
             self.open("/leaderboard")
-            for target, said in ((radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Work"]'), 'Work · Codex'),
+            for target, said in ((radar.locator('circle.lb-point:not(.lb-comparison)[data-axis="Work"]'), 'Work · Codex · model'),
                                  (radar.locator('[data-node="label:Work"]'), 'Work')):
                 self.page.mouse.move(0, 0)
                 target.scroll_into_view_if_needed()
@@ -317,10 +317,10 @@ class LeaderboardBrowser(unittest.TestCase):
         head.click()
         self.assertLessEqual(head.evaluate("th=>th.scrollWidth-th.clientWidth"), 0)   # a sorted name and its arrow are whole
         head.click()                                                   # ascending: Goose before Codex
-        expect(names.first).to_have_text('Goose')
+        expect(names.first).to_have_text('Goose · model')
         self.page.locator('[data-family="domains"]').click()
         expect(self.page.locator('th[data-sorted]')).to_have_count(0)
-        expect(names.first).to_have_text('Codex')                      # no domain is labelled here: the names' order
+        expect(names.first).to_have_text('Codex · model')              # no domain is labelled here: the names' order
         self.page.locator('[data-tools-btn="sort"]').click()
         listed = [t.strip() for t in self.page.locator('[data-tools="sort"] fieldset').first.locator('label:visible').all_inner_texts()]
         # the columns the table shows, and columns only: a domain with no shared task keeps its column
@@ -344,9 +344,9 @@ class LeaderboardBrowser(unittest.TestCase):
         # Default is the shown family's ranking, whatever the page first came in
         self.page.locator('[data-tools="sort"] input[value="agent"]').check()
         self.page.locator('[data-tools="sort"] input[data-sort-dir][value="desc"]').check()
-        expect(names.first).not_to_have_text('Codex')
+        expect(names.first).not_to_have_text('Codex · model')
         self.page.locator('[data-tools="sort"] input[data-sort-col][value=""]').check()
-        expect(names.first).to_have_text('Codex')
+        expect(names.first).to_have_text('Codex · model')
         self.assertFalse(self.errors)
 
     def test_an_empty_axis_says_0_shared_and_every_task_is_never_ranked(self):
@@ -619,7 +619,7 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertIn("hide_run=goose", self.page.url)
         self.assertFalse(self.errors)
 
-    def test_pickers_name_twins_apart_and_measures_round_as_they_read(self):
+    def test_a_row_is_an_agent_its_version_and_its_model_and_measures_round_as_they_read(self):
         runs = []
         for name, agent, model, backend, passed, seconds, cost in (("a", "codex", "gpt-a", "", 2, 119.6, .004), ("b", "codex", "gpt-b", "", 1, 40, 1),
                                                                     ("d", "codex", "gpt-a", "docker", 0, 40, 1), ("g", "goose", "", "", 1, 40, 1)):
@@ -633,12 +633,12 @@ class LeaderboardBrowser(unittest.TestCase):
         self.open('/leaderboard?never_run=show')
         options = self.page.locator('[data-agent-select]').first.locator('option').all_inner_texts()
         self.assertEqual(len(options), len(set(options)))               # no two rows read the same
-        self.assertEqual([o for o in options if o.startswith('Codex')], ['Codex gpt-a', 'Codex gpt-b', 'Codex gpt-a docker'])   # whatever differs
+        self.assertEqual([o for o in options if o.startswith('Codex')], ['Codex · gpt-a', 'Codex · gpt-b'])   # whatever backend its runs had
         first = self.page.locator('tbody tr:visible').first
         self.assertEqual((first.locator('[data-col="time"]').inner_text(), first.locator('[data-col="cost"]').inner_text()), ('2m 00s', '$0.0040'))
         versus = self.page.locator('[data-vs-select]').first.locator('option').all_inner_texts()
-        self.assertNotIn('Codex gpt-a', versus)                         # the chosen agent is not its own comparison
-        self.assertIn('Codex gpt-b', versus)
+        self.assertNotIn('Codex · gpt-a', versus)                       # the chosen agent is not its own comparison
+        self.assertIn('Codex · gpt-b', versus)
         search = self.page.locator('#leaderboard-table-tools [data-search]')
         search.fill('gpt-b')                                            # a row is found by what its name shows
         expect(self.page.locator('tbody tr:visible')).to_have_count(1)
@@ -675,11 +675,11 @@ class LeaderboardBrowser(unittest.TestCase):
         self.page.locator('[data-chart="radars-capabilities"]').scroll_into_view_if_needed()
         self.page.wait_for_timeout(700)  # settle the first visibility animation
         self.page.evaluate("window.oldRadar=document.querySelector('[data-chart=\"radars-capabilities\"] svg')")
-        point = self.page.locator('#lb-scatter g[data-select][aria-label="Goose"]')
+        point = self.page.locator('#lb-scatter g[data-select][aria-label="Goose · model"]')
         point.focus()
         self.page.evaluate("window.oldPoint=document.activeElement")
         self.page.keyboard.press("Enter")
-        expect(self.page.locator('#lb-card h2')).to_have_text('Goose')
+        expect(self.page.locator('#lb-card h2')).to_have_text('Goose · model')
         self.assertTrue(self.page.evaluate("oldPoint.isConnected && document.activeElement===oldPoint && oldRadar===document.querySelector('[data-chart=\"radars-capabilities\"] svg')"))
         self.assertGreater(self.page.evaluate("document.querySelector('[data-chart=\"radars-capabilities\"]').getAnimations({subtree:true}).length"), 0)
         self.assertFalse(self.errors)

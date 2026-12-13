@@ -12,7 +12,8 @@ from . import board, labels as labelling, service, weighting, weights
 
 def options(parser):
     """The Leaderboard's input contract as options, the page's query string by other names."""
-    parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: its tasks alone, each row's Suite line over all of them; KEY is its default version")
+    parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: its tasks alone, each row's Suite line over all of them; KEY is its default version. "
+                        "Default: the suite the runs ran last; none: the whole board")
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
     parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked; under --suite the Suite line still ranks the rows")
     parser.add_argument("--hide-axis", dest="hide_axes", action="append", default=[], metavar="AXIS", help="leave an axis out, of Overall too")
@@ -72,9 +73,6 @@ def _benchmarks(result, cell):
 def _lines(result, row):
     view, shared = row[result["tasks"]], result["tasks"] == "shared"
     yield f"  key {row['key']}"
-    setup = " · ".join(str(row["identity"][key]) for key in ("model", "effort") if row["identity"].get(key))
-    if setup:
-        yield f"  {setup}"
     # a row outside the view still says why: a run that cannot score has its warning
     for warning in row["warnings"]:
         yield f"  Warning: {warning}"
@@ -172,7 +170,7 @@ def main(argv=None):
         # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
         lead = row["suite"]["resolved"] if row["suite"] else None if result["suite"] else overall
         # the page's Agent cell: the name, then what tells the row from its twins
-        print(f"{row['rank']['capabilities'] or ''}\t{' · '.join(filter(None, (row['name'], row['differs'])))}\t{row['company']}\t{row['version_label']}\t{weights.headline(lead)}")
+        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.headline(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0

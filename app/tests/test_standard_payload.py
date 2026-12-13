@@ -298,6 +298,18 @@ class Snapshot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symlinks"):
             self.build()
         (entry / "driver.py").unlink(); self.write(entry / "driver.py", "# safe\n")
+        suite, elsewhere = self.catalogue / "suites/mine", self.tmp / "suite"
+        self.write(elsewhere / "suite.json", {"versions": {"1": {"tasks": "tasks.json"}}}); self.write(elsewhere / "tasks.json", {})
+        for linked in ("folder", "suite.json", "tasks.json"):   # a suite's folder, document or task file
+            with self.subTest(suite=linked):
+                shutil.rmtree(suite, ignore_errors=True); suite.parent.mkdir(parents=True, exist_ok=True)
+                if linked == "folder":
+                    suite.symlink_to(elsewhere, target_is_directory=True)
+                else:
+                    shutil.copytree(elsewhere, suite); (suite / linked).unlink(); (suite / linked).symlink_to(elsewhere / linked)
+                with self.assertRaisesRegex(ValueError, "symlinks"):
+                    self.build()
+                suite.unlink() if suite.is_symlink() else shutil.rmtree(suite)
         for resource in ("../outside", ".env", "credentials.json", "secrets/key", "key.pem"):
             with self.subTest(resource=resource):
                 self.write(entry / "standard.json", {"driver": {"command": ["python3", "{here}/" + resource]}})
@@ -342,7 +354,7 @@ class Snapshot(unittest.TestCase):
         key, here = payload.build(str(self.cache))
         self.assertFalse((Path(here) / "app/.env").exists())
         other = self.tmp / "elsewhere"; other.mkdir()
-        ran = subprocess.run([sys.executable, "-c", "import json; from nullius.standard.contract import definitions; "
+        ran = subprocess.run([sys.executable, "-c", "import json; import nullius.standard.cli; from nullius.standard.contract import definitions; "
                              "d = definitions.get('agent', 'goose'); "
                              "print(json.dumps({k: d[k] for k in ('label', 'offers', 'proven')}))"],
                              cwd=other, env=dict(os.environ, PYTHONPATH=str(Path(here) / "app"),
@@ -350,6 +362,20 @@ class Snapshot(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(json.loads(ran.stdout), {k: expected[k] for k in ("label", "offers", "proven")})
+        # a suite travels with its task files: its members, pins and tasks are the source's, and --member selects them
+        from nullius.standard.runner import suites
+        ids = ["gsm8k.test", "vitabench.ota-en"]
+        expected = [(m["id"], m["version"], m["units"]) for m in suites.select(suites.find("coverage@2026-12"), ids)["members"]]
+        env = dict(os.environ, PYTHONPATH=str(Path(here) / "app"), NULLIUS_CATALOGUE=str(Path(here) / "app/nullius/catalogue"))
+        ran = subprocess.run([sys.executable, "-c", "import json, sys; from nullius.standard.runner import suites; "
+                             "s = suites.select(suites.find('coverage@2026-12'), sys.argv[1:]); "
+                             "print(json.dumps([(m['id'], m['version'], m['units']) for m in s['members']]))", *ids],
+                             cwd=other, env=env, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual([tuple(m) for m in json.loads(ran.stdout)], expected)
+        ran = subprocess.run([sys.executable, "-m", "nullius.standard.cli", "run", "coverage@2026-12", "nop", "--member", "nope.x"],
+                             cwd=other, env=env, capture_output=True, text=True)
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (2, "refused: Unknown suite members: nope.x"), ran.stderr)
 
     def test_proof_metadata_saves_to_the_selected_catalogue_without_mutating_the_snapshot(self):
         source = payload.PACKAGE / "catalogue/agents/goose"

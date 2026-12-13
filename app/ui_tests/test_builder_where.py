@@ -192,7 +192,7 @@ class StandardWhere(CompilerCase):
         schema = dict(self.schema, standardHere={"networkAgentOptions": {"web_tools": "off"}})
         program = ("const schema=" + json.dumps(schema) + ";const C=require(" + json.dumps(str(APP / "static/builder/command-builder-core.js")) + ")(schema);\n"
                    + "const S=C.STEP;let step=S.agent;const benchOptions=()=>'',controlChips=()=>'',icon=()=>'',note=()=>'',tile=()=>'',"
-                     "settingsTabs=tabs=>tabs.map(t=>t[2]).join('');\n"
+                     "participantWays=(rec,o)=>o.ways,settingsTabs=tabs=>tabs.map(t=>t[2]).join('');\n"
                    + line("esc") + line("words") + line("fixed") + cut("  const unitsOf = ", "  // the first clause")
                    + cut("  function standardForm(", "  function benchLimits(")
                    # the first agent that fits and has both settings, whichever the catalogue holds
