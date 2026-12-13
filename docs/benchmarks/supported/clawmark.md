@@ -72,7 +72,7 @@ Office work over several days, across files, mail, calendar, Notion and Sheets.
 
 ## Upstream limitations
 
-- Journalist task 5 cannot insert its second-day database update: the container lacks sqlite3 and the task ignores the failed command.
+- Journalist task 5 never gets its day-2 database update: the container has no sqlite3.
 - 4 product management tasks (1, 3, 5, 7) have checkers that read Office files with packages ClawMark does not install: they find nothing in them.
 - The container image installs mcporter, the Notion server, caldav, Whisper and PyMuPDF at their latest versions: an image built later can differ.
 - An agent that does nothing scores 0.06 on the 3 tasks without accounts: some checkers pass when a file or a draft is left unchanged.
@@ -81,9 +81,9 @@ Office work over several days, across files, mail, calendar, Notion and Sheets.
 
 ## Nullius limitations
 
-- External agents use the task's container through MCP commands and image reads, and keep their own context across days; the Original setup uses OpenClaw's own tools and context.
+- Original uses OpenClaw's tools; other agents use MCP commands and image reads in the task's container.
 - Only the 3 tasks without accounts have been run here: the 97 others need accounts Nullius has not tested with.
-- The Original setup cannot use a model served only over the Responses API.
+- Original cannot use a model served only over the Responses API.
 
 ## Cite
 
