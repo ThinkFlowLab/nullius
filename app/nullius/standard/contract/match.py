@@ -17,7 +17,7 @@ from nullius.standard.contract import definitions
 from nullius.standard.contract.definitions import CONTROLS, port_skills, ref_of, skills_shown
 
 
-def fit(bench: dict, other: dict) -> List[str]:
+def fit(bench: dict, other: dict, *, require_proof: bool = True) -> List[str]:
     """Why ``other`` (an agent or a Module definition, or a control) cannot
     run ``bench``; empty when it can. A control fits the benchmark that
     declares it, whatever its family: it needs no port, it answers itself."""
@@ -42,6 +42,8 @@ def fit(bench: dict, other: dict) -> List[str]:
         return []
     if not bench.get("needs"):
         return [f"{bench['label']} runs only as its Original setup"]
+    if not require_proof:
+        return []
     why = []
     for p in bench.get("needs") or []:
         on = str((proven.get(p) or {}).get("version") or "")

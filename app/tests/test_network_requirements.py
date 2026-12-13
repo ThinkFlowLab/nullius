@@ -80,6 +80,38 @@ class NetworkRequirements(unittest.TestCase):
             argv, env = offline.wrap(['agent'], {}, '/workspace', [])
             self.assertNotIn('HTTPS_PROXY', env)
 
+    def test_direct_egress_needs_both_the_operator_and_an_unrestricted_web_agent(self):
+        probe = "https://example.org/"
+        for switch, eligible, url, tier, direct in (
+                (None, True, probe, None, False), ("0", True, probe, None, False),
+                ("true", True, probe, None, False), ("1", True, None, None, False),
+                ("1", False, probe, None, False), ("1", True, probe, [], False),
+                ("1", True, probe, ["example.org:443"], False), ("1", True, probe, None, True)):
+            with self.subTest(switch=switch, eligible=eligible, url=url, tier=tier), tempfile.TemporaryDirectory() as tmp, \
+                    patch.dict(os.environ, {"NULLIUS_HOME": tmp}), patch.object(container, "_ALLOW", tier), \
+                    patch.object(container, "_docker", return_value=SimpleNamespace(stdout="0", stderr="", returncode=0)) as docker:
+                os.environ.pop("NULLIUS_ALLOW_DIRECT_EGRESS", None)
+                if switch is not None:
+                    os.environ["NULLIUS_ALLOW_DIRECT_EGRESS"] = switch
+                unit = container.Unit("j", "u", tmp, image="base", app="/app", base="https://provider",
+                                      key="fixture", network_probe=url, allow_direct=eligible)
+                with patch.object(unit, "_wait"):
+                    unit.start()
+                argv, env = unit.wrap(["agent"], {}, "/workspace", [])
+                unit.stop()
+                calls = [c.args[0] for c in docker.call_args_list]
+                create = next(a for a in calls if a[:2] == ["network", "create"])
+                self.assertEqual("--internal" in create, not direct)
+                self.assertIn(["network", "rm", unit.names["network"]], calls)
+                self.assertIn(["network", "connect", "--alias", "relay", unit.names["network"], unit.names["relay"]], calls)
+                self.assertEqual("HTTPS_PROXY" in env, bool(url) and not direct)
+                self.assertNotIn("NULLIUS_ALLOW_DIRECT_EGRESS", env)
+                if url:
+                    check = next(a for a in calls if a[-1] == probe)
+                    self.assertEqual(check[check.index("--network") + 1], argv[argv.index("--network") + 1])
+                    self.assertEqual("HTTPS_PROXY" in check, not direct)
+                    self.assertEqual(unit.names["agent"] + "-agent-egress" in str(calls), not direct)
+
     def test_only_the_runs_first_unit_probes_the_proxy_route(self):
         with tempfile.TemporaryDirectory() as tmp:
             unit = container.Unit('j', 'u', tmp, image='base', app='/app', base='https://provider',
@@ -289,6 +321,10 @@ class ARunsTier(unittest.TestCase):
                     r.unit_relay("u0001", os.path.join(self.tmp, "t"), dict(setup), env_def, own=True)
                 # its public proxy still starts, unprobed: what it refused is the trial's record
                 self.assertEqual((made["servers"], made["network_probe"], made["probe_now"]), (servers, "https://example.org/", probed))
+                self.assertFalse(made["allow_direct"])  # a task's own image also runs its checks
+                with patch.object(container, "Unit", Unit), patch.object(r, "unit_image", return_value="base"):
+                    r.unit_relay("u0002", os.path.join(self.tmp, "t"), dict(setup), env_def)
+                self.assertEqual(made["allow_direct"], tier is None)
         r.network, r.other = {"tier": "model"}, {"_kind": "control"}
         self.assertEqual(r.narrowed({"prompt": "p"}, None), {"tier": "model"})                   # nothing granted, nothing narrowed
         own = {"prompt": "p", "verify": {"run": "true", "capture": {"run": "true"}, "in_place": {"run": "true", "network": True}}}

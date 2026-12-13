@@ -174,6 +174,55 @@
           "{install}"
         ]
       }
+    },
+    "main-evaluation-v1": {
+      "upstream": {
+        "repository": "https://github.com/openJiuwen-ai/DigitalMate",
+        "tested": "d5fa521ac3a1ccbefd657e41484239ec8c51d278",
+        "license": "Apache-2.0"
+      },
+      "install": {
+        "python": "3.13",
+        "project": ".",
+        "commands": [
+          [
+            "uv",
+            "pip",
+            "install",
+            "--python",
+            "{install}/.venv/bin/python",
+            "{install}/src/client/evaluation"
+          ],
+          [
+            "{install}/.venv/bin/python",
+            "-m",
+            "dm_evaluation.prepare",
+            "--install",
+            "{install}"
+          ]
+        ]
+      },
+      "options": {
+        "search_provider": {
+          "summary": "Search provider configured for the DigitalMate deployment.",
+          "values": [
+            "keenable",
+            "keenable_public"
+          ],
+          "default": "keenable_public"
+        }
+      },
+      "env": {
+        "DM_EVALUATION_SEARCH_PROVIDER": "{opt_search_provider}"
+      },
+      "start": {
+        "acp": [
+          "{install}/.venv/bin/python",
+          "{here}/evaluation_agent.py",
+          "--source",
+          "{install}/src"
+        ]
+      }
     }
   }
 }

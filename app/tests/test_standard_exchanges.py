@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -228,9 +229,11 @@ class StoreFiles(unittest.TestCase):
             with self.subTest(mode=mode):
                 r = relay.Relay(base, key, str(self.root / mode), exchanges=mode, serving={"local-model": ["localhost"]})
                 self.addCleanup(r.stop)
-                response = mock.Mock(status=200, headers={"Content-Type": "application/json"})
-                response.getheader.return_value = "application/json"
-                response.read.return_value = body
+                sock = mock.Mock()
+                headers = f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
+                sock.makefile.return_value = io.BytesIO(headers.encode("ascii") + body)
+                response = http.client.HTTPResponse(sock)
+                response.begin()
                 raw = json.dumps(req).encode()
                 h = mock.Mock(path="/u0001/v1/chat/completions", command="POST",
                               headers={"Content-Length": str(len(raw))}, rfile=io.BytesIO(raw), wfile=io.BytesIO())
