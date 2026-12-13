@@ -224,13 +224,17 @@ def run_catalogue_sh(snapshot: str, catalogue: str, refresh: bool = False) -> st
     (Run again) replaces its definitions with the snapshot's, keeping each proofs.json the run wrote of an entry
     still there. A restart without it keeps the copy as it is. Staged, so an interrupted copy is never trusted."""
     c, stage, old = _rq(catalogue), _rq(catalogue + ".part"), _rq(catalogue + ".old")
+    # An interrupted swap leaves the previous copy in .old.
+    recover = f"if [ ! -d {c} ] && [ -d {old} ]; then mv {old} {c}; fi && "
     copy = f"rm -rf {stage} && cp -R {_rq(snapshot)} {stage}"
     first = f"{copy} && mv {stage} {c}"
     if not refresh:
-        return f"if [ ! -d {c} ]; then {first}; fi"
-    keep = (f"(cd {c} && find . -name proofs.json -type f) | while IFS= read -r f; do "
-            f'if [ -d {stage}/"$(dirname "$f")" ]; then cp -p {c}/"$f" {stage}/"$f" || exit 1; fi; done')
-    return (f"if [ ! -d {c} ]; then {first}; else {copy} && {keep} && "
+        return recover + f"if [ ! -d {c} ]; then {first}; fi"
+    keep = (f"(cd {c} && find . -name proofs.json -type f -exec sh -c "
+            "'proof_stage=$1; shift; for f do "
+            'if [ -d "$proof_stage/$(dirname "$f")" ]; then cp -p "$f" "$proof_stage/$f" || exit 1; fi; done'
+            f"' sh {stage} {{}} +)")
+    return (recover + f"if [ ! -d {c} ]; then {first}; else {copy} && {keep} && "
             f"rm -rf {old} && mv {c} {old} && mv {stage} {c} && rm -rf {old}; fi")
 
 

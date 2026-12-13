@@ -67,6 +67,24 @@ class RunCatalogue(unittest.TestCase):
         self.assertEqual([(run / f"benchmarks/b/{n}").read_text() for n in ("standard.json", "proofs.json")], ["new", "this run's"])
         self.assertEqual(sorted(p.name for p in (run / "benchmarks").iterdir()), ["b"])     # no entry raised from its proofs
         self.assertEqual(sorted(p.name for p in run.parent.iterdir()), ["catalogue"])     # nothing staged is left
+        bad_bin = tmp / "bin"; bad_bin.mkdir()
+        bad_find = bad_bin / "find"; bad_find.write_text("#!/bin/sh\nexit 1\n"); bad_find.chmod(0o755)
+        write(run / "benchmarks/b/standard.json", "before")
+        failed = subprocess.run(["sh", "-c", execution.run_catalogue_sh(str(snap), str(run), True)],
+                                capture_output=True, text=True, timeout=30,
+                                env=dict(os.environ, PATH=str(bad_bin) + os.pathsep + os.environ.get("PATH", "")))
+        self.assertNotEqual(failed.returncode, 0)                                      # a failed proof scan must not swap
+        self.assertEqual([(run / f"benchmarks/b/{n}").read_text() for n in ("standard.json", "proofs.json")], ["before", "this run's"])
+        for refresh in (False, True):                                                 # interrupted after the first rename
+            write(run / "benchmarks/b/standard.json", "before")
+            run.rename(run.with_name("catalogue.old"))
+            write(run.with_name("catalogue.part") / "benchmarks/b/standard.json", "partial")
+            ran = sh(refresh)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            self.assertEqual((run / "benchmarks/b/proofs.json").read_text(), "this run's")
+            self.assertEqual((run / "benchmarks/b/standard.json").read_text(), "new" if refresh else "before")
+            self.assertFalse(run.with_name("catalogue.old").exists())
+        self.assertEqual(sorted(p.name for p in run.parent.iterdir()), ["catalogue"])
 
 
 class Here(Base):
@@ -1339,7 +1357,7 @@ class StandardOnHost(HostBase):
         self.wait(ex.again({"id": "again-1", "label": "1 task again", "again": "std-shard-2of2", "trials": ["t1"],
                             "script": "echo rerun"}, env={"OPENAI_API_KEY": "sk-again-key-00003"}))
         self.assertEqual((ex.state, execution.standard_payload.build.call_args.kwargs["sets"]), ("done", []), ex.lines)
-        self.assertEqual([("catalogue.old" in c) for c in self.ssh_commands() if "catalogue.part" in c],
+        self.assertEqual([("proofs.json" in c) for c in self.ssh_commands() if "catalogue.part" in c],
                          [False] * sum("catalogue.part" in c for c in self.ssh_commands()[:first]) + [True])   # again refreshes it
         self.plan.recipe = {}
         self.plan.name = "std-plain"
