@@ -95,7 +95,7 @@ Keep the whole copied definition, `model.env` and `options` included.
 
 | Rule | |
 | --- | --- |
-| Scores | Each kit's score goes to [proofs.json](../standard.md#what-is-proven), never by hand; the kit jobs under `jobs_standard/`. A failed kit refuses no run |
+| Scores | Kit scores go to [proofs.json](../standard.md#what-is-proven), never by hand; kit jobs to `jobs_standard/`. A failed kit refuses no run |
 | The builder | The same ports and scores as `fit` |
 
 To
@@ -121,9 +121,9 @@ nullius standard new agent another-agent
 | --- | --- | --- |
 | ACP, native or an adapter | `start.acp` | Every agent port |
 | A CLI that takes a prompt | `start.command` with `{prompt}` | Task, workspace and search |
-| Its MCP servers | `{mcp}` in each command: a JSON file, `{"mcpServers": {name: {command, args, env}}}` | Tools and a desktop too |
+| Its MCP servers | `{mcp}` in the command: a JSON file, `{"mcpServers": {name: {command, args, env}}}` | Tools and a desktop too |
 | A later prompt of the session | `start.resume` with `{prompt}` | A conversation too |
-| Both | `start.acp` and `start.command` | Either: `--option way=cli` picks the CLI, ACP by default. Each way has kit scores of its own, the CLI's under `proven.cli` |
+| Both | `start.acp` and `start.command` | Either; `--option way=cli` picks the CLI. Each way scored apart |
 
 ```json title="agent.json · a command entry point (mini-swe-agent)"
 {

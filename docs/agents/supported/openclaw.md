@@ -26,7 +26,7 @@ OpenClaw’s personal assistant, with its native tools and configured MCP server
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `adaptive`, `max`, `ultra` | OpenClaw thinking level; default leaves its model-dependent level unset. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 | `web_tools` | **`default`**, `off` | OpenClaw web_search and web_fetch; default retains the upstream settings. | every version |
 
 ## Benchmarks it fits

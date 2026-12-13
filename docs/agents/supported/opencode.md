@@ -26,7 +26,7 @@ The open-source terminal coding agent.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | `none`, `minimal`, `low`, **`medium`**, `high`, `xhigh` | How much reasoning a supported model uses before answering. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 | `web_tools` | **`default` (On)**, `off` (Off) | webfetch, OpenCode's web tool: `off` denies it in its permissions, `default` allows it, as Nullius runs OpenCode without asking. | every version |
 
 ## Benchmarks it fits

@@ -27,7 +27,7 @@ An extensible terminal coding agent; its ACP adapter does not forward session MC
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | Pi settings.defaultThinkingLevel; default leaves its documented medium level. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 
 ## Benchmarks it fits
 

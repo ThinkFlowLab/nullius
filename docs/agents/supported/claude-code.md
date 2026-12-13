@@ -11,7 +11,7 @@ Anthropic's coding agent.
 <tr><th>From</th><td>npm</td></tr>
 <tr><th>Installed</th><td><code>@agentclientprotocol/<wbr>claude-agent-acp@0.113.0</code>, <code>@anthropic-ai/<wbr>claude-code@2.1.331</code></td></tr>
 <tr><th>Licence</th><td>Proprietary</td></tr>
-<tr><th>Core</th><td>Claude Code 2.1.331, the build in @anthropic-ai/claude-agent-sdk 0.3.331, which the adapter pins exactly; its CLI, @anthropic-ai/claude-code 2.1.331, is installed beside it</td></tr>
+<tr><th>Core</th><td>Claude Code 2.1.331, in @anthropic-ai/claude-agent-sdk 0.3.331, pinned by the adapter; its CLI, @anthropic-ai/claude-code 2.1.331, installed beside it</td></tr>
 </tbody></table>
 
 ## Versions
@@ -30,7 +30,7 @@ Anthropic's coding agent.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `low`, `medium`, `high`, `xhigh`, `max` | How much effort a supported model spends, with `default` leaving Claude Code's own level. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 | `web_tools` | **`default` (On)**, `off` (Off) | WebSearch and WebFetch, Claude Code's web tools: `off` denies both in its settings, `default` leaves them as it ships. | every version |
 
 ## Benchmarks it fits

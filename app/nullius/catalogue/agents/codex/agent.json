@@ -184,7 +184,7 @@
       },
       "upstream": {
         "adapter": {"package": "@zed-industries/codex-acp", "version": "0.16.0", "license": "Apache-2.0"},
-        "core": "openai/codex rust-v0.137.0 (f221438b691b8f749d98f22077c93ebe01923fbe), compiled into the adapter's binary; its CLI, @openai/codex 0.137.0, released from the same tag, is installed beside it"
+        "core": "openai/codex rust-v0.137.0 (f221438b691b8f749d98f22077c93ebe01923fbe), compiled into the adapter's binary; its CLI, @openai/codex 0.137.0, installed beside it"
       },
       "start": {
         "acp": [

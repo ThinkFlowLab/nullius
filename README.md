@@ -59,7 +59,7 @@ The import skills: `/import-benchmark`,
 
 ### Prove it fits
 
-A benchmark names the ports it needs; an agent or a Module offers those Nullius can give it. Each port's kit scores it: a score shown beside it, never a gate. A pair that cannot fit is refused, naming the missing port.
+A benchmark names the ports it needs; an agent or a Module offers the ports its interface carries. A pair missing one is refused, naming the port.
 
 <img src="docs/assets/nullius/readme/fit.svg" alt="A benchmark and an agent connect through a port the benchmark needs and the agent offers." width="800">
 

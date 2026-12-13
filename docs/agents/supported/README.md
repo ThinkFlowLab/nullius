@@ -22,7 +22,7 @@ Every agent in the catalogue, each version's kit scores, and the benchmarks it f
 | [SWE-agent](swe-agent.md) | `swe-agent` | Princeton’s software engineering agent with its upstream tool bundles. | its CLI | repository | MIT |
 | [Terminus 2](terminus-2.md) | `terminus-2` | Harbor's terminal agent, used by Terminal-Bench. | its CLI | PyPI | Apache-2.0 |
 
-- ACP (`start.acp`) takes every port; a CLI (`start.command` with `{prompt}`) task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`. An agent with both runs either way (`--option way=cli`, ACP by default), each way with kit scores of its own.
+- ACP takes every port; a CLI [fewer](../add-manually.md#another-agent). An agent with both runs either way (`--option way=cli`), each scored apart.
 
 ### Kit scores
 
@@ -62,7 +62,7 @@ Every agent in the catalogue, each version's kit scores, and the benchmarks it f
 <tr><td><a href="terminus-2.md"><code>terminus-2</code></a></td><td><span class="mark none">–</span></td><td><span class="mark">✓</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td></tr>
 </tbody></table>
 
-- ✓ its kit passed (`cli conform`), ✗ failed, – not run: a score, never a reason to refuse a run. A skill is part of its kit's score. Browser has no kit yet, so no agent is tested on it.
+- ✓ kit passed (`cli conform`), ✗ failed, – not run. A missed skill never fails its kit. Browser has no kit yet, so no agent is tested on it.
 
 ### Benchmarks each agent fits
 
