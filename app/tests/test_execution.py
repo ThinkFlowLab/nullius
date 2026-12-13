@@ -161,7 +161,7 @@ class Here(Base):
         ex.log("uv: ~/.local/bin/uv")
         self.assertEqual(ex.lines[-1], "uv: ~/.local/bin/uv")
         keyed = execution.Execution(execution.Plan(name="k", script="true"), root=str(self.tmp), env={"MODEL_API_KEY": "sk-local-0123456789"})
-        self.assertEqual(keyed._key, "sk-local-0123456789")                                  # a key set is the key sent
+        self.assertEqual(keyed._key, "sk-local-0123456789")
 
     def test_a_relative_task_folder_is_the_one_the_check_found(self):
         """The check reads a relative folder from where the server runs; the
@@ -633,7 +633,7 @@ class Parts(Base):
         (job / "events.jsonl").write_text('{"event":"job.start","job":"r-nop"}\n{"event":"trial.end","trial":"t1__abc","task":"tau3-bench__tau3-airline-0","agent":"nop","outcome":"unresolved","reward":0.0,"durations":{"env_setup":7.8,"agent_run":3.3,"verify":80.5}}\n{"event":"trial.end","trial":"t2__def","task":"tau3-bench__tau3-retail-0","agent":"nop","outcome":"resolved","reward":1.0,"durations":{"agent_run":3}}\n')
         ex = self.wait(execution.Execution(execution.Plan(name="r", script="true"), root=str(self.tmp)).start())
         said = [l for l in ex.lines if "tau3-bench__" in l]
-        self.assertEqual(said, ["  ✕ r-nop · tau3-bench__tau3-airline-0 · unresolved · reward 0.0 · 1:31", "  ✓ r-nop · tau3-bench__tau3-retail-0 · resolved · reward 1.0 · 0:03"])
+        self.assertEqual(said, ["  ✕ r-nop · tau3-bench__tau3-airline-0 · unresolved · reward 0.0 · 1m 32s", "  ✓ r-nop · tau3-bench__tau3-retail-0 · resolved · reward 1.0 · 3s"])
         ex._trial_lines(); self.assertEqual(len([l for l in ex.lines if "tau3-bench__" in l]), 2)                 # said once
 
 
@@ -777,7 +777,7 @@ class KeyCutShort(LocalHost):
                         ex = self.wait(execution.Execution(plan, root=str(root), key=self.KEY, url=self.URL).start())
                     self.assertEqual(ex.state, "done", ex.lines)
                     self.assertEqual(marker.read_text().strip(), f"cursor={secret}" if runner == "harbor" else "cursor=none")
-                    self.assertNotIn(secret, "\n".join(ex.lines))                                      # redacted from the log
+                    self.assertNotIn(secret, "\n".join(ex.lines))
 
     def test_only_a_standard_run_on_boat_is_handed_the_boat_key(self):
         # the Boat key starts VMs: over stdin to the standard run that uses it, never inherited by any other
