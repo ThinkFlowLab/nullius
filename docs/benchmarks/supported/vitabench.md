@@ -2,7 +2,7 @@
 
 # VitaBench
 
-Food delivery, in-store and travel requests from a simulated user, with up to 66 tools.
+Food, in-store and travel requests from a simulated user, up to 66 tools.
 
 <table>
 <tbody>

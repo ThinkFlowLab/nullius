@@ -2,7 +2,7 @@
 
 # DigitalMate
 
-DigitalMate's Personal Agent service, run as Hive Home with its owned WorkSwarm runtimes.
+DigitalMate's Personal Agent, run as Hive Home with WorkSwarm runtimes.
 
 <table>
 <tbody>

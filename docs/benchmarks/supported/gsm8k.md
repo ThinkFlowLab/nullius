@@ -2,7 +2,7 @@
 
 # GSM8K
 
-Grade-school math word problems that take two to eight steps of basic arithmetic, each with a single numeric answer.
+Grade-school math word problems, two to eight steps, one numeric answer.
 
 <table>
 <tbody>

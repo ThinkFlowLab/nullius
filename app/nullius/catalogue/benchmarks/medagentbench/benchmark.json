@@ -2,7 +2,7 @@
   "key": "medagentbench",
   "title": "MedAgentBench",
   "category": "Healthcare",
-  "domain": "Clinical tasks in an electronic health record: look up patients, record vitals, order tests and drugs.",
+  "domain": "Clinical tasks in a health record: patients, vitals, tests and drug orders.",
   "scoring": "Answers and orders",
   "harness": [
     "standard",

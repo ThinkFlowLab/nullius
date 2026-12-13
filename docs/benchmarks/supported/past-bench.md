@@ -2,7 +2,7 @@
 
 # PAST-Bench
 
-Cross-session self-evolution for personal agents: retaining preferences and constraints, reusing procedures, gathering prior context before acting, and replacing stale facts, rules and procedures. A family is an ordered sequence of episodes with matched persistence-on and persistence-off controls.
+Across sessions: keep preferences, reuse procedures, drop stale facts.
 
 <table>
 <tbody>

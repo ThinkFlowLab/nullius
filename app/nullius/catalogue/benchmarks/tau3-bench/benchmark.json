@@ -2,7 +2,7 @@
   "key": "tau3-bench",
   "title": "τ³-bench",
   "category": "Customer service",
-  "domain": "Customer service with domain tools and a simulated user: airline, retail, telecom, banking.",
+  "domain": "Customer service with a simulated user: airline, retail, telecom, banking.",
   "scoring": "τ² evaluator",
   "harness": [
     "standard",

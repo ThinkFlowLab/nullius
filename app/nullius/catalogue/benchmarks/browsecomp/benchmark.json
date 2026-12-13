@@ -2,7 +2,7 @@
   "key": "browsecomp",
   "title": "BrowseComp",
   "category": "Deep research",
-  "domain": "Hard-to-find facts on the web: questions that take persistent searching, each with one short answer that is easy to check.",
+  "domain": "Hard-to-find facts that take persistent web searching, each with one short answer.",
   "scoring": "GPT-4.1 judge",
   "harness": [
     "standard"

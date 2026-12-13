@@ -2,7 +2,7 @@
 
 # GPQA
 
-Graduate-level multiple-choice questions in biology, physics and chemistry, written by domain experts.
+Graduate-level multiple-choice questions in biology, physics and chemistry.
 
 <table>
 <tbody>

@@ -8,7 +8,7 @@ Every Module in the catalogue, the port each has proven, and the benchmarks it f
 
 | Module | Versions (bare key: the default) | What it is | Port proven | From | Licence |
 |---|---|---|---|---|---|
-| [Mem0](mem0.md) | `mem0@observation-date`, `mem0@2.2.1` | Mem0's memory layer: an LLM extracts facts from conversations, recalled by hybrid search, optionally reranked. | `cap.memory/v1` | PyPI | Apache-2.0 |
+| [Mem0](mem0.md) | `mem0@observation-date`, `mem0@2.2.1` | Mem0's memory layer: LLM-extracted facts, found by hybrid search. | `cap.memory/v1` | PyPI | Apache-2.0 |
 
 ### Ports
 

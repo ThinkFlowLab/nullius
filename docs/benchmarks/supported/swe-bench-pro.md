@@ -2,7 +2,7 @@
 
 # SWE-bench Pro
 
-Software engineering: change a real repository as a pull request describes, so its hidden tests pass.
+Change a real repository as a pull request describes, so hidden tests pass.
 
 <table>
 <tbody>

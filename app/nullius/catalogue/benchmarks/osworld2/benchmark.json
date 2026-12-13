@@ -2,7 +2,7 @@
   "key": "osworld2",
   "title": "OSWorld2",
   "category": "Computer use",
-  "domain": "Long-horizon, real-world tasks on an Ubuntu desktop, across its apps, each in a VM of its own.",
+  "domain": "Long real-world tasks across an Ubuntu desktop's apps, each in its own VM.",
   "scoring": "OSWorld-V2 evaluator",
   "harness": [
     "standard"

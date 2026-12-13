@@ -2,7 +2,7 @@
 
 # ARC-AGI-2
 
-Grid puzzles: infer the rule from a few example input and output grids, then give the output grid for a new input.
+Grid puzzles: infer the rule from a few examples, then give a new input's output grid.
 
 <table>
 <tbody>

@@ -2,7 +2,7 @@
 
 # Pi
 
-An extensible terminal coding agent; its ACP adapter does not forward session MCP servers.
+An extensible terminal coding agent; over ACP it gets no session MCP servers.
 
 <table>
 <tbody>

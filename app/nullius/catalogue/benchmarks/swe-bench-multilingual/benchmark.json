@@ -2,7 +2,7 @@
   "key": "swe-bench-multilingual",
   "title": "SWE-bench Multilingual",
   "category": "Coding",
-  "domain": "Software engineering: fix a real GitHub issue in one of nine programming languages so the failing tests pass.",
+  "domain": "Fix a real GitHub issue in one of nine languages so the failing tests pass.",
   "scoring": "Tests",
   "harness": [
     "standard",

@@ -2,7 +2,7 @@
   "key": "webvoyager",
   "title": "WebVoyager",
   "category": "Web browsing",
-  "domain": "Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Google Flights and others), by clicking, typing and scrolling in a browser.",
+  "domain": "Questions answered by browsing live sites such as Amazon, ArXiv and Booking.",
   "scoring": "Model judge",
   "harness": [
     "standard"

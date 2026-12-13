@@ -2,7 +2,7 @@
 
 # OSWorld1
 
-Open-ended tasks on a real Ubuntu desktop and its applications, each in a VM of its own.
+Open-ended tasks on a real Ubuntu desktop, each in a VM of its own.
 
 <table>
 <tbody>
