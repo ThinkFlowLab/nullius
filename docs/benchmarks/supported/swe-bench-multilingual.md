@@ -2,7 +2,7 @@
 
 # SWE-bench Multilingual
 
-Fix a real GitHub issue in one of nine languages so the failing tests pass.
+Software engineering: fix a real GitHub issue in one of nine programming languages so the failing tests pass.
 
 <table>
 <tbody>

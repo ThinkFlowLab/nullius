@@ -2,7 +2,7 @@
   "key": "osworld1",
   "title": "OSWorld1",
   "category": "Computer use",
-  "domain": "Open-ended tasks on a real Ubuntu desktop, each in a VM of its own.",
+  "domain": "Open-ended tasks on a real Ubuntu desktop and its applications, each in a VM of its own.",
   "scoring": "OSWorld evaluator",
   "harness": [
     "standard"

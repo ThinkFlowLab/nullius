@@ -2,7 +2,7 @@
 
 # OSWorld2
 
-Long real-world tasks across an Ubuntu desktop's apps, each in its own VM.
+Long-horizon, real-world tasks on an Ubuntu desktop, across its apps, each in a VM of its own.
 
 <table>
 <tbody>

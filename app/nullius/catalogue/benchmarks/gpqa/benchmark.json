@@ -2,7 +2,7 @@
   "key": "gpqa",
   "title": "GPQA",
   "category": "Science",
-  "domain": "Graduate-level multiple-choice questions in biology, physics and chemistry.",
+  "domain": "Graduate-level multiple-choice questions in biology, physics and chemistry, written by domain experts.",
   "scoring": "Answer accuracy",
   "harness": [
     "standard",

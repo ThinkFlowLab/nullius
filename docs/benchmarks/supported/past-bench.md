@@ -2,7 +2,7 @@
 
 # PAST-Bench
 
-Across sessions: keep preferences, reuse procedures, drop stale facts.
+Personal agents across sessions: keep preferences, reuse procedures, replace stale facts.
 
 <table>
 <tbody>

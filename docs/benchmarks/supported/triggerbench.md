@@ -2,7 +2,7 @@
 
 # TriggerBench
 
-Raise a risk the user mentioned earlier, unasked; stay quiet once it is gone.
+Chats where the user mentioned a risk earlier: raise it unasked, and stay quiet when it is gone.
 
 <table>
 <tbody>

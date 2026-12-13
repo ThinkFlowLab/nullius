@@ -2,7 +2,7 @@
   "key": "arc-agi-2",
   "title": "ARC-AGI-2",
   "category": "Reasoning",
-  "domain": "Grid puzzles: infer the rule from a few examples, then give a new input's output grid.",
+  "domain": "Grid puzzles: infer the rule from a few example input and output grids, then give the output grid for a new input.",
   "scoring": "Exact grid match",
   "harness": [
     "standard",

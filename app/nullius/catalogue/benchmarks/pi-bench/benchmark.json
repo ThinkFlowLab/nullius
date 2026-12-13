@@ -2,7 +2,7 @@
   "key": "pi-bench",
   "title": "Pi-Bench",
   "category": "General assistance",
-  "domain": "Long assistant work for five role personas, with hidden intents.",
+  "domain": "Long personal-assistant work for five role personas, with hidden intents and a lasting workspace.",
   "scoring": "COMP + PROC",
   "harness": [
     "standard"

@@ -2,7 +2,7 @@
 
 # τ³-bench
 
-Customer service with a simulated user: airline, retail, telecom, banking.
+Customer service with domain tools and a simulated user: airline, retail, telecom, banking.
 
 <table>
 <tbody>

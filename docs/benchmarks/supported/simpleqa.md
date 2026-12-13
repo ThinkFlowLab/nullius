@@ -2,7 +2,7 @@
 
 # SimpleQA
 
-Short factual questions, one answer each, chosen to be hard for GPT-4.
+Short fact-seeking questions, each with a single answer, collected to be hard for GPT-4.
 
 <table>
 <tbody>

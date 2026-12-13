@@ -2,7 +2,7 @@
 
 # Pi-Bench
 
-Long assistant work for five role personas, with hidden intents.
+Long personal-assistant work for five role personas, with hidden intents and a lasting workspace.
 
 <table>
 <tbody>

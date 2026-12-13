@@ -2,7 +2,7 @@
   "key": "vitabench",
   "title": "VitaBench",
   "category": "Life services",
-  "domain": "Food, in-store and travel requests from a simulated user, up to 66 tools.",
+  "domain": "Food delivery, in-store and travel requests from a simulated user, with up to 66 tools.",
   "scoring": "Rubric judge",
   "harness": [
     "standard"

@@ -2,7 +2,7 @@
   "key": "webarena-infinity",
   "title": "WebArena-Infinity",
   "category": "Web browsing",
-  "domain": "Browser tasks in generated copies of apps like Gmail, GitLab and PayPal.",
+  "domain": "Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), done through the browser.",
   "scoring": "Task verifiers",
   "harness": [
     "standard"

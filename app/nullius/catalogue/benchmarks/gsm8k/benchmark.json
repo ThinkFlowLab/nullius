@@ -2,7 +2,7 @@
   "key": "gsm8k",
   "title": "GSM8K",
   "category": "Math",
-  "domain": "Grade-school math word problems, two to eight steps, one numeric answer.",
+  "domain": "Grade-school math word problems that take two to eight steps of basic arithmetic, each with a single numeric answer.",
   "scoring": "Solve rate (exact final answer)",
   "harness": [
     "standard"

@@ -2,7 +2,7 @@
 
 # WebArena-Infinity
 
-Browser tasks in generated copies of apps like Gmail, GitLab and PayPal.
+Tasks in generated copies of web apps (Gmail, GitLab, PayPal, Xero and others), done through the browser.
 
 <table>
 <tbody>

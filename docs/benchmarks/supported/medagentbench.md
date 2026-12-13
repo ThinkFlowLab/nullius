@@ -2,7 +2,7 @@
 
 # MedAgentBench
 
-Clinical tasks in a health record: patients, vitals, tests and drug orders.
+Clinical tasks in an electronic health record: look up patients, record vitals, order tests and drugs.
 
 <table>
 <tbody>

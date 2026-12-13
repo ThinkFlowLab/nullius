@@ -2,7 +2,7 @@
   "key": "swe-bench-pro",
   "title": "SWE-bench Pro",
   "category": "Coding",
-  "domain": "Change a real repository as a pull request describes, so hidden tests pass.",
+  "domain": "Software engineering: change a real repository as a pull request describes, so its hidden tests pass.",
   "scoring": "Tests",
   "harness": [
     "standard"

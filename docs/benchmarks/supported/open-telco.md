@@ -2,7 +2,7 @@
 
 # Open Telco
 
-GSMA's eight telecom tests: 3GPP standards, maths, 5G root causes and 6G reasoning.
+GSMA's eight telecom tests, from 3GPP standards and maths to 5G root-cause analysis and 6G reasoning.
 
 <table>
 <tbody>

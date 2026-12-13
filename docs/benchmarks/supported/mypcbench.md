@@ -2,7 +2,7 @@
 
 # MyPCBench
 
-Assistant tasks on one person's desktop: 17 web apps, mail and linked files.
+Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail and files whose records refer to each other.
 
 <table>
 <tbody>

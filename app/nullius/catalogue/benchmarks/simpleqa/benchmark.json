@@ -2,7 +2,7 @@
   "key": "simpleqa",
   "title": "SimpleQA",
   "category": "Factuality",
-  "domain": "Short factual questions, one answer each, chosen to be hard for GPT-4.",
+  "domain": "Short fact-seeking questions, each with a single answer, collected to be hard for GPT-4.",
   "scoring": "GPT-4.1 judge",
   "harness": [
     "standard",

@@ -2,7 +2,7 @@
 
 # BrowseComp
 
-Hard-to-find facts that take persistent web searching, each with one short answer.
+Hard-to-find facts on the web: questions that take persistent searching, each with one short answer that is easy to check.
 
 <table>
 <tbody>
