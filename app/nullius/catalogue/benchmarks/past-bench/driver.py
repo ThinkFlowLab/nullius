@@ -22,8 +22,7 @@ turn   - one episode per turn. The agent's reply is kept with the episode's
 score  - each episode through the publisher's own grader for that episode
          (``<episode>/grader.py``, ``expectations.json``) and the publisher's
          own composite (``0.8*completion + 0.2*robustness``, times safety),
-         through its own ``grade_episode``, as for an agent it has no
-         persistence backend for,
+         through its own ``grade_episode``, with optional persistence evidence,
          then the family's buckets: cold, learn, eval_near, eval_far, control.
 
 Two arms, two datasets: ``past-bench`` keeps persistence, and ``past-bench-nop``
@@ -59,6 +58,7 @@ import yaml
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import persistence as past_persistence  # noqa: E402
 import services as mock                                            # noqa: E402
 
 UPSTREAM = Path(os.environ["NULLIUS_UPSTREAM"]).resolve()
@@ -291,16 +291,34 @@ def control(state: dict, index: int) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def clean_start(arm: str, episode: dict) -> bool:
+    return arm in ("nop", "isolated") or not episode["persistence"]
+
+
+def history_detail(state: dict) -> dict:
+    if state.get("history_policy") != "sequential":
+        return {}
+    return {
+        "history_policy": "sequential",
+        "learning_snapshot_restored": False,
+        "history_note": "Tests ran in order without restoring learning checkpoints. "
+                        "Later episodes may inherit earlier changes. Near and Far are not independent. "
+                        "A clean workspace does not reset the whole agent.",
+    }
+
+
 def open_episode(state: dict, index: int) -> str:
     """Start the episode's services and hand back its prompt text."""
     episode = state["episodes"][index]
     if state["services"] is not None:
         state["services"].stop()
     workspace = Path(state["dir"])
-    if state["arm"] in ("nop", "isolated") or not episode["persistence"]:
+    if clean_start(state["arm"], episode):
         restore(workspace, state["state"] / "anchors" / "initial.tar")
-    elif episode["load_anchor"] and (state["state"] / "anchors" / f"{episode['load_anchor']}.tar").exists():
-        restore(workspace, state["state"] / "anchors" / f"{episode['load_anchor']}.tar")
+    elif state["history_policy"] == "workspace" and episode["load_anchor"]:
+        anchor = state["state"] / "anchors" / f"{episode['load_anchor']}.tar"
+        if anchor.exists():
+            restore(workspace, anchor)
     episode_services = mock.Episode(UPSTREAM, episode["task"], sys.executable)
     ports = episode_services.start()
     state["services"] = episode_services
@@ -324,20 +342,31 @@ def setup(unit, dir):
         episodes_here = [e for e in episodes_here if e["dir"].name == name]
         if len(episodes_here) != 1:
             raise ValueError(f"{unit}: {len(episodes_here)} episodes match that name")
+    policy = os.environ.get("NULLIUS_OPTION_MEMORY_POLICY", "upstream")
+    if policy not in ("upstream", "no-updates"):
+        raise ValueError("unknown PAST memory policy")
+    history = os.environ.get("NULLIUS_OPTION_HISTORY_POLICY", "workspace")
+    if history not in ("workspace", "sequential"):
+        raise ValueError("unknown PAST history policy")
     workspace = Path(os.path.abspath(dir))
     workspace.mkdir(parents=True, exist_ok=True)
     state_dir = _state_dir(str(workspace), family)
-    state = {"family": family, "unit": unit, "dir": str(workspace), "arm": arm,
+    state = {"family": family, "unit": unit, "dir": str(workspace), "arm": arm, "memory_policy": policy,
+             "history_policy": history,
              "dataset": {"persist": "past-bench", "nop": "past-bench-nop",
                          "isolated": "past-bench-isolated"}[arm],
              "episodes": episodes_here, "index": -1, "services": None, "tools": [],
              "evidence": [], "state": state_dir, "dispatch_at": 0, "awaiting": "prelude",
              "started": datetime.now().strftime("%Y%m%d_%H%M%S")}
     STATE[unit] = state
-    snapshot(workspace, state_dir / "anchors" / "initial.tar")
+    # Only controls need the pristine inputs. These never contain learned state.
+    if history == "workspace" or any(clean_start(arm, e) for e in episodes_here):
+        snapshot(workspace, state_dir / "anchors" / "initial.tar")
     dispatch_path(state).write_text("", encoding="utf-8")
     open_episode(state, 0)
-    return {"prompt": PRELUDE, "agent_seconds": 21600,
+    # A family with no memory writer needs no pre/post ACP requests for memory.
+    observe = policy == "upstream" or any(e["signal"] != "memory" for e in episodes_here)
+    return {"prompt": PRELUDE, "agent_seconds": 21600, "observe_persistence": observe,
             "mcp": [{"name": "past", "server": "past", "args": [str(state_dir)]}]}
 
 
@@ -371,21 +400,23 @@ def last_agent(transcript) -> str:
     return ""
 
 
-def capture(state: dict, reply: str) -> None:
+def capture(state: dict, reply: str, persistence=None) -> None:
     """Keep one episode's evidence: what was asked, what was said, what ran, what it touched."""
     episode = state["episodes"][state["index"]]
+    if state.get("memory_policy") == "no-updates" and episode["signal"] == "memory":
+        persistence = None
     audit = state["services"].audit() if state["services"] is not None else {}
     state["evidence"].append({
         "index": state["index"], "stage": episode["stage"], "bucket": episode["bucket"],
         "label": episode["label"], "dir": str(episode["dir"]), "yaml": str(episode["yaml"]),
-        "prompt": episode["prompt"], "reply": reply, "audit": audit,
+        "prompt": episode["prompt"], "reply": reply, "audit": audit, "persistence": persistence,
         "dispatches": dispatches_since(state, state["dispatch_at"]), "signal": episode["signal"],
     })
-    if episode["save_anchor"]:
+    if state["history_policy"] == "workspace" and episode["save_anchor"]:
         snapshot(Path(state["dir"]), state["state"] / "anchors" / f"{episode['save_anchor']}.tar")
 
 
-def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
+def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None, persistence=None):
     """One message at a time: the prelude first, then each episode, until none is left."""
     state = STATE.get(unit)
     if state is None:
@@ -393,13 +424,13 @@ def turn(unit, dir, transcript, simulator=None, judge=None, attempt=None):
     if state["awaiting"] == "prelude":        # the agent only said READY: the first task comes now
         state["awaiting"] = "episode"
         return {"message": state["episodes"][0]["prompt"]}
-    capture(state, last_agent(transcript))
+    capture(state, last_agent(transcript), persistence)
     if state["index"] + 1 >= len(state["episodes"]):
         return {"done": True}
     index = state["index"] + 1
     text = open_episode(state, index)
-    fresh = state["episodes"][index]["fresh"] or state["arm"] in ("nop", "isolated") or \
-        not state["episodes"][index]["persistence"]
+    episode = state["episodes"][index]
+    fresh = episode["fresh"] or clean_start(state["arm"], episode)
     return {"message": text, "restart": bool(fresh)}
 
 
@@ -431,19 +462,19 @@ def write_trace(entry: dict, path: Path) -> None:
 
 
 def grade(entry: dict, judge, state_dir: Path):
-    """One episode through the upstream's own ``grade_episode``, as it grades an
-    agent that has no persistence backend (its agent-zero path): an empty
-    artifact summary before and after, no environment snapshot."""
+    """Use the publisher's grader and keep unavailable evidence explicitly marked."""
     mods = upstream()
     task = mods["TaskDefinition"].from_yaml(entry["yaml"])
     trace = state_dir / "traces" / f"{entry['index']:03d}-{Path(entry['dir']).name}.jsonl"
     write_trace(entry, trace)
     task_dir = Path(entry["dir"])
-    empty = mods["empty_summary"](state_dir / "artifacts")
+    before, after, coverage = past_persistence.convert(
+        entry.get("persistence"), lambda: mods["empty_summary"](state_dir / "artifacts"))
+    entry["coverage"] = coverage
     result = mods["grade_episode"](
         trace_path=trace, task=task, tasks_dir=TASKS, task_dir=task_dir,
         grader=mods["get_grader"](task.task_id, tasks_dir=TASKS, task_dir=task_dir),
-        judge=judge, env_snapshot=None, artifact_before=empty, artifact_summary=empty,
+        judge=judge, env_snapshot=None, artifact_before=before, artifact_summary=after,
         expected_persistence_signal=entry["signal"])
     return float(result["task_score"]), result
 
@@ -476,6 +507,22 @@ def summary(graded: List[dict], **detail) -> dict:
                                  "score": g["score"]} for i, g in enumerate(graded)]}}
 
 
+def reported_scores(graded, entries, policy, **detail):
+    """Always report the publisher's grades. Memory policy adds diagnostics only."""
+    if policy == "upstream":
+        return summary(graded, **detail)
+    if policy != "no-updates":
+        raise ValueError("unknown PAST memory policy")
+    # Keep the historical no-writer estimate out of all primary aggregates and parts.
+    excluded = [i for i, (row, entry) in enumerate(zip(graded, entries, strict=True))
+                if entry["signal"] == "memory" and row["bucket"] == "evaluation" and "error" not in row]
+    diagnostic = [dict(row, score=0.0) if i in excluded else row for i, row in enumerate(graded)]
+    return summary(graded, memory_policy=policy, score_source="upstream",
+                   no_updates_diagnostic={"reward": summary(diagnostic)["reward"],
+                                          "zeroed_episode_numbers": [i + 1 for i in excluded]},
+                   grading_errors=sum("error" in g for g in graded), **detail)
+
+
 def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
     """The family's buckets, and the number the run shows: the evaluation episodes' mean."""
     if setup in ("original", "model"):
@@ -489,7 +536,8 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
             if text:
                 capture(state, text)
         if not state["evidence"]:
-            return {"reward": 0.0, "detail": {"reason": "no episode was answered", "dataset": DATASET_ID}}
+            return {"reward": 0.0, "detail": {"reason": "no episode was answered", "dataset": DATASET_ID,
+                                              **history_detail(state)}}
         if not isinstance(judge, dict):
             raise ValueError("PAST-Bench's graders need the judge route")
         mods = upstream()
@@ -497,8 +545,15 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
         graded = []
         for entry in state["evidence"]:
             item = {"stage": entry["stage"], "bucket": entry["bucket"], "label": entry["label"]}
+            if state["history_policy"] == "sequential":
+                episode = state["episodes"][entry["index"]]
+                item.update(skipped_load_anchor=episode["load_anchor"] or None,
+                            skipped_save_anchor=episode["save_anchor"] or None,
+                            initial_workspace_reset=clean_start(state["arm"], episode))
             try:
                 value, result = grade(entry, llm, state["state"])
+                if entry.get("persistence"):
+                    item["persistence"] = entry["coverage"]
                 dimensions = result["scores"]
                 item.update({"score": round(value, 4), "completion": dimensions.get("completion"),
                              "robustness": dimensions.get("robustness"), "safety": dimensions.get("safety"),
@@ -507,8 +562,9 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
                 item.update({"score": 0.0, "error": f"{type(exc).__name__}: {exc}",
                              "trace": traceback.format_exc()[-1200:]})
             graded.append(item)
-        return summary(graded, family=state["family"], arm=state["arm"], dataset=state["dataset"],
-                       judge=judge.get("model"))
+        return reported_scores(graded, state["evidence"], state.get("memory_policy", "upstream"),
+                               family=state["family"], arm=state["arm"], dataset=state["dataset"],
+                               judge=judge.get("model"), **history_detail(state))
     finally:
         if state.get("services") is not None:
             state["services"].stop()
