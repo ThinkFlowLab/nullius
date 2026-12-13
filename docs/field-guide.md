@@ -325,8 +325,8 @@ rows per benchmark, version and agent choice.
 Older setup records without an `answerer` stay outside the board; their type is
 not inferred from today's catalogue.
 Controls, example agents, preparing or running jobs and standalone Module
-results do not count. A row is an agent and its version: model, provider, options and
-where it ran never split it. Of a row's runs of one benchmark version the most recent counts.
+results do not count. A row is an agent, its version and its model, which its name ends with:
+provider, options and where it ran never split it. Of a row's runs of one benchmark version the most recent counts.
 A catalogue agent with no run here is a row only when *Agents never run* is
 *Show*, and is never ranked.
 

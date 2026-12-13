@@ -39,7 +39,7 @@
   const scored = () => data.rows.filter(r => overall(r) != null && shown(r));
   /* the score a row is ranked by: on a suite's board its Suite line, in the shown measure */
   const headline = r => data.suite ? r.suite?.[measure] ?? null : overall(r);
-  /* a row is an agent and its version: its name says the version when the agent has several */
+  /* a row is an agent, its version and its model: its name says the version when the agent has several */
   const label = r => [r.name, new Set(data.rows.filter(v=>v.agent===r.agent).map(v=>v.version)).size>1 ? r.version_label : ''].filter(Boolean).join(' ');
   const compared = axis => versus === 'average' ? fieldOf(axis,'average') : versus === 'best' ? fieldOf(axis,'best') : value(row(versus), axis);
   const comparedName = () => row(versus) ? label(row(versus)) : versus === 'best' ? 'Best' : null;

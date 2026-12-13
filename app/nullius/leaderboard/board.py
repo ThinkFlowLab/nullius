@@ -7,8 +7,8 @@ on shared tasks; None is every row with an evaluated task, and an unknown key is
 leaves Overall. ``unchecked``: ``labels.UNCHECKED``. ``never_run``: ``NEVER_RUN``, whether a catalogue agent with no run
 here is a row; hidden by default, as the charts draw only agents with runs.
 ``about``: each shown axis's definition.
-A row is an agent and its version. The model, provider, options and where its runs ran never split it: of its runs
-of one benchmark version, the most recent counts (``projection.select``).
+A row is an agent, its version and its model, which its name ends with. The provider, options and where its runs ran
+never split it: of its runs of one benchmark version, the most recent counts (``projection.select``).
 
 ``suite``: one version of a suite (``runner.suites``). The board is then that suite's: the tasks of its list alone,
 whichever run evaluated them; every other rule is the board's own. Each row with a run holds
@@ -97,18 +97,19 @@ def _why(suite, benchmarks, runs, bench) -> str:
 
 
 def row_identity(job):
-    """A run's row: its agent and version. A procedure is its benchmark's setup, and Model only is its model."""
+    """A run's row: its agent, version and model. A procedure is its benchmark's setup, and Model only is its model."""
     identity = job.identity
+    model = identity.get("model", job.model_name)
     # a run names its agent as the user chose it: "codex", or "codex@0.160.1" for a version of it
     agent, version = definitions.split(identity.get("agent", job.agent_name))
     setup = identity.get("setup") or {}
     # Older records do not say what answered; they stay outside the board rather than becoming pipelines on upgrade.
     if setup.get("answerer") == "model" and agent in ("original", "model"):
-        return {"agent": "setup:model", "version": "", "model": identity.get("model", job.model_name)}
+        return {"agent": "setup:model", "version": "", "model": model}
     if setup.get("answerer") in ("agent", "pipeline") and agent in ("original", "model"):
         agent = "setup:" + setup["answerer"] + ":" + identity.get("benchmark", "unknown") + (":" + setup["agent"] if setup.get("agent") else "")
-        return {"agent": agent, "version": identity.get("benchmark_version", "")}
-    return {"agent": agent, "version": version or identity.get("agent_version", job.agent_version)}
+        return {"agent": agent, "version": identity.get("benchmark_version", ""), "model": model}
+    return {"agent": agent, "version": version or identity.get("agent_version", job.agent_version), "model": model}
 
 
 def key_for(identity):
@@ -256,13 +257,11 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
         matching = next((a for a in agents if a["key"] == identity["agent"] and a.get("_version", "") == identity["version"]), None)
         title = agent["label"]
         version_label = definitions.version_label(matching) if matching else identity["version"]
-        if identity["agent"].startswith("setup:"):
-            if identity["agent"] == "setup:model":
-                title = " · ".join(filter(None, (title, identity.get("model"))))
-            else:
-                benchmark = runs[0].identity.get("benchmark", "unknown")
-                title = f"{titles.get(benchmark, benchmark)} · {title}"
-                version_label = names.get((benchmark, identity["version"]), ("", ""))[1] or identity["version"][:7]
+        if identity["agent"].startswith("setup:") and identity["agent"] != "setup:model":
+            benchmark = runs[0].identity.get("benchmark", "unknown")
+            title = f"{titles.get(benchmark, benchmark)} · {title}"
+            version_label = names.get((benchmark, identity["version"]), ("", ""))[1] or identity["version"][:7]
+        title = " · ".join(filter(None, (title, identity.get("model"))))
         row = {"key": key, "agent": identity["agent"], "name": title, "company": agent.get("company", ""),
                "version": identity["version"], "version_label": version_label,
                "identity": identity, "has_runs": bool(runs), "runs": projected["runs"], "evaluated": projected["evaluated"], "rank": {},

@@ -52,9 +52,9 @@ class Board(unittest.TestCase):
         jobs[-1].identity["benchmark_version"] = "v2"
         got, _ = build(jobs + self.jobs, unchecked="include")
         self.assertEqual({r["name"] for r in got["rows"]},
-                         {"Model only · model", "Shop · Benchmark pipeline", "Shop · Reference agent", "Codex", "Goose"})
+                         {"Model only · model", "Shop · Benchmark pipeline · model", "Shop · Reference agent · model", "Codex · m", "Goose · m"})
         self.assertTrue(all(r["has_runs"] for r in got["rows"]))
-        reference = next(r for r in got["rows"] if r["name"] == "Shop · Reference agent")
+        reference = next(r for r in got["rows"] if r["name"] == "Shop · Reference agent · model")
         self.assertEqual((reference["agent"], reference["version"]), ("setup:agent:shop:reference", "v2"))
         # Two named reference agents, and the same one at another benchmark version, never pool.
         second = procedure(of("original", "second", {"a": "resolved"}), "agent", "Second reference", "second")
@@ -74,7 +74,7 @@ class Board(unittest.TestCase):
         jobs[1].identity.update(benchmark="another", benchmark_version="b" * 40)
         got, _ = build(jobs, unchecked="include", tasks="every")
         self.assertEqual({(r["name"], r["version_label"]) for r in got["rows"]},
-                         {("Shop · Benchmark pipeline", "aaaaaaa"), ("another · Benchmark pipeline", "bbbbbbb")})
+                         {("Shop · Benchmark pipeline · model", "aaaaaaa"), ("another · Benchmark pipeline · model", "bbbbbbb")})
 
     def test_named_pipeline_methods_never_pool_their_results(self):
         a = procedure(of("original", "one", {"a": "resolved"}), "pipeline", "Full context", "full-context")
@@ -132,20 +132,25 @@ class Board(unittest.TestCase):
                          [(agent, {"capabilities": None, "domains": None}) for agent in ("codex", "goose", "idle")])
         self.assertEqual(every["rows"][1]["shared"]["overall"]["capabilities"]["resolved"], 1)      # the shared view is still held
 
-    def test_a_row_is_an_agent_and_its_version_whatever_its_runs_model_provider_or_options(self):
+    def test_a_row_is_an_agent_its_version_and_its_model_whatever_its_runs_provider_or_options(self):
         one, two = (of("codex", name, {"a": "resolved", "c": "agent_error"}) for name in ("one", "two"))
         one.identity = dict(one.identity, model="gpt-a", provider="openrouter", backend="container")
-        two.identity = dict(two.identity, model="gpt-b", provider="openai", agent_options={"web_tools": "off"}, limits={"timeout": 2.0})
+        two.identity = dict(two.identity, model="gpt-a", provider="openai", agent_options={"web_tools": "off"}, limits={"timeout": 2.0})
         got = board.build([one, two, *self.jobs[1:]], AGENTS, BENCHMARKS, {"shop": GOOD})
         codex = [r for r in got["rows"] if r["agent"] == "codex"]
         # one row; of its two runs of one benchmark version the most recent counts
         self.assertEqual((len(codex), codex[0]["runs"]), (1, ["one"]))
-        self.assertEqual(sorted((r["id"], r["model"]) for r in got["runs"] if r["row"] == codex[0]["key"]), [("one", "gpt-a"), ("two", "gpt-b")])
+        self.assertEqual(sorted(r["id"] for r in got["runs"] if r["row"] == codex[0]["key"]), ["one", "two"])
+        # another model is another row, which never borrows the first's runs
+        newer = replace(two, identity=dict(two.identity, model="gpt-b"))
+        split = board.build([one, newer, *self.jobs[1:]], AGENTS, BENCHMARKS, {"shop": GOOD})
+        self.assertEqual(sorted((r["name"], tuple(r["runs"])) for r in split["rows"] if r["agent"] == "codex"),
+                         [("Codex · gpt-a", ("one",)), ("Codex · gpt-b", ("two",))])
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
                 patch.object(cli.service, "document", return_value=dict(got, notice="")), redirect_stdout(out):
             self.assertEqual(cli.main([root]), 0)
-        self.assertEqual(sorted(line.split("\t")[1] for line in out.getvalue().splitlines() if "\t" in line), ["Codex", "Goose"])
+        self.assertEqual(sorted(line.split("\t")[1] for line in out.getvalue().splitlines() if "\t" in line), ["Codex · gpt-a", "Goose · m"])
         # Overall's benchmarks, as each axis's
         self.assertIn("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1 of 2\n    Shop v1: 50% · mean score 50% · 2 tasks · runs one\n", out.getvalue())
 
@@ -385,7 +390,7 @@ class Unsupported(unittest.TestCase):
             self.assertEqual(cli.main([root, "--suite", got["suite"], "--never-run", "show"]), 0)
         heads = [line.split("\t") for line in out.getvalue().splitlines() if "\t" in line]
         # the row's figure is the Suite score its rank is of; an agent never run, shown, has neither
-        self.assertEqual([(h[0], h[1], h[-1]) for h in heads], [("1", "Codex", "80.0%"), ("2", "Goose", "60.0%"), ("", "Idle", "–")])
+        self.assertEqual([(h[0], h[1], h[-1]) for h in heads], [("1", "Codex · m", "80.0%"), ("2", "Goose · m", "60.0%"), ("", "Idle", "–")])
         self.assertEqual([(r["agent"], r["suite"], r["rank"]["capabilities"]) for r in got["rows"] if not r["has_runs"]], [("idle", None, None)])
 
     def test_a_run_of_the_member_wins_over_a_record_and_a_change_of_the_record_is_read_again(self):
