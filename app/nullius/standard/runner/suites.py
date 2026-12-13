@@ -190,7 +190,7 @@ def member_labels(s: dict, benches: List[dict]) -> Dict[str, dict]:
                 axes.update(*(own.axes(version, dataset, unit) for dataset, unit in tasks))
                 if own.problems:
                     notes.append("Some labels could not be read")
-                if any((r.dataset, unit) in tasks for r in own.unchecked(version) for unit in r.tasks):
+                if any((d, unit) in tasks for d, unit, _ in own.unchecked(version)):
                     notes.append("Labels not checked at this version")
                 if any(c.dataset == whole and version not in c.checked and unit not in copies
                        for c in own.copies for unit, _ in c.tasks if unit in m["units"]):
