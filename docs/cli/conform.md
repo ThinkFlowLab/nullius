@@ -1,6 +1,6 @@
 # Conform an agent or a Module
 
-Run each port's conformance kit and record its score in [proofs.json](../standard.md#what-is-proven). A score never refuses a run.
+Run each port's conformance kit and record its score in [proofs.json](../standard.md#what-is-proven).
 
 ```bash title="Conform"
 nullius standard conform <other>[@version] --model M [--provider P] [--port PORT]... \
@@ -13,7 +13,7 @@ nullius standard conform <other>[@version] --model M [--provider P] [--port PORT
 | `--model`, `--provider` | The kits' model; `anthropic`, `custom`, `google`, `openai` or `openrouter` |
 | `--port PORT` | Only this port's kit (repeatable) |
 | `--unsandboxed`, `--backend` | As for a run: as you on this machine, or each check in a container |
-| `--option NAME=VALUE` | An agent's or Module's option (repeatable); `way=cli` scores an agent's CLI, beside ACP |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable); `way=cli` scores its CLI |
 | `--attempts K` | Each check K times; a majority passes it. Default 1 |
 | `--jobs`, `--stamp` | Where kit jobs go (default `jobs_standard/`), and their time stamp |
 | `--from-run` | Started by Nullius: `OPENAI_API_KEY` only, saved settings unread |

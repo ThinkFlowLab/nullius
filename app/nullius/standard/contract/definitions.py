@@ -319,8 +319,7 @@ def both_ways(start) -> bool:
 
 
 def _way_option() -> dict:
-    return {"label": "Interface", "summary": "How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores "
-            "of its own.", "values": list(WAYS), "names": {"acp": "ACP", "cli": "CLI"}, "default": "acp"}
+    return {"label": "Interface", "summary": "Over ACP or through its CLI; each way scored apart.", "values": list(WAYS), "names": {"acp": "ACP", "cli": "CLI"}, "default": "acp"}
 
 
 def _with_way(d: dict) -> dict:

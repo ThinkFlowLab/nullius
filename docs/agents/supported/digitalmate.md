@@ -29,7 +29,7 @@ DigitalMate's Personal Agent service, run as Hive Home with its owned WorkSwarm 
 
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | `digitalmate@0.1.13-fixes` |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | `digitalmate@0.1.13-fixes` |
 
 ## Benchmarks it fits
 

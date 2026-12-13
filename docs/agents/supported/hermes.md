@@ -27,7 +27,7 @@ Nous Research's agent with persistent memory and reusable skills.
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` | Hermes agent.reasoning_effort; default leaves its own medium level. | every version |
 | `supports_vision` | **`auto`**, `on`, `off` | Hermes model.supports_vision for a custom endpoint; auto keeps its own detection. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 | `web_tools` | **`default`**, `off` | Hermes agent.disabled_toolsets: off disables its web search and extraction tools. | every version |
 
 ## Benchmarks it fits

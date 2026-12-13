@@ -29,7 +29,7 @@ The tasks and how each is scored; one folder in the catalogue, run on one or bot
 | Model | The model a setup calls, directly or through an agent or pipeline, chosen separately |
 | Module | A component a benchmark calls through a port, such as a memory |
 | Port | A versioned contract such as `agent.workspace/v1`; a benchmark needs ports, an agent or Module offers them |
-| Kit score | A conformance kit's result on a port: passed, failed or not run. Shown, never a gate |
+| Kit score | A conformance kit's result on a port: passed, failed or not run |
 
 A capital **Module**, or "catalogue module", is this catalogue kind; a lowercase "Python module" is a code file.
 

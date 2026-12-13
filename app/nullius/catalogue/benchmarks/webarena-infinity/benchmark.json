@@ -25,7 +25,7 @@
   ],
   "limitations": [
     "The kimi and qwen agents, Kimi K2.5 and Qwen 3.5 Plus, two of the paper's three, do not run here: their addresses are fixed in the upstream's code, so Nullius cannot route their calls. Only Gemini 3 Flash's runs compare with the paper's.",
-    "External agents use browser-use's direct MCP browser tools, with the upstream's task reset, 10-minute limit and verifier. Tool calls have no Browser Use step cap. Model-powered extraction and the fallback agent are not offered. These runs compare with other external-agent runs, not the paper's Browser Use procedure."
+    "Agents get browser-use's browser tools without its step cap, model-powered extraction or fallback agent. Scores do not compare with the paper's."
   ],
   "datasets": [
     {

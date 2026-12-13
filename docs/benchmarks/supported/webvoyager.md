@@ -63,7 +63,7 @@ Questions answered on live public websites (Amazon, Apple, ArXiv, Booking, Googl
 
 ## Nullius limitations
 
-- External agents use WebVoyager's browser through MCP, with its observations, actions and 15-step limit. Their own model context and model-call limits replace the upstream answerer's; use the browser tools to collect the evidence the judge reads.
+- Your agent drives WebVoyager's browser through MCP: its observations, actions and 15-step limit, with the agent's own context and call limits.
 
 ## Cite
 

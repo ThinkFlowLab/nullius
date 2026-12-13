@@ -29,7 +29,7 @@ The AAIF's open-source agent, formerly Block's.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `off`, `low`, `medium`, `high`, `xhigh` | How much reasoning a supported model uses before answering, with `default` leaving the choice to the provider. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 
 ## Benchmarks it fits
 

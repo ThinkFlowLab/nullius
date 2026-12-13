@@ -32,7 +32,7 @@ openJiuwen's WorkSwarm agent, with native memory disabled.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | How much reasoning the model uses before answering, with `default` leaving the choice to the provider. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 | `web_max_fetches` | default `3` | Pages fetched per invocation. | `jiuwenswarm@0.2.10`, `jiuwenswarm@0.2.9` |
 | `web_tools` | **`default` (On)**, `off` (Off) | free_search, paid_search and fetch_webpage, JiuwenSwarm's web tools: `off` turns on its permission guard to refuse them, its built-in rules off and every other tool allowed; `default` leaves the guard off, as it ships. | every version |
 
