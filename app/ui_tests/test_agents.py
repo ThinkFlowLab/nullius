@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -104,14 +105,56 @@ class Tabs(unittest.TestCase):
                 with patch.object(definitions, "_read_once", side_effect=lambda key, read: read()):
                     self.assertEqual(self.get(route).data, cached.data)
 
-    def test_active_catalogue_tree_is_open_before_javascript(self):
-        for url, tree in (("/kits/agent-task-v1", "kits"), ("/agents/fake", "agent"), ("/modules/fakemem", "module")):
+    def test_catalogue_navigation_does_not_expand_a_tree(self):
+        for url, tree in (("/benchmarks", "bench"), ("/kits", "kits"), ("/kits/agent-task-v1", "kits"),
+                          ("/agents", "agent"), ("/agents/fake", "agent"), ("/modules", "module"), ("/modules/fakemem", "module")):
             with self.subTest(url=url):
                 html = self.get(url).get_data(as_text=True)
-                self.assertIn(f'<div class="nav-tree" data-tree="nav-{tree}">', html)
+                self.assertIn(f'<div class="nav-tree folded" data-tree="nav-{tree}">', html)
                 block = html.split(f'data-tree="nav-{tree}">', 1)[1].split('<div class="tree-kids"', 1)
-                self.assertIn('aria-expanded="true"', block[0])
-                self.assertTrue(block[1].startswith('>'))
+                self.assertIn('class="nav-item on"', block[0])               # selection remains distinct from expansion
+                self.assertIn('class="tree-caret" type="button" aria-expanded="false"', block[0])
+                self.assertTrue(block[1].startswith(' hidden>'))
+
+    def test_only_the_sidebar_caret_changes_its_saved_expansion(self):
+        if not shutil.which("node"):
+            self.skipTest("Node is required for sidebar interaction")
+        source = (Path(__file__).resolve().parents[1] / "templates/base.html").read_text()
+        source = source[source.index("    document.querySelectorAll('[data-tree]')"):source.index("    // A leaf that points")]
+        out = subprocess.run(["node", "-e", r'''
+const source = require('fs').readFileSync(0, 'utf8'), vm = require('vm'), saved = {}, states = [];
+const ids = ['nav-bench', 'nav-agent', 'nav-module', 'nav-kits'];
+function node(attrs = {}) {
+  const handlers = {};
+  return {attrs, getAttribute(k) { return this.attrs[k] ?? null; }, setAttribute(k,v) { this.attrs[k] = v; },
+    addEventListener(k,f) { handlers[k] = f; }, click() { handlers.click?.(); }};
+}
+function page(active) {
+  const trees = ids.map(id => {
+    const caret = node({'aria-expanded': 'false', 'aria-label': 'Unfold the list'}), link = node();
+    const kids = {hidden: true, inert: true}, classes = new Set(['folded']);
+    return {dataset: {tree: id}, caret, link, kids, classes,
+      classList: {toggle(k,on) { on ? classes.add(k) : classes.delete(k); }},
+      querySelector(s) { return s === '.tree-caret' ? caret : s === '.tree-kids' ? kids :
+        s === '.nav-item' ? link : s === '.nav-item.on, .tree-item.on' && id === active ? link : null; }};
+  });
+  vm.runInNewContext(source, {document: {querySelectorAll: () => trees},
+    readPreference: k => saved[k] ?? null, remember: (k,v) => { saved[k] = v; },
+    NulliusDisclosure: {setHidden(kids,open) { kids.hidden = kids.inert = !open; }}});
+  return trees;
+}
+const state = t => [t.caret.getAttribute('aria-expanded'), t.kids.hidden, t.kids.inert, t.classes.has('folded')];
+let trees = page(null);
+ids.forEach((id,i) => {
+  trees[i].link.click(); trees = page(id); states.push(state(trees[i]));   // navigate through the label
+  trees[i].caret.click(); states.push(state(trees[i]));
+  trees = page(null); states.push(state(trees[i]));                       // keep an explicit open on another page
+  trees[i].caret.click(); trees = page(id); states.push(state(trees[i])); // keep an explicit fold on its own page
+});
+process.stdout.write(JSON.stringify(states));
+'''], input=source, capture_output=True, text=True, check=True)
+        closed, opened = ["false", True, True, True], ["true", False, False, False]
+        self.assertEqual(json.loads(out.stdout), [closed, opened, opened, closed] * 4)
 
     def test_kits_catalogue_and_proof_links(self):
         from nullius.standard.contract import ports
@@ -285,7 +328,7 @@ class Tabs(unittest.TestCase):
         html = self.get("/modules").get_data(as_text=True)
         self.assertIn("<h1>Modules</h1>", html)
         self.assertIn('data-live="capabilities"', html)                                   # its earlier id: saved columns and rows still apply
-        self.assertIn('aria-label="Fold the Modules list"', html)
+        self.assertIn('aria-label="Unfold the Modules list"', html)
         self.assertIn('href="/modules/fakemem"', html)
         html = self.get("/modules/fakemem").get_data(as_text=True)
         card = html[html.index('<header class="page-head">'):]
