@@ -26,7 +26,7 @@ Kilo's terminal coding agent with native ACP support.
 | Option | Values, default in bold | What it sets | Versions |
 |---|---|---|---|
 | `reasoning_effort` | **`default`**, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` | Kilo model options.reasoningEffort; default leaves its upstream model-specific choice. | every version |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 | `web_tools` | **`default` (On)**, `off` (Off) | Kilo webfetch and websearch permissions; default leaves its upstream rules. | every version |
 
 ## Benchmarks it fits

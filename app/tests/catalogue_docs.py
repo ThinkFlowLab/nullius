@@ -47,7 +47,7 @@ SOURCES = {"official": "the authors", "adapter": "an adapter's author", "nullius
 RUNNERS = {"standard": "Nullius", "harbor": "Harbor"}         # the page order: Nullius first
 VERSION_NOTE = "- `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default."
 VALUES = "Values, default in bold"
-LEGEND = "- " + YES + " its kit passed (`cli conform`), " + NO + " failed, " + NONE + " not run: a score, never a reason to refuse a run."
+LEGEND = "- " + YES + " kit passed (`cli conform`), " + NO + " failed, " + NONE + " not run."
 MISSING = "- " + NO + ": the missing port, on hover."
 
 
@@ -275,9 +275,8 @@ def render_agents_index() -> str:
         rows.append([_link(a.get("label", ""), _page_of(a)), _chips(_ref(v) for v in versions), a.get("summary", ""),
                      _driven(a), _from(a), _licence(a) or "not stated"])
     out += [_table(["Agent", "Versions (bare key: the default)", "What it is", "Driven over", "From", "Licence"], rows), "",
-            "- ACP (`start.acp`) takes every port; a CLI (`start.command` with `{prompt}`) "
-            "task, workspace and search, tools when it takes `{mcp}`, a conversation with `start.resume`. "
-            "An agent with both runs either way (`--option way=cli`, ACP by default), each way with kit scores of its own."]
+            "- ACP takes every port; a CLI [fewer](../add-manually.md#another-agent). "
+            "An agent with both runs either way (`--option way=cli`), each scored apart."]
     if examples:
         out += ["- Examples, never offered for a run: "
                 + "; ".join(f"`{_ref(a)}` ({a.get('label')}: {a.get('summary')})" for a in examples)]
@@ -290,7 +289,7 @@ def render_agents_index() -> str:
     rows = [[f'<a href="{_page_of(a)}"><code>{_ref(a)}</code></a>' if not a.get("example") else f"<code>{_ref(a)}</code>",
              *_port_row(a, kitted, skills, "agent.tools/v1")] for a in agents]
     untested = [port["label"] for _, port in agent_ports if not port.get("kit")]
-    out += [_grouped(groups, rows), "", LEGEND + " A skill is part of its kit's score."
+    out += [_grouped(groups, rows), "", LEGEND + " A missed skill never fails its kit."
             + ((f" {untested[0]} has no kit yet, so no agent is tested on it."
                 if len(untested) == 1 else
                 f" {', '.join(untested[:-1])} and {untested[-1]} have no kit yet, so no agent is tested on them.")

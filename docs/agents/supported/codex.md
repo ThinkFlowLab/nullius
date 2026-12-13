@@ -32,7 +32,7 @@ OpenAI's coding agent.
 |---|---|---|---|
 | `mcp_tool_list_changed` | **`off`**, `on` | Re-read MCP tools when a server changes them; off matches Codex's default (core 0.164+). | `codex@0.172.0` |
 | `reasoning_effort` | `none`, `minimal`, `low`, **`medium`**, `high`, `xhigh`, `max` | Codex reasoning effort; medium matches the adapter fallback and CLI configuration. | `codex@0.172.0` |
-| `way` | **`acp` (ACP)**, `cli` (CLI) | How Nullius drives it: over ACP, or through its own CLI. Each way has kit scores of its own. | every version |
+| `way` | **`acp` (ACP)**, `cli` (CLI) | Over ACP or through its CLI; each way scored apart. | every version |
 | `web_tools` | **`default` (On)**, `off` (Off) | web_search, the search OpenAI runs for Codex: `off` writes web_search = "disabled" into its config.toml, `default` leaves Codex's own. | every version |
 | `reasoning_effort` | `minimal`, `low`, **`medium`**, `high` | How much reasoning the model uses before answering. | `codex@0.160.1`, `codex@0.137.0` |
 

@@ -23,7 +23,7 @@ Every Module in the catalogue, its kit score, and the benchmarks it fits.
 <tr><td><a href="mem0.md"><code>mem0@2.2.1</code></a></td><td><span class="mark">✓</span></td></tr>
 </tbody></table>
 
-- ✓ its kit passed (`cli conform`), ✗ failed, – not run: a score, never a reason to refuse a run.
+- ✓ kit passed (`cli conform`), ✗ failed, – not run.
 
 ### Benchmarks each Module fits
 
