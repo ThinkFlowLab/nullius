@@ -72,9 +72,6 @@ def _benchmarks(result, cell):
 def _lines(result, row):
     view, shared = row[result["tasks"]], result["tasks"] == "shared"
     yield f"  key {row['key']}"
-    setup = " · ".join(str(row["identity"][key]) for key in ("model", "effort") if row["identity"].get(key))
-    if setup:
-        yield f"  {setup}"
     # a row outside the view still says why: a run that cannot score has its warning
     for warning in row["warnings"]:
         yield f"  Warning: {warning}"
@@ -172,7 +169,7 @@ def main(argv=None):
         # a suite's board leads with the Suite line: its rank is the row's, and its Resolved
         lead = row["suite"]["resolved"] if row["suite"] else None if result["suite"] else overall
         # the page's Agent cell: the name, then what tells the row from its twins
-        print(f"{row['rank']['capabilities'] or ''}\t{' · '.join(filter(None, (row['name'], row['differs'])))}\t{row['company']}\t{row['version_label']}\t{weights.headline(lead)}")
+        print(f"{row['rank']['capabilities'] or ''}\t{row['name']}\t{row['company']}\t{row['version_label']}\t{weights.headline(lead)}")
         for line in _lines(result, row):
             print(line)
     return 0

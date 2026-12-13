@@ -62,16 +62,11 @@ class Board(unittest.TestCase):
         expanded, _ = build(jobs + [second, older] + self.jobs, unchecked="include")
         self.assertEqual(len(expanded["rows"]), 7)
 
-    def test_model_options_are_scoped_to_the_benchmark_and_empty_defaults_pool(self):
+    def test_a_model_only_row_is_its_model_whatever_its_benchmark_or_options(self):
         a = procedure(of("original", "one", {"a": "resolved"}), "model", "Model only")
-        b = replace(a, identity=dict(a.identity, benchmark="another"))
+        b = replace(a, identity=dict(a.identity, benchmark="another", benchmark_options={"context": "long"}))
         self.assertEqual(board.row_identity(a), board.row_identity(b))
-        for job in (a, b):
-            job.identity["benchmark_options"] = {"context": "short"}
-        self.assertNotEqual(board.row_identity(a), board.row_identity(b))
-        self.assertEqual(board.row_identity(a)["options"], {"shop": {"context": "short"}})
-        changed = replace(a, identity=dict(a.identity, benchmark_options={"context": "long"}))
-        self.assertNotEqual(board.row_identity(a), board.row_identity(changed))
+        self.assertNotEqual(board.row_identity(a), board.row_identity(replace(a, identity=dict(a.identity, model="other"))))
 
     def test_procedure_rows_name_their_benchmark_and_shorten_unknown_pins(self):
         jobs = [procedure(of("original", k, {"a": "resolved"}), "pipeline", "Benchmark pipeline") for k in ("one", "two")]
@@ -137,20 +132,22 @@ class Board(unittest.TestCase):
                          [(agent, {"capabilities": None, "domains": None}) for agent in ("codex", "goose", "idle")])
         self.assertEqual(every["rows"][1]["shared"]["overall"]["capabilities"]["resolved"], 1)      # the shared view is still held
 
-    def test_twin_rows_are_told_apart_by_what_differs_on_the_page_and_in_the_command(self):
+    def test_a_row_is_an_agent_and_its_version_whatever_its_runs_model_provider_or_options(self):
         one, two = (of("codex", name, {"a": "resolved", "c": "agent_error"}) for name in ("one", "two"))
-        one.identity, two.identity = dict(one.identity, provider="openrouter"), dict(two.identity, provider="openai", limits={"timeout": 2.0, "strict": True})
+        one.identity = dict(one.identity, model="gpt-a", provider="openrouter", backend="container")
+        two.identity = dict(two.identity, model="gpt-b", provider="openai", agent_options={"web_tools": "off"}, limits={"timeout": 2.0})
         got = board.build([one, two, *self.jobs[1:]], AGENTS, BENCHMARKS, {"shop": GOOD})
-        # the model is the same, so it says nothing; a row alone says nothing at all
-        self.assertEqual(sorted(r["differs"] for r in got["rows"]), ["", "openai timeout 2 strict true", "openrouter"])
+        codex = [r for r in got["rows"] if r["agent"] == "codex"]
+        # one row; of its two runs of one benchmark version the most recent counts
+        self.assertEqual((len(codex), codex[0]["runs"]), (1, ["one"]))
+        self.assertEqual(sorted((r["id"], r["model"]) for r in got["runs"] if r["row"] == codex[0]["key"]), [("one", "gpt-a"), ("two", "gpt-b")])
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as root, patch.object(cli.parse, "load_all", return_value=[]), patch.object(cli.service, "weigh"), \
                 patch.object(cli.service, "document", return_value=dict(got, notice="")), redirect_stdout(out):
             self.assertEqual(cli.main([root]), 0)
-        self.assertEqual(sorted(line.split("\t")[1] for line in out.getvalue().splitlines() if "\t" in line),
-                         ["Codex · openai timeout 2 strict true", "Codex · openrouter", "Goose"])
+        self.assertEqual(sorted(line.split("\t")[1] for line in out.getvalue().splitlines() if "\t" in line), ["Codex", "Goose"])
         # Overall's benchmarks, as each axis's
-        self.assertIn("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1 of 3\n    Shop v1: 50% · mean score 50% · 2 tasks · runs one\n", out.getvalue())
+        self.assertIn("  Capabilities overall: 50% · mean score 50% · 2 shared · rank 1 of 2\n    Shop v1: 50% · mean score 50% · 2 tasks · runs one\n", out.getvalue())
 
     def test_the_cohort_is_applied_before_anything_is_scored(self):
         alone, rows = build(self.jobs, rows=[next(r["key"] for r in build(self.jobs)[0]["rows"] if r["agent"] == "codex")])
@@ -458,15 +455,14 @@ class Unsupported(unittest.TestCase):
                 standalone = self.build()[0]["rows"][0]
                 self.assertEqual((standalone["name"], standalone["rank"]["capabilities"]), (setup["name"], 1))
 
-    def test_under_a_suite_a_judge_on_its_own_provider_is_no_other_row_a_backend_still_is(self):
+    def test_under_a_suite_a_judge_on_its_own_provider_or_another_backend_is_no_other_row(self):
         # a suite run hands the judge's provider to the members that call a judge alone
         self.jobs[1] = self.desk({"x": "resolved", "y": "agent_error"}, role_providers={"judge": "other"})
         got, rows = self.build(suite=self.SUITE)
         self.assertEqual((sorted(r["agent"] for r in got["rows"] if r["has_runs"]), rows["codex"]["runs"]), (["codex", "goose"], ["desk", "one"]))
         board.check(self.jobs, AGENTS, suite=self.SUITE, benchmarks=self.BENCHMARKS, rows=[rows["codex"]["key"]])       # the key the board gave is one it knows
-        self.assertEqual(sorted(r["agent"] for r in self.build()[0]["rows"] if r["has_runs"]), ["codex", "codex", "goose"])
         self.jobs[1] = self.desk({"x": "resolved", "y": "agent_error"}, backend="container")
-        self.assertEqual(sorted(r["agent"] for r in self.build(suite=self.SUITE)[0]["rows"] if r["has_runs"]), ["codex", "codex", "goose"])
+        self.assertEqual(sorted(r["agent"] for r in self.build(suite=self.SUITE)[0]["rows"] if r["has_runs"]), ["codex", "goose"])
 
     def test_outside_a_suite_unsupported_counts_nowhere(self):
         got, _ = self.build()

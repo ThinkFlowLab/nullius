@@ -619,7 +619,7 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertIn("hide_run=goose", self.page.url)
         self.assertFalse(self.errors)
 
-    def test_pickers_name_twins_apart_and_measures_round_as_they_read(self):
+    def test_a_row_is_an_agent_and_its_version_and_measures_round_as_they_read(self):
         runs = []
         for name, agent, model, backend, passed, seconds, cost in (("a", "codex", "gpt-a", "", 2, 119.6, .004), ("b", "codex", "gpt-b", "", 1, 40, 1),
                                                                     ("d", "codex", "gpt-a", "docker", 0, 40, 1), ("g", "goose", "", "", 1, 40, 1)):
@@ -633,14 +633,14 @@ class LeaderboardBrowser(unittest.TestCase):
         self.open('/leaderboard?never_run=show')
         options = self.page.locator('[data-agent-select]').first.locator('option').all_inner_texts()
         self.assertEqual(len(options), len(set(options)))               # no two rows read the same
-        self.assertEqual([o for o in options if o.startswith('Codex')], ['Codex gpt-a', 'Codex gpt-b', 'Codex gpt-a docker'])   # whatever differs
+        self.assertEqual([o for o in options if o.startswith('Codex')], ['Codex'])   # whatever model or backend its runs had
         first = self.page.locator('tbody tr:visible').first
         self.assertEqual((first.locator('[data-col="time"]').inner_text(), first.locator('[data-col="cost"]').inner_text()), ('2m 00s', '$0.0040'))
         versus = self.page.locator('[data-vs-select]').first.locator('option').all_inner_texts()
-        self.assertNotIn('Codex gpt-a', versus)                         # the chosen agent is not its own comparison
-        self.assertIn('Codex gpt-b', versus)
+        self.assertNotIn('Codex', versus)                               # the chosen agent is not its own comparison
+        self.assertIn('Goose', versus)
         search = self.page.locator('#leaderboard-table-tools [data-search]')
-        search.fill('gpt-b')                                            # a row is found by what its name shows
+        search.fill('goose')                                            # a row is found by what its name shows
         expect(self.page.locator('tbody tr:visible')).to_have_count(1)
         search.fill('')
         dot = self.page.locator('[data-chart="strips-capabilities"] i[data-select]:not(.lb-me)').first

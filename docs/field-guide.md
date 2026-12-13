@@ -321,11 +321,12 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 The Leaderboard reads one workspace's completed runs of catalogue agents and
 benchmark setups. Model-only runs appear as **Model only** with their model; other procedures name
 their benchmark, recorded setup and version. Named reference agents are separate
-rows per benchmark, version and agent choice. Recorded procedure options distinguish rows and are scoped to their benchmark.
+rows per benchmark, version and agent choice.
 Older setup records without an `answerer` stay outside the board; their type is
 not inferred from today's catalogue.
 Controls, example agents, preparing or running jobs and standalone Module
-results do not count. Agent versions and execution setups are separate rows.
+results do not count. A row is an agent and its version: model, provider, options and
+where it ran never split it. Of a row's runs of one benchmark version the most recent counts.
 A catalogue agent with no run here is a row only when *Agents never run* is
 *Show*, and is never ranked.
 
