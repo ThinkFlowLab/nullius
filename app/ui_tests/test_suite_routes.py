@@ -112,7 +112,8 @@ class SuiteRoutes(unittest.TestCase):
         for part, who, word in zip(ex.plan.parts, recipe["others"], ("opencode", "digitalmate-0.1.13", "mem0-2.2.1")):
             self.assertIn(f"exec nullius standard run smoke@2026-12 {who} --model gpt-5-mini --provider openai -j 1 --max-usd 1 --name trio-{word} ", part["script"])
         agents = ["gsm8k.test", "humaneval.humaneval", "simpleqa.simpleqa", "longmemeval.longmemeval_oracle"]
-        ran = {"opencode": agents + ["osworld1.test_all", "tau3-bench.banking_knowledge"], "digitalmate-0.1.13": agents,
+        ran = {"opencode": agents + ["osworld1.test_all", "tau3-bench.banking_knowledge"],
+               "digitalmate-0.1.13": [m for m in agents if m != "humaneval.humaneval"],   # its CLI lacks agent.workspace/v1
                "mem0-2.2.1": ["longmemeval.longmemeval_oracle"]}
         self.assertEqual([(j["name"], j["launch"]) for j in ex.plan.jobs], [(f"trio-{w}__{m}", f"trio-{w}") for w, members in ran.items() for m in members])
         # what each does not run is its plan's, which its command records in each of its jobs
