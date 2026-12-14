@@ -1,7 +1,8 @@
 """The browser port's layer (``nullius.standard.protocols.browser_port``) over a stand-in child MCP server: only the
 allowed tools are listed and reach the child, every call is logged without its arguments, a child that exits, hangs
 or answers past the line bound makes a call fail and a late or doubled answer never answers another call; a navigation
-to anything but an http or https address is refused before the child; with a step budget, each acting call the
+to anything but an http or https address, and a ``browser_tabs`` call that would open a tab or name an address or a
+context, are refused before the child, and ``browser_tabs`` is listed without them; with a step budget, each acting call the
 layer accepts takes one step, its answer says the steps left, any acting call past the budget is refused before the child
 while a reading call is still answered, and the progress file is rewritten whole at each change; the unit's
 folder goes with its owner, however it ends; the browser reaches only through its proxy, which lets through the
@@ -31,10 +32,27 @@ CHILD = r'''
 import json, os, sys, time
 SEEN = os.environ["CHILD_SEEN"]
 NAMES = ("browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press_key",
-         "browser_navigate_back", "browser_evaluate", "browser_run_code_unsafe", "browser_drag") + (
+         "browser_navigate_back", "browser_select_option", "browser_handle_dialog", "browser_wait_for",
+         "browser_evaluate", "browser_run_code_unsafe", "browser_drag") + (
     ("browser_navigate",) if os.environ.get("CHILD_TWICE") else ())
 TOOLS = [{"name": n, "description": "the " + n, "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}}}
          for n in NAMES]
+TABS = {"type": "object", "properties": {
+    "action": {"type": "string", "enum": ["list", "new", "close", "select"], "description": "Operation to perform"},
+    "index": {"type": "number", "description": "Tab index"},
+    "url": {"type": "string", "description": "URL to navigate to in the new tab, used for new."},
+    "isolatedContext": {"type": "string", "description": "Name of an isolated browser context"}},
+    "required": ["action"], "additionalProperties": False, "$schema": "http://json-schema.org/draft-07/schema#"}
+match os.environ.get("CHILD_TABS"):                     # a pin whose browser_tabs is shaped otherwise
+    case "no-enum":
+        TABS["properties"]["action"] = {"type": "string"}
+    case "no-select":
+        TABS["properties"]["action"]["enum"] = ["list", "new", "close"]
+    case "url-required":
+        TABS["required"] = ["action", "url"]
+    case "no-properties":
+        TABS = {"type": "object"}
+TOOLS.append({"name": "browser_tabs", "description": "the browser_tabs", "inputSchema": TABS})
 LATE = float(os.environ["CHILD_LATE"])
 def send(m: dict) -> None:
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
@@ -155,9 +173,54 @@ class Layer(unittest.TestCase):
         self.start(30)
         tools = self.client.ask("tools/list", {})["result"]["tools"]
         self.assertEqual([t["name"] for t in tools], ["browser_navigate", "browser_snapshot", "browser_click",
-                                                      "browser_type", "browser_press_key", "browser_navigate_back"])
-        self.assertEqual(tools[0]["description"], "the browser_navigate")
-        self.assertEqual(tools[0]["inputSchema"]["properties"], {"url": {"type": "string"}})
+                                                      "browser_type", "browser_press_key", "browser_navigate_back",
+                                                      "browser_select_option", "browser_handle_dialog",
+                                                      "browser_wait_for", "browser_tabs"])
+        for tool in tools[:-1]:
+            self.assertEqual(tool, {"name": tool["name"], "description": "the " + tool["name"],
+                                    "inputSchema": {"type": "object", "properties": {"url": {"type": "string"}}}})
+
+    def test_browser_tabs_is_listed_without_a_new_tab_and_otherwise_as_the_child_lists_it(self) -> None:
+        self.start(30)
+        [tabs] = [t for t in self.client.ask("tools/list", {})["result"]["tools"] if t["name"] == "browser_tabs"]
+        self.assertEqual(tabs, {"name": "browser_tabs", "description": "the browser_tabs", "inputSchema": {
+            "type": "object", "properties": {
+                "action": {"type": "string", "enum": ["list", "close", "select"], "description": "Operation to perform"},
+                "index": {"type": "number", "description": "Tab index"}},
+            "required": ["action"], "additionalProperties": False,
+            "$schema": "http://json-schema.org/draft-07/schema#"}})
+
+    def test_a_child_whose_browser_tabs_is_not_shaped_as_the_trim_expects_fails_the_handshake(self) -> None:
+        for shape in ("no-enum", "no-select", "url-required", "no-properties"):
+            with self.subTest(shape=shape):
+                argv, env = self.child({"CHILD_TABS": shape})
+                proxy = self.proxy()
+                with self.assertRaisesRegex(bp.ChildError, "browser_tabs"):
+                    bp.Browser(argv, env, self.tmp, self.path, self.log, 30, None, None, proxy)
+                self.assertFalse(os.path.exists(self.path))
+                self.assertIsNotNone(proxy.p.poll())
+
+    def test_browser_tabs_lists_selects_and_closes_and_nothing_else_reaches_the_child(self) -> None:
+        self.start(30)
+        offered = [{"action": "list"}, {"action": "select", "index": 1}, {"action": "close", "index": 1},
+                   {"action": "close"}]
+        for arguments in offered:
+            r = self.client.ask("tools/call", {"name": "browser_tabs", "arguments": arguments})
+            self.assertFalse(r["result"].get("isError"), arguments)
+        refused: list[object] = [{"action": "new"}, {"action": "new", "url": "http://a/"}, {"action": "list", "url": "http://a/"},
+                                 {"action": "select", "index": 0, "isolatedContext": "other"},
+                                 {"action": "close", "url": None}, {"action": "duplicate"}, {"action": ["list"]}, {},
+                                 {"index": 0}, "list", None]
+        for arguments in refused:
+            r = self.client.ask("tools/call", {"name": "browser_tabs", "arguments": arguments})
+            self.assertTrue(r["result"]["isError"], arguments)
+            self.assertEqual(r["result"]["content"][0]["text"],
+                             "browser_tabs takes the action list, select or close and neither url nor isolatedContext: "
+                             "new is not offered", arguments)
+        sent = [m["params"]["arguments"] for m in self.seen_messages() if m.get("method") == "tools/call"]
+        self.assertEqual(sent, offered)
+        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()],
+                         [("browser_tabs", False)] * len(offered) + [("browser_tabs", True)] * len(refused))
 
     def test_a_hidden_tool_is_refused_logged_and_never_reaches_the_child(self) -> None:
         self.start(30)
@@ -171,15 +234,15 @@ class Layer(unittest.TestCase):
                          [("browser_evaluate", True), ("browser_run_code_unsafe", True), ("browser_drag", True),
                           ("nothing", True)])
 
-    def test_each_acting_tool_is_forwarded_answered_and_logged(self) -> None:
+    def test_each_other_allowed_tool_is_forwarded_answered_and_logged(self) -> None:
         self.start(30)
-        for name in ("browser_click", "browser_type", "browser_press_key", "browser_navigate_back"):
+        names = ("browser_click", "browser_type", "browser_press_key", "browser_navigate_back", "browser_select_option",
+                 "browser_handle_dialog", "browser_wait_for")
+        for name in names:
             r = self.client.ask("tools/call", {"name": name, "arguments": {"url": name}})
             self.assertEqual(r["result"]["content"][0]["text"], "went to " + name)
-        self.assertEqual(self.calls_seen(), ["browser_click", "browser_type", "browser_press_key", "browser_navigate_back"])
-        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()],
-                         [("browser_click", False), ("browser_type", False), ("browser_press_key", False),
-                          ("browser_navigate_back", False)])
+        self.assertEqual(self.calls_seen(), list(names))
+        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()], [(n, False) for n in names])
 
     def test_a_navigation_to_anything_but_an_http_or_https_address_is_refused_logged_and_never_reaches_the_child(self) -> None:
         self.start(30)
@@ -323,6 +386,49 @@ class Layer(unittest.TestCase):
         self.assertEqual(self.progress()["steps"], 2)
         self.assertEqual(self.calls_seen(), ["browser_snapshot", "browser_click", "browser_click"])
 
+    def test_with_a_budget_choosing_and_answering_a_dialog_take_a_step_and_waiting_and_listing_tabs_none(self) -> None:
+        self.start_with(30, 9, True)
+        for name, arguments, left in (("browser_wait_for", {"time": 1}, None), ("browser_tabs", {"action": "list"}, None),
+                                      ("browser_select_option", {"values": ["a"]}, 8),
+                                      ("browser_handle_dialog", {"accept": True}, 7),
+                                      ("browser_tabs", {"action": "select", "index": 0}, 6),
+                                      ("browser_tabs", {"action": "close"}, 5)):
+            r = self.client.ask("tools/call", {"name": name, "arguments": arguments})["result"]
+            if left is None:
+                self.assertEqual(r, {"content": [{"type": "text", "text": "went to None"}]}, name)
+            else:
+                self.assertEqual(self.steps_left(r), left, name)
+        self.assertEqual(self.progress()["steps"], 4)
+
+    def test_with_a_budget_a_refused_tab_call_takes_no_step(self) -> None:
+        self.start_with(30, 2, True)
+        for arguments in ({"action": "new"}, {"action": "select", "index": 0, "url": "http://a/"}):
+            r = self.client.ask("tools/call", {"name": "browser_tabs", "arguments": arguments})["result"]
+            self.assertTrue(r["isError"])
+            self.assertEqual(len(r["content"]), 1)
+        self.assertEqual(self.progress()["steps"], 0)
+        self.assertEqual(self.calls_seen(), [])
+
+    def test_past_the_budget_a_tab_call_that_would_act_is_counted_past_and_a_listing_still_answers(self) -> None:
+        self.start_with(30, 1, False)
+        self.act(self.client, "browser_navigate", "http://a/")
+        for arguments in ({"action": "select", "index": 0}, {"action": "close"}, {"action": "new"},
+                          {"action": "new", "url": "http://a/"}):
+            r = self.client.ask("tools/call", {"name": "browser_tabs", "arguments": arguments})["result"]
+            self.assertIn("the steps are used up", r["content"][0]["text"], arguments)
+        for name, arguments in (("browser_select_option", {"values": ["a"]}), ("browser_handle_dialog", {"accept": False})):
+            r = self.client.ask("tools/call", {"name": name, "arguments": arguments})["result"]
+            self.assertIn("the steps are used up", r["content"][0]["text"], name)
+        self.assertEqual(self.browser.past, 6)
+        listed = self.client.ask("tools/call", {"name": "browser_tabs", "arguments": {"action": "list"}})["result"]
+        self.assertEqual(listed, {"content": [{"type": "text", "text": "went to None"}]})
+        waited = self.client.ask("tools/call", {"name": "browser_wait_for", "arguments": {"time": 1}})["result"]
+        self.assertEqual(waited, {"content": [{"type": "text", "text": "went to None"}]})
+        refused = self.client.ask("tools/call", {"name": "browser_tabs", "arguments": {"action": "list", "url": "x"}})
+        self.assertIn("new is not offered", refused["result"]["content"][0]["text"])
+        self.assertEqual(self.browser.past, 6)
+        self.assertEqual(self.calls_seen(), ["browser_navigate", "browser_tabs", "browser_wait_for"])
+
     def test_with_a_budget_a_call_refused_before_the_child_takes_no_step(self) -> None:
         self.start_with(30, 2, True)
         hidden = self.client.ask("tools/call", {"name": "browser_evaluate", "arguments": {"url": "x"}})
@@ -368,8 +474,10 @@ class Layer(unittest.TestCase):
         init = self.client.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})["result"]
         text = init["instructions"]
         self.assertIn("4 steps", text)
-        for name in bp.ALLOWED:
-            self.assertIn(name, text)
+        self.assertIn("Each call of browser_navigate, browser_click, browser_type, browser_press_key, "
+                      "browser_navigate_back, browser_select_option, browser_handle_dialog, browser_tabs to select or "
+                      "close is one step", text)
+        self.assertIn("browser_snapshot, browser_wait_for, browser_tabs to list take no step", text)
         self.assertIn("steps_left", text)
 
     def test_without_a_budget_nothing_of_steps_shows(self) -> None:
