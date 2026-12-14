@@ -436,7 +436,7 @@
   }
   // Where a run started here can go: the providers whose key - for an OpenAI-compatible endpoint, its URL, the key
   // being optional - is set in Settings (schema.credentials, runners.available), in the order the Model step prefers
-  // them. With none, every provider stays visible. A schema that does not say (a test's) is
+  // them. With none, the Model step lists none. A schema that does not say (a test's) is
   // checked by the server alone.
   const PROVIDER_LABEL = Object.fromEntries(PROVIDERS.map(p => [p, PROVIDER_INFO[p].label]));
   const PROVIDER_NEEDS = Object.fromEntries(PROVIDERS.map(p => [p, PROVIDER_INFO[p].needs]));
@@ -451,13 +451,14 @@
   const available = () => ((schema.credentials || {}).available || []).filter(p => PROVIDERS.includes(kindOf(p)));
   const firstAvailable = (offered, otherwise) => available().find(p => offered.includes(p)) || otherwise;
   // A new standard recipe's provider until the person chooses one: the first set that serves its benchmark and
-  // participants, chosen again only when a change leaves it unset or unable to serve them. A choice, or a recipe
-  // read back, keeps its own.
+  // participants (none set, the first that serves them, whose key Run then asks for), chosen again only when a change
+  // leaves it unset or unable to serve them. A choice, or a recipe read back, keeps its own.
   const unpicked = new WeakSet();
   function keepDefaultProvider(r) {
     if (!unpicked.has(r)) return r;
-    const offered = providersOf(r), have = available().filter(c => offered.includes(kindOf(c)));
-    if (have.length && !have.includes(choiceOf(r))) { setChoice(r, have[0]); unpicked.add(r); }
+    const offered = providersOf(r), set = available(), have = set.filter(c => offered.includes(kindOf(c)));
+    const pool = have.length ? have : set.length || !schema.credentials ? [] : offered;
+    if (pool.length && !pool.includes(choiceOf(r))) { setChoice(r, pool[0]); unpicked.add(r); }
     return r;
   }
   // What each part of a run that calls the model speaks: a Harbor run chats, a benchmark's own scripts their setup's
@@ -539,6 +540,7 @@
     if (have.includes(p)) return '';
     if (agentUnserved(r, p))
       return labelOf(p) + ' does not serve what this recipe\'s agent speaks. Choose ' + or(offered.map(labelOf)) + at + '.';
+    if (!available().length) return 'Add a model provider in Settings to run it.';
     if (!have.length) return 'Run needs a model key, and none is set in Settings: set ' + or(offered.map(x => PROVIDER_NEEDS[x])) + ' there.';
     if (((schema.credentials || {}).broken || []).includes(p))
       return 'This recipe runs on ' + labelOf(p) + ', and its URL in Settings holds a credential or is not an http(s) URL. Put the key in the Key field in Settings.';
