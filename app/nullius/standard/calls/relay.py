@@ -167,14 +167,18 @@ def _said(status: int, body: bytes, keys=()) -> str:
 
 
 def _code(body: bytes) -> Optional[str]:
-    """An error reply's own code (OpenAI's ``code`` or ``type``, Google's ``status``), None when it gives none."""
+    """An error reply's own code (OpenAI's ``code`` or ``type``, Google's ``status``), None when it gives none.
+    Under a ``code`` that is a number, OpenRouter's status, the provider's own first: ``metadata.provider_code``,
+    else the code of the provider's reply in ``metadata.raw``."""
     try:
         e = json.loads(body).get("error")
     except Exception:
         return None
     if not isinstance(e, dict):
         return None
-    code = e.get("code") if isinstance(e.get("code"), str) else e.get("type") or e.get("status")
+    meta = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
+    own = meta.get("provider_code") if isinstance(meta.get("provider_code"), str) else _code(meta.get("raw"))
+    code = e.get("code") if isinstance(e.get("code"), str) else own or e.get("type") or e.get("status")
     return code[:80] if isinstance(code, str) and code else None
 
 

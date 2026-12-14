@@ -1737,6 +1737,20 @@ class Failure(unittest.TestCase):
         self.assertIsNone(relay._code(b'{"error": {"message": "x", "code": 429}}'))
         self.assertIsNone(relay._code(b"not json"))
 
+    def test_a_spent_credit_openrouter_passes_on_is_a_usage_limit(self):
+        """OpenRouter's ``code`` is its status, a number: a call's code is the provider's own, ``metadata.provider_code``
+        else the code of ``metadata.raw``, so OpenAI's spent credit is a usage limit no retry mends, as from OpenAI
+        directly, and an upstream rate limit said in words stays a rate limit."""
+        quota = {"error": {"message": "You exceeded your current quota", "type": "insufficient_quota", "code": "insufficient_quota"}}
+        for meta, code, kind in (({"raw": json.dumps(quota, indent=2), "provider_name": "OpenAI"}, "insufficient_quota", "ApiUsageLimitError"),
+                                 ({"provider_code": "insufficient_quota", "raw": "x"}, "insufficient_quota", "ApiUsageLimitError"),
+                                 ({"raw": "m is temporarily rate-limited upstream."}, None, "RateLimitError")):
+            body = json.dumps({"error": {"message": "Provider returned error", "code": 429, "metadata": meta}}).encode()
+            call = {"status": 429, "error": relay._said(429, body), "error_code": relay._code(body)}
+            with self.subTest(meta=meta):
+                self.assertEqual((call["error_code"], relay.failure([call])[0], relay.permanent(call)),
+                                 (code, kind, kind == "ApiUsageLimitError"))
+
     def test_a_providers_reason_beneath_the_routers_message_is_kept(self):
         """OpenRouter's "Provider returned error" keeps the provider's reason in ``error.metadata.raw``, JSON or
         text: a call's error says it after the message, on one line, in UTF-8, within the cap, and a unit's
