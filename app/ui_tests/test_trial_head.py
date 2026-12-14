@@ -16,7 +16,7 @@ from contextlib import ExitStack
 from html import unescape
 from unittest.mock import patch
 
-from nullius import workspace
+from nullius import NO_VALUE, workspace
 from nullius.judge import store
 from nullius.runs import artifacts, parse
 from nullius.traces import trajectory
@@ -449,7 +449,7 @@ class DateTwins(unittest.TestCase):
         self.assertEqual([f["when"](s) for s in self.STAMPS],
                          ["2026-11-26 13:23", "2026-12-05 18:00", "2026-11-23 18:57", "2026-12-02", ""])
         self.assertEqual(f["dt"](parse._iso(self.STAMPS[0])), "2026-11-26 13:23")
-        self.assertEqual((f["day"](self.STAMPS[1]), f["dt"](None)), ("2026-12-05", "—"))
+        self.assertEqual((f["day"](self.STAMPS[1]), f["dt"](None)), ("2026-12-05", NO_VALUE))
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not installed")
