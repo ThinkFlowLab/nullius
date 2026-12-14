@@ -201,7 +201,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `n_retries` | Retries a standard run's attempt took, runs again by hand included. | measured | any |
 | `failed_requests` | Refused model requests, every route of the unit. | measured | standard live feed |
 | `request_error` | The last refusal's role and HTTP status. | measured | standard live feed |
-| `n_rate_limited_retries` | 429s counted in `agent/gateway.log`: on Harbor, the ones the agent's SDK retried and survived; on a standard run, every model call the relay saw refused with 429. No log: no count, never 0. | inferred | any |
+| `n_rate_limited_retries` | 429s counted in `agent/gateway.log`: on Harbor, the ones the agent's SDK retried and survived; on a standard run, each call on the unit's agent route refused with 429, once. No log: no count, never 0. | inferred | any |
 
 ## Standard run records
 

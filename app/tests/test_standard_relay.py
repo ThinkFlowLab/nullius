@@ -59,6 +59,7 @@ HOLLOW = {"hollow": json.dumps({"id": "gen-1", "provider": "Minimax", "model": "
           "hollow-402": json.dumps({"id": "gen-1", "error": {"code": 402, "message": "the request said x"}}).encode(),
           "hollow-404": json.dumps({"id": "gen-1", "error": {"code": 404, "message": "the request said x"}}).encode(),
           "count": json.dumps({"input_tokens": 12}).encode(), "no-choice": json.dumps({"choices": []}).encode(),
+          "list": json.dumps([{"index": 0, "score": 0.9}]).encode(),          # a rerank server's
           "not-json": b"<html>the request said x</html>"}
 
 
@@ -1063,6 +1064,21 @@ class CapTest(unittest.TestCase):
         got = led.state()
         self.assertEqual((got["spent_usd"], got["held_usd"]), (0.0, 0))
         self.assertAlmostEqual(got["unsettled_usd"], rec["booked_usd"])     # it may have been billed
+
+    def test_a_200_that_is_json_but_no_object_reaches_its_caller_and_leaves_nothing_held(self):
+        """A rerank or embedding server may answer a list: it reaches its caller as it came, is recorded once,
+        and its booking is settled. A list, a number or null holds no reply to read."""
+        r, led = self.capped(1.0)
+        body = {"model": "m", "mode": "list", "query": "q", "documents": ["a"]}
+        req = urllib.request.Request(r.url("u1") + "/rerank", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as answer:
+            self.assertEqual((answer.status, answer.read()), (200, HOLLOW["list"]))
+        (call,) = r.calls("u1")
+        got = led.state()
+        self.assertEqual((call["status"], call["reply"], got["held_usd"]), (200, {}, 0))
+        self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"])    # no token count: it may have been billed
+        for said in (b"[]", b"3", b"null"):
+            self.assertEqual(relay.read_reply("/rerank", said, False), {})
 
 
 class EffortTest(unittest.TestCase):

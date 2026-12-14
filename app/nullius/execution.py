@@ -875,6 +875,11 @@ class Execution:
             return True                          # a job of a part that ran others before it: never begun
         return self.state in ENDED and part in ids and part != self.launched and part not in self.ends and ids.index(part) >= self.part
 
+    def wrote(self, job_id: str) -> bool:
+        """Whether a look of this run read the job's feed (``_trial_lines``): the job was written, wherever its folder
+        is now."""
+        return job_id in self._feeds
+
     def summary(self, job_id: Optional[str] = None) -> dict:
         return {"id": self.id, "name": self.plan.name, "state": self.state, "step": self.step, "host": self.plan.host.label if self.plan.host else "this machine",
                 "exit_code": self.exit_code, "error": self.error, "started": self.started, "finished": self.finished, "jobs": self.jobs,

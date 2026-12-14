@@ -192,10 +192,10 @@ def _state_of(job_id, j, ended, owner):
     if j is None:
         # named by a run record and not under this workspace's roots: still to be written while the run lives, refused
         # before it started (its folder says so, or no part was launched), stopped or failed while its folder in the
-        # run's job root held no job, else elsewhere
+        # run's job root held no job, or before it made that folder (no look read its feed), else elsewhere
         if ex is not None and ex.state not in execution.ALIVE:
             end, folder = (ex.job_state(job_id) or ("",))[0], os.path.join(ex.jobs, job_id)
-            unwritten = end in ("stopped", "failed") and os.path.isdir(folder) and not parse.looks_like_job_dir(folder)
+            unwritten = end in ("stopped", "failed") and not (parse.looks_like_job_dir(folder) if os.path.isdir(folder) else ex.wrote(job_id))
             return "refused" if ex.refused(job_id) else execution.NOT_RUN if ex.never_ran(job_id) else end if unwritten else "not in this workspace"
         return ex.state if ex is not None else "preparing"
     if j.is_preparing:

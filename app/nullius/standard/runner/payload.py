@@ -33,6 +33,7 @@ _PRIVATE = {"credentials", "credentials.json", "secret", "secret.json", "secrets
             "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", "node_modules", "__pycache__"}
 _KEY = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 _HERE = re.compile(r"\{here\}/([A-Za-z0-9_./-]+)")
+_NAMED = re.compile(r"[A-Za-z0-9_./-]{1,255}")
 
 
 def _safe(relative: str) -> bool:
@@ -136,18 +137,21 @@ def _dataset_resources(d: dict) -> set[str]:
 
 
 def _imports(root: Path, relative: str, content: bytes) -> set[str]:
-    """Follow local Python imports from a declared driver without sweeping its folder."""
+    """Follow local Python imports from a declared driver without sweeping its folder, and the entry's files its
+    code names by path (``HERE / "serve.py"``), started or read."""
     if not relative.endswith(".py"):
         return set()
     try:
         tree = ast.parse(content)
     except (SyntaxError, ValueError):
         return set()                  # Python itself reports invalid source when run
-    found = set()
+    found, named = set(), set()
     for node in ast.walk(tree):
         names = []
         base = Path(relative).parent
-        if isinstance(node, ast.Import):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and _NAMED.fullmatch(node.value):
+            named.update((origin / node.value).as_posix() for origin in (base, Path()))
+        elif isinstance(node, ast.Import):
             names = [n.name for n in node.names]
         elif isinstance(node, ast.ImportFrom):
             if node.level:
@@ -166,7 +170,7 @@ def _imports(root: Path, relative: str, content: bytes) -> set[str]:
                     r = (parent / "__init__.py").as_posix()
                     if _safe(r) and (root / r).is_file():
                         found.add(r)
-    return found
+    return found | {r for r in named if _safe(r) and _taken(root, r)}     # _safe first: no look outside the entry
 
 
 def _entry(root: Path, *, kit: bool = False) -> dict[str, tuple[bytes, int]]:

@@ -317,9 +317,11 @@ def http_post(url: str, body: dict, key: str, timeout: float = 120.0, auth: Opti
 
 
 def _said(data) -> str:
-    """A provider's own error message: ``{"error": {"code", "message"}}`` (OpenRouter, OpenAI) or ``{"error": "..."}``."""
+    """A provider's own error message: ``{"error": {"code", "message"}}`` (OpenRouter, OpenAI) or ``{"error": "..."}``,
+    then the reason it nests beneath, as a relayed call's error says it (``relay._reason``)."""
+    from nullius.standard.calls.relay import _reason
     e = data.get("error") if isinstance(data, dict) else None
-    return str((e.get("message") if isinstance(e, dict) else e) or "")[:300]
+    return str(_reason(e, e.get("message") if isinstance(e, dict) else e) or "")[:300]
 
 
 def _number(v) -> Optional[float]:
