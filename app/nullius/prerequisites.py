@@ -163,5 +163,6 @@ def constraint_rows(where: str, runner: str, backend: str, setups: Optional[Dict
 
 
 def ready(machines: List[dict]) -> bool:
-    """Whether Run may go: no row of any machine is missing."""
-    return all(r["state"] != "missing" for m in machines for r in m["rows"])
+    """Whether Run may go: no row of any machine is missing, but one only some of a suite's members need
+    (``members``): they fail as they start, and the others run."""
+    return all(r["state"] != "missing" or r.get("members") for m in machines for r in m["rows"])

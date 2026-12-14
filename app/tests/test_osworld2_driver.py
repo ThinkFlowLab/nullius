@@ -195,6 +195,13 @@ class Cleanup(unittest.TestCase):
                 found.append(int(pid))
         return found
 
+    def signal_reapers(self, sig):
+        for pid in self.reapers():
+            try:
+                os.kill(pid, sig)
+            except ProcessLookupError:
+                pass                                       # it ended after it was listed
+
     @staticmethod
     def ignores_sigterm(pid):
         with open(f"/proc/{pid}/status") as f:
@@ -204,7 +211,7 @@ class Cleanup(unittest.TestCase):
     def test_a_driver_killed_mid_run_leaves_its_reaper_the_vm_and_its_volume(self):
         os.environ["NULLIUS_UPSTREAM"] = self.tmp
         started = os.path.join(self.tmp, "started")
-        self.addCleanup(lambda: [os.kill(p, signal.SIGKILL) for p in self.reapers()])
+        self.addCleanup(self.signal_reapers, signal.SIGKILL)
         for sig in (signal.SIGTERM, signal.SIGKILL):
             with self.subTest(signal=sig.name):
                 for path in (started, self.calls):
@@ -223,16 +230,14 @@ class Cleanup(unittest.TestCase):
                 self.assertEqual(len(self.reapers()), 1)
                 os.killpg(driver.pid, sig)
                 driver.wait(LIMIT)
-                for pid in self.reapers():
-                    os.kill(pid, signal.SIGTERM)
+                self.signal_reapers(signal.SIGTERM)
                 t0 = time.time()
                 while f"volume rm {VOLUME}" not in self.removed() and time.time() - t0 < 3 * LIMIT:
                     time.sleep(0.1)
                 self.assertEqual(self.removed()[:2], ["rm -f -v cid1", f"volume rm {VOLUME}"])
                 with self.assertRaises(ProcessLookupError):
                     os.killpg(vm, 0)
-                for pid in self.reapers():
-                    os.kill(pid, signal.SIGKILL)
+                self.signal_reapers(signal.SIGKILL)
 
     def test_a_reaper_that_cannot_start_ends_the_script_and_its_vm_at_once(self):
         reaped = []

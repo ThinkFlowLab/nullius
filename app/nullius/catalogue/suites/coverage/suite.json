@@ -1,0 +1,12 @@
+{
+  "schema": "nullius.suite/v1",
+  "key": "coverage",
+  "label": "Coverage",
+  "summary": "300 tasks of 17 benchmarks, chosen to cover each Leaderboard axis.",
+  "default": "2026-12",
+  "versions": {
+    "2026-12": {
+      "tasks": "2026-12.json"
+    }
+  }
+}

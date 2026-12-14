@@ -22,10 +22,11 @@ Existing results open without credentials.
 | --- | --- |
 | `MODEL_API_KEY`, `MODEL_API_URL` | The custom provider recipes use when they name none; the URL required, the key optional |
 | `MODEL_<ID>`, `MODEL_<ID>_API_KEY` | Each further [custom provider](model-providers.md#custom-providers): its record as JSON, and its key |
-| `OPENROUTER`, `OPENAI`, `ANTHROPIC`, `TYPESAFE` | Endpoints added to a preset, as JSON ([file and environment](model-providers.md#settings-file-and-environment)) |
+| `OPENROUTER`, `OPENAI`, `ANTHROPIC`, `GOOGLE`, `TYPESAFE` | Endpoints added to a preset, as JSON ([file and environment](model-providers.md#settings-file-and-environment)) |
 | `OPENAI_API_KEY` | Runs on OpenAI |
 | `OPENROUTER_API_KEY` | Runs on OpenRouter |
 | `ANTHROPIC_API_KEY` | Standard runs whose agent speaks `messages`, and the LLM judge on Anthropic |
+| `GOOGLE_API_KEY` | Standard runs whose agent speaks `gemini`, Google's own API |
 | `DECISION_PROVIDER`, `DECISION_PROTOCOL`, `DECISION_MODEL`, `TYPESAFE_API_KEY` | [Decision](decision.md) |
 | `LLM_JUDGE_PROVIDER`, `LLM_JUDGE_PROTOCOL`, `LLM_JUDGE_MODEL` | [LLM judge](llm-judge.md) |
 | `AGENT_KEYS` | Comma-separated agent key names; Harbor runs only |

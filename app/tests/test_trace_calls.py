@@ -12,6 +12,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
@@ -53,7 +54,7 @@ def chat_reply(text="ok", tool=None, reasoning="", provider="Prov"):
 
 def write_trial(folder: str, exchanges_kept, *, mode="whole", tag="u0001", steps=(), record_n=True):
     """A trial at ``folder``: ``exchanges_kept`` is a list of calls, each a dict of ``path``, ``req``, ``status``,
-    ``body``, ``streamed`` and the call record's own fields (``refused``, ``error``, ``side``); a call with
+    ``body``, ``streamed`` and the call record's own fields (``refused``, ``error``, ``side``, ``relay.TIMED``); a call with
     ``req`` None was refused before it was sent. ``mode`` None keeps the call record alone."""
     record_dir = os.path.join(folder, ".work", "relay")
     os.makedirs(os.path.join(folder, "agent"), exist_ok=True)
@@ -67,7 +68,7 @@ def write_trial(folder: str, exchanges_kept, *, mode="whole", tag="u0001", steps
                "request": relay._request_tail(req) if req else {}, "headers": []}
         if record_n and store is not None:
             rec = {"n": n, **rec}
-        for k in ("refused", "error", "side"):
+        for k in ("refused", "error", "side", *relay.TIMED):
             if k in c:
                 rec[k] = c[k]
         if status == 200:
@@ -206,6 +207,44 @@ class SentIsWhatIsNew(Base):
         self.assertEqual([i["kind"] for i in v["calls"][0]["sent"]["items"]], ["system", "user"])
         self.assertEqual([(i["kind"], i["text"], i["tool_call_id"]) for i in v["calls"][1]["sent"]["items"]], [("tool result", "clicked", "c1")])
 
+    def test_geminis_contents_are_read_as_the_other_shapes_messages(self):
+        path = "/models/m:generateContent"
+        reply = lambda parts: json.dumps({"candidates": [{"content": {"role": "model", "parts": parts}, "finishReason": "STOP"}]}).encode()
+        # Google's API takes its fields as the JSON names them or as its own examples write them
+        for system, declared, inline, mime, response, signature in (
+                ("systemInstruction", "functionDeclarations", "inlineData", "mimeType", "functionResponse", "thoughtSignature"),
+                ("system_instruction", "function_declarations", "inline_data", "mime_type", "function_response", "thought_signature")):
+            tools = [{declared: [{"name": "click"}, {"name": "type"}]}, {"googleSearch": {}}]
+            broken = base64.b64encode(P2).decode()
+            go = {"role": "user", "parts": [{"text": "go"}, {inline: {mime: "image/png", "data": base64.b64encode(P1).decode()}},
+                                            {inline: {mime: "image/png", "data": broken[:40] + "\n" + broken[40:]}}]}  # kept as sent, read here
+            call = {"role": "model", "parts": [{"functionCall": {"name": "click", "args": {}}, signature: "c2lnbmVk"}]}
+            result = {"role": "user", "parts": [{response: {"name": "click", "response": {"said": "clicked", "x": 1}}}]}
+            brief = {system: {"parts": [{"text": "be brief"}]}}
+            v = load(self.trial([{"path": path, "req": {"contents": [go], **brief, "tools": tools}, "body": reply([call["parts"][0]])},
+                                 {"path": path, "req": {"contents": [go, call, result], **brief, "tools": tools}, "body": reply([{"text": "done"}])}],
+                                name=f"task__{system}"))
+            first, second = v["calls"]
+            self.assertEqual([(i["kind"], i.get("names"), [p["sha256"] for p in i["pictures"]]) for i in first["sent"]["items"]],
+                             [("system", None, []), ("tools", ["click", "type", "googleSearch"], []), ("user", None, [sha(P1), sha(P2)])], system)
+            self.assertEqual([i["text"] for i in first["sent"]["items"] if i["kind"] != "tools"],
+                             ["be brief", f"go\n[picture {sha(P1)[:12]}]\n[picture {sha(P2)[:12]}]"])
+            self.assertEqual([(i["kind"], i["text"]) for i in second["sent"]["items"]],         # its own answer left out
+                             [("tool result", '{"said": "clicked", "x": 1}')], system)
+            self.assertEqual((first["answer"]["tool_calls"], second["answer"]["text"], second["answer"]["end"]),
+                             ([{"name": "click", "arguments": "{}"}], "done", "STOP"))
+            resumed = load(self.trial([{"path": path, "req": {"contents": [go, call, result]}, "body": reply([{"text": "done"}])}],
+                                      name=f"resumed__{system}"))
+            self.assertNotIn("c2lnbmVk", json.dumps(resumed["calls"][0]["sent"]), system)     # a model's turn shown: not its signature
+        # a store written before the system instruction was a part keeps it as sent, its own parts no hashes: still read
+        earlier = tuple(f for f in exchanges.PART_FIELDS if f not in ("systemInstruction", "system_instruction"))
+        with mock.patch.object(exchanges, "PART_FIELDS", earlier):
+            folder = self.trial([{"path": path, "req": {"contents": [{"role": "user", "parts": [{"text": "go"}]}],
+                                                        "systemInstruction": {"parts": [{"text": "be brief"}]}}, "body": reply([{"text": "done"}])}],
+                                name="earlier__u0001")
+        self.assertEqual([(i["kind"], i["text"]) for i in load(folder)["calls"][0]["sent"]["items"]], [("user", "go")])
+        self.assertTrue(exchanges.check(calls.store_folder(folder), "u0001", 1)["same"])
+
     def test_a_side_call_is_compared_with_the_side_call_before_it(self):
         kept = history()[:2]
         kept.insert(1, {"req": {"model": "m", "messages": [{"role": "user", "content": "summarise"}]}, "body": chat_reply("short"), "side": True})
@@ -281,6 +320,101 @@ class Numbering(Base):
         self.assertEqual(calls.page(v, position=1)["selected"]["sections"][-1]["label"], "Error")
         # the failed call's request is Sent against the call before; the next answered one against the failed one
         self.assertEqual([i["kind"] for i in v["calls"][3]["sent"]["items"]], [])
+
+
+class NoNumber(Base):
+    def test_a_record_holding_what_is_no_number_reads_it_as_absent_and_a_line_too_deep_as_none(self):
+        folder = self.trial([history()[0]], mode=None)
+        record = os.path.join(folder, "agent", "calls.jsonl")
+        with open(record) as f:
+            row = json.loads(f.readline())
+        with open(record, "w") as f:                # NaN and Infinity, as Python's json writes them, then a line nested too deep
+            f.write(json.dumps(dict(row, cost_usd=float("nan"), t1=float("inf"))) + "\n" + "[" * 100_000 + "\n")
+        (call,) = load(folder)["calls"]
+        self.assertEqual((call["number"], call["cost_usd"], call["seconds"]), (1, None, None))
+
+
+class Timed(Base):
+    def test_a_call_says_what_the_relay_timed_as_the_latency_table_prints_it_and_never_a_value_that_is_no_time(self):
+        h = history()
+        odd = dict(ttfb=float("nan"), ttft=-1.0, reasoning_time=float("inf"), tpot=10 ** 400, stall=True, pieces=2.5)
+        timed = dict(ttfb=0.05, ttft=0.001125, reasoning_time=None, tpot=0.0625, stall=2, pieces=7)
+        folder = self.trial([dict(h[0], **timed), dict(h[1], **odd)], mode=None)
+        record = os.path.join(folder, "agent", "calls.jsonl")
+        with open(record) as f:
+            rows = [json.loads(line) for line in f]
+        rows[0]["reply"]["timing"] = {"queue": 0.0004, "ttft": 0.0352, "itl": float("nan"), "total": 1e300, "prompt": "x"}
+        with open(record, "w") as f:
+            f.write("".join(json.dumps(r) + "\n" for r in rows))
+        v = load(folder)
+        self.assertEqual([{k: c[k] for k in relay.TIMED} for c in v["calls"]], [timed, dict.fromkeys(relay.TIMED)])
+        first = calls.page(v, position=0)["selected"]
+        # in the Latency table's order and words, and as it prints a time: a tie rounds there as here (1.12ms)
+        self.assertEqual(first["latency"], [["TTFT", 0.001125, 1, "1.12ms"], ["TTFB", 0.05, 2, "50.00ms"], ["TPOT", 0.0625, 1, "62.50ms"],
+                                            ["Longest stall", 2, 1, "2.00s"]])
+        self.assertEqual(first["answer"]["timing"], [["queue", 0.0004, "400µs"], ["TTFT", 0.0352, "35.20ms"]])
+        said = calls.document(v)                                     # the command's call list: JSON any parser reads
+        self.assertEqual(said["calls"][0]["answer"]["timing"], {"queue": 0.0004, "ttft": 0.0352})
+        json.dumps(said, allow_nan=False)
+        self.assertEqual(calls.page(v, position=1)["selected"]["latency"], [])
+
+
+class JobLatency(unittest.TestCase):
+    """``calls.latency``: every call of a job's trials, each record read once and again only when it changed."""
+    def setUp(self):
+        self.tmp = self.enterContext(tempfile.TemporaryDirectory())
+        for kept in (calls._KEPT, calls._POOLED):
+            self.enterContext(mock.patch.dict(kept, clear=True))
+        self.enterContext(mock.patch.object(calls, "_HOLDS", [0]))
+
+    def trial(self, name, firsts):
+        os.makedirs(os.path.join(self.tmp, name, "agent"))
+        self.write(name, firsts)
+        return os.path.join(self.tmp, name)
+
+    def write(self, name, firsts, more=""):
+        with open(os.path.join(self.tmp, name, "agent", "calls.jsonl"), "w") as f:
+            f.write("".join(json.dumps({"t0": 5.0, "t1": 7.0, "ttft": first}) + "\n" for first in firsts) + more)
+
+    def test_a_record_is_read_once_followed_when_it_changes_and_never_through_a_link_or_a_pipe(self):
+        a, b = self.trial("a", (0.1, 0.2, 0.3)), self.trial("b", (1.0,))
+        spread = lambda n, mean, p50, p99: {"n": n, "mean": mean, "p50": p50, "p99": p99}
+        whole = {"ttft": spread(4, 0.4, 0.25, 0.979), "duration": spread(4, 2.0, 2.0, 2.0), "unmeasured": 0}
+        with mock.patch.object(relay, "measured", wraps=relay.measured) as read:
+            self.assertEqual(calls.latency([a, b]), whole)
+            self.assertEqual(calls.latency(iter([a, b])), whole)
+            self.assertEqual(read.call_count, 2)                                   # each record once: the second view reads none
+            calls.latency([a, b])["ttft"]["n"] = 0                                # what a caller does to its answer stays its own
+            self.assertEqual(calls.latency([a, b]), whole)
+            # a call more, a line nesting past what the parser descends, a line longer than a call's: the record is read again
+            self.write("b", (1.0, 2.0), "[" * 100_000 + "\n" + json.dumps({"t0": 5.0, "t1": 7.0, "ttft": 9.0, "pad": "x" * calls.CALL_LINE}) + "\n")
+            self.assertEqual(calls.latency([a, b])["ttft"], spread(5, 0.72, 0.3, 1.96))
+            self.assertEqual(read.call_count, 3)                                   # b alone
+        # what is no regular file of the trial's own folder is not read, and stops no reader
+        for name, put in (("pipe", lambda at: os.mkfifo(at)), ("link", lambda at: os.symlink(os.path.join(a, "agent", "calls.jsonl"), at)),
+                          ("folder", os.mkdir)):
+            os.makedirs(os.path.join(self.tmp, name, "agent"))
+            put(os.path.join(self.tmp, name, "agent", "calls.jsonl"))
+        got = []
+        reader = threading.Thread(target=lambda: got.append(calls.latency([os.path.join(self.tmp, n) for n in ("pipe", "link", "folder", "none")])),
+                                  daemon=True)
+        reader.start()
+        reader.join(10)
+        self.assertEqual(got, [{}])
+
+    def test_what_is_kept_of_the_records_read_is_bounded_and_a_record_let_go_is_read_again(self):
+        trials = [self.trial(f"t{i}", (0.1 * (i + 1),) * 40) for i in range(6)]
+        weight = calls._weight((None, [[0.0] * 40, [0.0] * 40], 0))                # a record's here: its 40 calls' ttft and duration
+        with mock.patch.object(calls, "KEEP_VALUES", 3 * weight), mock.patch.object(calls, "KEEP_POOLED", 2):
+            first = calls.latency(trials)
+            self.assertEqual((first["ttft"]["n"], len(calls._KEPT), calls._HOLDS[0]), (240, 3, 3 * weight))
+            self.assertEqual(list(calls._KEPT), [os.path.join(t, "agent", "calls.jsonl") for t in trials[3:]])     # the last asked
+            with mock.patch.object(relay, "measured", wraps=relay.measured) as read:
+                self.assertEqual(calls.latency(trials), first)
+            self.assertEqual(read.call_count, 0)                                   # the job's own answer is kept: no record read for it
+            for t in trials:
+                calls.latency([t])
+            self.assertEqual((len(calls._POOLED), calls._HOLDS[0]), (2, 3 * weight))
 
 
 class StepsUnderCalls(Base):

@@ -254,7 +254,6 @@ class Rebuilt(ReplayCase):
             replay.calls(self.job, trial.name)
 
     def test_a_request_rebuilt_and_sent_unchanged_is_the_recorded_one_byte_for_byte(self):
-        """A request rebuilt and sent equals the recorded one, byte for byte, when nothing is changed."""
         src = replay.source(self.job, "task-a__u0001", 2)
         recorded = self.original[1][2]
         self.assertEqual(src.sent_sha256, hashlib.sha256(recorded).hexdigest())
@@ -371,7 +370,6 @@ class Changes(ReplayCase):
             self.assertNotEqual(c["sha256_before"], c["sha256_after"], c["name"])
 
     def test_each_change_does_what_it_names_and_is_recorded_with_both_hashes(self):
-        """Each change does what it names and is recorded with both hashes."""
         prep = self.prepared(replay.replace_text("one tool call", "one or two tool calls"),
                              replay.replace_text("clicked 1", "clicked once"),
                              replay.tool_description("type", "Type a text, then press Enter."),
@@ -444,6 +442,17 @@ class Changes(ReplayCase):
             replay.prepare(src, [], endpoint=self.base, env=self.env)
         with self.assertRaisesRegex(replay.Refused, r"\(conversation\)"):
             self.prepared(replay.set_field("conversation", "conv_1"))
+
+    def test_a_call_of_geminis_own_api_is_refused(self):
+        """Its model is in its path, and its key in Google's header: a model set in its body would go nowhere."""
+        Upstream.body = {"candidates": [{"content": {"role": "model", "parts": [{"text": "ok"}]}, "finishReason": "STOP"}]}
+        self.record_trial("task-r__u0005", calls=1, path="/models/m:generateContent",
+                          req={"contents": [{"role": "user", "parts": [{"text": "hi"}]}]})
+        self.assertEqual(replay.calls(self.job, "task-r__u0005")[0]["model"], "m")
+        src = replay.source(self.job, "task-r__u0005", 1)
+        for changes in ([], [replay.model("other")]):
+            with self.assertRaisesRegex(replay.Refused, "Gemini's own API"):
+                replay.prepare(src, changes, endpoint=self.base, env=self.env)
 
 
 class Sends(ReplayCase):

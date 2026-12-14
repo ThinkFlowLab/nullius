@@ -39,6 +39,8 @@ import json
 import os
 from dataclasses import dataclass
 
+from nullius import ondisk
+
 
 @dataclass(frozen=True)
 class Verdict:
@@ -89,10 +91,12 @@ def reward_is_success(reward: float | None) -> bool | None:
 
 
 def _read_json(path: str):
+    if not os.path.isfile(path):                 # a pipe or a device in its place would hold the reader for a writer
+        return None
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
-            return json.load(fh)
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError):
+            return json.load(fh, **ondisk.NUMBERS)
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         return None
 
 

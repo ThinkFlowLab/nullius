@@ -48,7 +48,10 @@ def modules(start: str) -> list:
 
 def run(name: str):
     t = time.perf_counter()
-    p = subprocess.run([sys.executable, "-m", "unittest", name], cwd=APP, capture_output=True, text=True)
+    # a profile of its own: its lock (``identity.held``) is across processes, and modules run at once
+    with tempfile.TemporaryDirectory(prefix="nullius-profile-", dir=os.environ.get("NULLIUS_HOME")) as profile:
+        p = subprocess.run([sys.executable, "-m", "unittest", name], cwd=APP, capture_output=True, text=True,
+                           env={**os.environ, "NULLIUS_HOME": profile})
     return name, p.returncode, p.stderr, time.perf_counter() - t
 
 

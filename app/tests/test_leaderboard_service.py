@@ -18,7 +18,7 @@ from nullius.leaderboard import service
 
 
 class RecordedIdentity(unittest.TestCase):
-    def test_a_judge_on_its_own_provider_is_part_of_what_tells_runs_apart(self):
+    def test_a_judge_on_its_own_provider_is_recorded_and_its_run_keeps_its_agent_s_row(self):
         from types import SimpleNamespace
         from nullius.leaderboard import board
         cfg = lambda **own: {"standard": {"benchmark": "b", "provider": "openai", "kind": "agent", **own}, "agents": [{"model_name": "m"}]}
@@ -26,8 +26,7 @@ class RecordedIdentity(unittest.TestCase):
         self.assertEqual((own["role_providers"], "role_providers" in plain), ({"judge": "openrouter"}, False))
         row = lambda identity: board.row_identity(SimpleNamespace(identity=identity, agent_name="a", agent_version="", model_name="m",
                                                                   reasoning_effort=None, launch={}))
-        self.assertNotEqual(board.key_for(row(own)), board.key_for(row(plain)))
-        self.assertNotIn("role_providers", row(plain))          # a run from before keeps its row
+        self.assertEqual(board.key_for(row(own)), board.key_for(row(plain)))
 
     def test_new_standard_runs_record_the_resolved_source_pin(self):
         for key in ("gaia", "osworld1"):
@@ -76,7 +75,7 @@ class RecordedRuns(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         _label(self.folder / "profile", "gaia", [{"axes": ["Retrieval"]}])
-        _label(self.folder / "profile", "tau3-bench", [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Money"]}])
+        _label(self.folder / "profile", "tau3-bench", [{"dataset": "banking_knowledge", "axes": ["Retrieval", "Finance"]}])
 
     def command(self, *words):
         env = dict(os.environ, NULLIUS_HOME=str(self.folder / "profile"), PYTHONPATH=str(Path(__file__).resolve().parents[1]))
@@ -99,20 +98,17 @@ class RecordedRuns(unittest.TestCase):
         row, = self.rows(self.folder / "jobs")
         self.assertEqual((row["agent"], row["version"], row["version_label"], row["company"]),
                          ("codex", codex["_version"], definitions.version_label(codex), "OpenAI"))
-        self.assertEqual({a: (row["shared"]["axes"][a]["n"], row["shared"]["axes"][a]["resolved"]) for a in ("Retrieval", "Money")},
-                         {"Retrieval": (3, 2 / 3), "Money": (1, 1)})
+        self.assertEqual({a: (row["shared"]["axes"][a]["n"], row["shared"]["axes"][a]["resolved"]) for a in ("Retrieval", "Finance")},
+                         {"Retrieval": (3, 2 / 3), "Finance": (1, 1)})
 
-    def test_runs_on_two_backends_are_two_rows_that_share_what_both_ran(self):
+    def test_runs_on_two_backends_are_one_row_and_its_most_recent_run_counts(self):
         _write_run(self.folder / "jobs", "a", "gaia", "gaia-validation", "goose", "local", ("pass", "pass"))
         _write_run(self.folder / "jobs", "b", "gaia", "gaia-validation", "goose", "docker", ("crash",))
-        rows = self.rows(self.folder / "jobs")
-        self.assertEqual({r["identity"]["backend"]: (r["shared"]["axes"]["Retrieval"]["n"], r["shared"]["axes"]["Retrieval"]["resolved"],
-                                                     r["every"]["axes"]["Retrieval"]["n"]) for r in rows},
-                         {"local": (1, 1, 2), "docker": (1, 0, 1)})
+        row, = self.rows(self.folder / "jobs")
+        self.assertEqual(len(row["runs"]), 1)
         # the command's cohort is applied before scoring: alone, a row shares every task it ran
-        local = next(r for r in rows if r["identity"]["backend"] == "local")
-        alone = self.document(self.folder / "jobs", "--row", local["key"])
-        self.assertEqual((alone["n"]["Retrieval"], alone["cohort"]), (2, [local["key"]]))
+        alone = self.document(self.folder / "jobs", "--row", row["key"])
+        self.assertEqual((alone["n"]["Retrieval"], alone["cohort"]), (row["every"]["axes"]["Retrieval"]["n"], [row["key"]]))
         refused = self.command(self.folder / "jobs", "--row", "nobody")
         self.assertEqual((refused.returncode, refused.stderr.strip()), (2, "unknown row nobody"))
 
@@ -195,6 +191,148 @@ class DeferredMetrics(unittest.TestCase):
                 self.assertEqual(cache.read(str(second)), {"steps": None, "calls": None})
                 self.assertEqual(load.call_count, 3)
 
+
+class SuiteScope(unittest.TestCase):
+    def test_a_trial_counts_on_the_suite_version_s_task_list_alone(self):
+        from dataclasses import replace
+        from nullius.leaderboard import board
+        suite = {"key": "s", "version": "2026-12", "members": [
+            {"id": "shop.retail", "benchmark": "shop", "version": "c0ffee", "dataset": "retail", "units": ["a"]}]}
+        record = {"key": "s", "version": "2026-12", "member": "shop.retail"}
+        run = lambda name, version, dataset, suite=record: replace(
+            job([trial("a", unit="a"), trial("b", unit="b")], dataset=dataset, job_id=name),
+            identity={"benchmark": "shop", "benchmark_version": version}, suite=suite)
+        jobs = [run("own", "v1", "retail"), run("other", "v1", "other"), run("v2", "v2", "retail"),
+                run("later", "v1", "retail", dict(record, version="2027-01")), run("none", "v1", "retail", {})]
+        # the member's pin, a tested commit, is recorded as its definition's version identity; a run of the member's
+        # tasks counts whichever suite run made it, or none: another dataset or version is no run of the suite
+        kept = board.scoped(jobs, suite, [{"key": "shop", "_version": "v1", "upstream": {"tested": "c0ffee"}}])
+        self.assertEqual({j.job_id: [t.unit for t in j.trials] for j in kept}, {"own": ["a"], "later": ["a"], "none": ["a"]})
+
+    def test_a_damaged_suite_entry_leaves_the_board_whole(self):
+        from dataclasses import replace
+        from nullius.standard.runner import suites
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"NULLIUS_HOME": f"{root}/profile", "NULLIUS_CATALOGUE": f"{root}/catalogue"}):
+            folder = Path(root, "catalogue", "suites", "broken")
+            folder.mkdir(parents=True)
+            (folder / "suite.json").write_text(json.dumps({"schema": suites.SCHEMA, "key": "broken", "label": "Broken", "summary": "S",
+                                                           "default": ["2026-12"], "versions": {"2026-12": {"tasks": "t.json"}}}))
+            # a recorded suite whose definition is gone is not offered
+            self.assertEqual(service.document([replace(job([]), suite={"key": "gone", "version": "2026-12"})])["suites"], [])
+            with self.assertRaisesRegex(ValueError, "unknown suite broken; suite broken: versions, and the default among them"):
+                service.document([], suite="broken")
+
+    def test_nothing_asked_is_the_suite_version_the_runs_ran_last(self):
+        from dataclasses import replace
+        from datetime import datetime
+        from nullius.standard.runner import suites
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"NULLIUS_HOME": f"{root}/profile", "NULLIUS_CATALOGUE": f"{root}/catalogue"}):
+            for key in ("s", "none"):
+                folder = Path(root, "catalogue", "suites", key)
+                folder.mkdir(parents=True)
+                (folder / "t.json").write_text(json.dumps({"tasks": [{"benchmark": "b", "version": "1", "dataset": "d", "task": "x"}]}))
+                (folder / "suite.json").write_text(json.dumps({"schema": suites.SCHEMA, "key": key, "label": "S", "summary": "S", "default": "2026-12",
+                                                               "versions": {v: {"tasks": "t.json"} for v in ("2026-11", "2026-12")}}))
+            self.assertIn("suite none: this key means no suite: give the suite another", suites.load()[1])
+            ran = lambda version, day: replace(job([]), suite={"key": "s", "version": version}, started_at=datetime(2026, 12, day))
+            for jobs, want in (([ran("2026-12", 1), ran("2026-11", 2)], "s@2026-11"), ([ran("2026-12", 3), ran("2026-11", 2)], "s@2026-12"), ([job([])], "")):
+                self.assertEqual(service.document(jobs)["suite"], want)
+                self.assertEqual(service.document(jobs, suite="none")["suite"], "")
+
+
+def suite_runs(root):
+    """A two-agent suite that runs on the fixture catalogue, under ``root``, the caller's ``NULLIUS_CATALOGUE`` being
+    its ``catalogue``: Demo, two tasks of Fake bench and one of Ghost, which no run has, run by the Fake agent and by a
+    second, for which Ghost is unsupported, and a third agent's run
+    of the same tasks outside the suite, and the Fake agent's again outside it, in ``jobs``. Returns the suite."""
+    from http.server import ThreadingHTTPServer
+    import threading
+    from tests import test_standard_run as standard
+    from nullius.standard.runner import run, suites
+    fixture, catalogue, pin = Path(standard.ROOT), Path(root) / "catalogue", "a" * 40
+    bench = json.loads((fixture / "benchmarks" / "fakebench" / "standard.json").read_text())
+    shutil.copytree(fixture / "benchmarks" / "fakebench", catalogue / "benchmarks" / "fakebench")
+    (catalogue / "benchmarks" / "fakebench" / "standard.json").write_text(json.dumps(dict(bench, upstream={"tested": pin, "license": "unknown"})))
+    (catalogue / "benchmarks" / "fakebench" / "labels.json").write_text(json.dumps({"schema": 1, "labels": [{"axes": ["Execution"]}]}))
+    agent = json.loads((fixture / "agents" / "fake" / "agent.json").read_text())
+    for key, label in (("fake", "Fake agent"), ("second", "Second fake"), ("third", "Third fake")):
+        (catalogue / "agents" / key).mkdir(parents=True)
+        (catalogue / "agents" / key / "agent.json").write_text(json.dumps(dict(
+            agent, key=key, label=label, start={"acp": ["python3", str(fixture.parent / "fake_acp_agent.py")]})))
+    (catalogue / "suites" / "demo").mkdir(parents=True)
+    (catalogue / "suites" / "demo" / "2026-12.json").write_text(json.dumps({"tasks": [
+        {"benchmark": "fakebench", "version": pin, "dataset": "all", "task": task} for task in ("good", "wrong")]
+        + [{"benchmark": "ghost", "version": "g1", "dataset": "all", "task": "x"}]}))
+    (catalogue / "suites" / "demo" / "suite.json").write_text(json.dumps({
+        "schema": suites.SCHEMA, "key": "demo", "label": "Demo", "summary": "Two tasks.", "default": "2026-12",
+        "versions": {"2026-12": {"tasks": "2026-12.json"}}}))
+    suite = suites.find("demo")
+    recorded = {"key": "demo", "version": "2026-12", "member": "fakebench.all", "unsupported": []}
+    apart = dict(recorded, unsupported=[{"member": "ghost.all", "why": "a desktop"}])
+    up = ThreadingHTTPServer(("127.0.0.1", 0), standard.Echo)
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    try:
+        with patch.object(standard.install, "HOME", str(Path(root) / "installs")):
+            for who, name, record in (("fake", "run-fake", recorded), ("second", "run-second", apart), ("third", "run-third", None),
+                                      ("fake", "loose-fake", None)):
+                run.run(definitions.get("benchmark", "fakebench"), definitions.get("agent", who), model="m-1", provider="custom",
+                        jobs_root=str(Path(root) / "jobs"), name=name, limit=2, concurrency=2, say=lambda s: None, unsandboxed=True,
+                        env={"MODEL_API_URL": f"http://127.0.0.1:{up.server_address[1]}/v1", "MODEL_API_KEY": "sk-real"}, suite=record)
+    finally:
+        up.shutdown()
+        up.server_close()
+    return suite
+
+
+class SuiteBoard(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        env = patch.dict(os.environ, {"NULLIUS_HOME": str(self.folder / "profile"), "NULLIUS_CATALOGUE": str(self.folder / "catalogue")})
+        env.start(); self.addCleanup(env.stop)
+        self.suite = suite_runs(self.folder)
+
+    def board(self, *words, code=0):
+        from contextlib import redirect_stderr, redirect_stdout
+        from nullius.leaderboard import cli
+        import io
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            self.assertEqual(cli.main([str(self.folder / "jobs"), *words]), code, out.getvalue())
+        return out.getvalue()
+
+    def test_a_suite_s_board_is_the_agents_that_ran_it_over_its_tasks_alone(self):
+        whole = json.loads(self.board("--suite", "none", "--json"))                 # none: the whole board
+        self.assertEqual((whole["suite"], whole["suites"], sorted(r["agent"] for r in whole["rows"] if r["has_runs"])),
+                         ("", [{"id": "demo@2026-12", "name": "Demo 2026-12"}], ["fake", "second", "third"]))
+        self.assertEqual(json.loads(self.board("--json"))["suite"], "demo@2026-12")   # nothing asked: the suite the runs ran
+        for ref in ("demo@2026-12", "demo"):                             # the key alone is its default version
+            scoped = json.loads(self.board("--suite", ref, "--json"))
+            # the suite is its task list: the third agent ran those tasks outside the suite, and is a row
+            self.assertEqual((scoped["suite"], [(r["agent"], r["rank"]["capabilities"]) for r in scoped["rows"] if r["has_runs"]]),
+                             ("demo@2026-12", [("fake", 1), ("second", 1), ("third", 1)]))
+            # an agent never run is a row only when asked, as on any board, with no Suite line and no rank
+            self.assertEqual({r["has_runs"] for r in scoped["rows"]}, {True})
+            shown = json.loads(self.board("--suite", ref, "--never-run", "show", "--json"))
+            self.assertEqual({(r["suite"], r["rank"]["capabilities"]) for r in shown["rows"] if not r["has_runs"]}, {(None, None)})
+            cell = scoped["rows"][0]["shared"]["axes"]["Execution"]
+            self.assertEqual((scoped["n"]["Execution"], cell["n"], cell["resolved"]), (2, 2, .5))
+            # the Fake agent's two runs of those tasks: one counts, as on any board. Ghost is a miss of every row,
+            # unmeasured by the Fake agent, unsupported for the second, whose adjusted score leaves it out
+            self.assertIn([s["runs"] for s in scoped["set_aside"]], ([["run-fake"]], [["loose-fake"]]))
+            self.assertEqual([{k: r["suite"][k] for k in ("n", "resolved", "supported", "unsupported", "unmeasured", "adjusted")} for r in scoped["rows"][:2]],
+                             [{"n": 3, "resolved": 1 / 3, "supported": 3, "unsupported": 0, "unmeasured": 1, "adjusted": {"n": 3, "resolved": 1 / 3, "mean_score": 1 / 3}},
+                              {"n": 3, "resolved": 1 / 3, "supported": 2, "unsupported": 1, "unmeasured": 0, "adjusted": {"n": 2, "resolved": .5, "mean_score": .5}}])
+        printed = self.board("--suite", "demo")
+        self.assertIn("  Suite: 33.3% · mean score 33.3% · 3 tasks · 2 supported · 1 unsupported: ghost g1 (a desktop) · 0 unmeasured · rank 1 of 3\n"
+                      "  Suite adjusted: 50% · mean score 50% · 2 supported", printed)
+        # outside the suite's scope nothing is unsupported: the second agent's row is its run's tasks alone
+        second = next(r for r in whole["rows"] if r["agent"] == "second")
+        self.assertEqual((second["suite"], second["every"]["overall"]["capabilities"]["n"], second["every"]["overall"]["capabilities"]["resolved"]), (None, 2, .5))
+        self.assertIn([s["runs"] for s in whole["set_aside"]], ([["run-fake"]], [["loose-fake"]]))      # the whole board counts one of the two
+        self.assertIn("Suite: Demo 2026-12\nShared tasks", self.board("--suite", "demo@2026-12"))
+        self.assertIn("unknown suite demo@2027-01", self.board("--suite", "demo@2027-01", code=2))
 
 if __name__ == "__main__":
     unittest.main()

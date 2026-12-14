@@ -18,12 +18,13 @@ from flask import (
     url_for,
 )
 from markupsafe import Markup, escape
-from nullius import execution, workspace_runs
+from nullius import NO_VALUE, execution, workspace_runs
 from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
+from nullius.traces import calls as by_call
 from nullius import workspace
 from nullius.standard.contract import definitions as standard_definitions
-from nullius.standard.runner import sets as task_sets
+from nullius.standard.runner import sets as task_sets, suites
 
 from .core import app
 from . import shared
@@ -39,12 +40,13 @@ def home():
 def index():
     if shared.STATE["workspace"] is None:
         return _start()
+    unsearched = parse.unsearched(shared.STATE["job_roots"])
     jobs, have, mine, grouped, runs, twice = here = _grouped()
     # Runs started from the builder whose job Harbor has not written yet.
     preparing = [(jid, e) for e in mine if e.state in execution.ALIVE for jid in e.summary()["job_ids"] if jid not in have]
     # a launch whose runs wrote no job yet (or never will: refused, stopped) is still shown
     if not jobs and not mine:
-        return _start()
+        return _start(unsearched)
     # A Harbor killed by a Stop (or dead with the run) leaves its result
     # record saying trials are running; the runner's record says otherwise.
     # Each folder by itself: of two folders of one id, the first is its launch's (``workspace_runs.first``), the other
@@ -73,7 +75,7 @@ def index():
             {(j.dataset, shared.dataset_title(j.dataset)) for j in jobs}, key=lambda p: p[1]
         ),
         "model": sorted({(j.model_name, j.model_name) for j in jobs}),
-        "agent": sorted({(j.agent_label, j.agent_label or "—") for j in jobs}),
+        "agent": sorted({(j.agent_label, shared.names().agent(j.agent_label) or NO_VALUE) for j in jobs}),
     }
     first_verdicts, first_ended = ({i: d[key(j)] for i, j in by_id.items()} for d in (verdicts, ended))
     groups = [_launch_view(g, by_id, first_verdicts, first_ended, runs.get, twice) for g in grouped]
@@ -86,16 +88,17 @@ def index():
         n_agent_runs=counted["runs"], controls=controls, verdicts=verdicts, ended=ended,
         choices=choices, pulse=_roots_pulse(), preparing=preparing,
         launches=groups, view=view,
-        n_checks=counted["checks"],
+        n_checks=counted["checks"], unsearched=unsearched,
     )
 
 
-def _start():
-    """The first steps, and the workspaces to open, each with its runs and checks as Workspaces counts them."""
+def _start(unsearched=()):
+    """The first steps, and the workspaces to open, each with its runs and checks as Workspaces counts them.
+    ``unsearched``: the open workspace's roots that cannot be searched."""
     from . import workspaces as workspaces_web
     wss = workspace.list_all(shared.WS_HOME)
     return render_template("runs/start.html", workspaces=wss, readable=workspace.readable, unreadable=workspace.UNREADABLE,
-                           counts=workspaces_web.counts_of(wss[:6]))
+                           counts=workspaces_web.counts_of(wss[:6]), unsearched=unsearched)
 
 
 def _grouped(ws=None):
@@ -217,8 +220,9 @@ def _cut_short(r) -> str:
     return ""
 
 
-# A shard's job as a recipe names it (standard/pages/recipe.py): ``<launch>-shard-<I>of<N>``.
-_SHARD = re.compile(r"-shard-(\d+)of\d+$")
+# A shard's job as a recipe names it (standard/pages/recipe.py): ``<launch>-shard-<I>of<N>``; a suite member's,
+# ``<launch>__<member>__shard-<I>of<N>`` (standard/cli.py, _run_suite).
+_SHARD = re.compile(r"(?:-|__)shard-(\d+)of\d+$")
 # A participant's state is its shards' most telling: one still working, else the one that ended worst.
 _TELLING = ("running", "preparing", "stopping", "paused", "queued", "failed", "refused", "stopped", execution.NOT_RUN,
             "not in this workspace", "finished")
@@ -239,13 +243,17 @@ def _fold(rows, ended, owner, control=False) -> list:
     are the merged job's (``launches.fold``). Missing evidence is not a zero:
     ``not_run`` is the units no shard ran, beside the count, never in it."""
     def key(r):
-        # a written shard by the launch id its config records; one not written yet by the name its record gives it
+        # a written shard by the launch id its config records, with its benchmark and dataset (a suite's members share
+        # one launch); one not written yet by the name its record gives it
         if r["job"] is not None:
-            return (r.get("control"), r["job"].launch_id) if r["job"].launch_id else id(r)
+            j = r["job"]
+            return (r.get("control"), j.launch_id, j.identity.get("benchmark"), j.dataset) if j.launch_id else id(r)
         return (r.get("control"), _SHARD.sub("", r["job_id"])) if _SHARD.search(r["job_id"]) else id(r)
+    # a shard not written yet goes with the written ones named as it is
+    named = {(r.get("control"), _SHARD.sub("", r["job_id"])): key(r) for r in rows if r["job"] is not None}
     by = {}
     for r in rows:
-        by.setdefault(key(r), []).append(r)
+        by.setdefault(named.get(key(r), key(r)), []).append(r)
     out = []
     for k, group in by.items():
         written = [r["job"] for r in group if r["job"] is not None]
@@ -263,7 +271,8 @@ def _fold(rows, ended, owner, control=False) -> list:
         states = [r["state"] for r in group]
         state = _most_telling(states)
         bad = [s for s in dict.fromkeys(states) if s in _ENDED_SHORT]
-        fold = {"job": job, "job_id": k[1], "state": state, "shards": group, "control": k[0],
+        # named as its shards are, less the shard: a suite's members share k[1], their launch
+        fold = {"job": job, "job_id": _SHARD.sub("", group[0]["job_id"]) if _SHARD.search(group[0]["job_id"]) else k[1], "state": state, "shards": group, "control": k[0],
                 "note": ", ".join(f"{states.count(s)} of {len(group)} shards {s}" for s in bad),
                 "notes": check["notes"] if check else []}
         if job is not None:
@@ -334,7 +343,20 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
         verdict, checked = "An empty answer fails every task; no oracle ran to show each can pass.", True
     else:
         verdict, checked = "The reference passes every task; no nop ran to show an empty answer fails.", True
-    n_tasks = max([r.get("total") or r["job"].n_planned or len(r["job"].trials) for r in controls + rows if r["job"] is not None] + [0]) or None
+    size = lambda r: r.get("total") or r["job"].n_planned or len(r["job"].trials)
+    n_tasks = max([size(r) for r in controls + rows if r["job"] is not None] + [0]) or None
+    # a suite's launch is headed by the suite, its tasks each member's, counted once over its participants
+    suite, suite_title = {(j.suite.get("key"), j.suite.get("version")) for j in jobs}, None
+    if len(suite) == 1 and all(min(suite)):
+        [(key, version)] = suite
+        found = suites.find(f"{key}@{version}")
+        suite_title = f"{found['label'] if found else key} {version}"
+        per_member = {}
+        for r in controls + rows:
+            if r["job"] is not None:
+                m = r["job"].suite.get("member")
+                per_member[m] = max(per_member.get(m, 0), size(r))
+        n_tasks = sum(per_member.values()) or None
     # each shard is a run of its own: it is counted, offered to Compare and opened as one
     leaves = lambda rs: [s for r in rs for s in r.get("shards", [r])]
     finished = [r["job_id"] for r in leaves(rows) if r["state"] == "finished" and r["job"] is not None and r["job"].has_verdict]
@@ -343,16 +365,17 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
         counts[r["state"]] = counts.get(r["state"], 0) + 1
     ex = owner((g.job_ids + g.pending)[0])
     known = not set(twice) & set(g.job_ids + g.pending)         # else the links that open a run would open another
-    return {"gone": _deletion(_runs_of(g, owner, twice)),
+    bench = {j.identity.get("benchmark", "") for j in jobs}      # the standard's, when its jobs agree on one
+    return {"gone": _deletion(_runs_of(g, owner, twice)), "again": [n for _, p in _rest(g, owner, twice) for n in p["jobs"]],
             "launch": g, "checks": checks, "verdict": verdict,
             "controls": controls, "checked": checked, "agents": rows,
-            "n_tasks": n_tasks, "compare": finished,
+            "n_tasks": n_tasks, "suite_title": suite_title, "compare": finished,
             **workspace_runs.tally(g, by_id, owner),
             "paused": next((i for i in g.job_ids + g.pending if known and owner(i) is not None and owner(i).state == "paused"), None),
             "summary": " · ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda kv: _STATE_ORDER.get(kv[0], 9))),
             "recipe": (g.job_ids + g.pending)[0] if known and g.source == "record" and ex is not None and ex.plan.recipe else None,
             "feasibility": checks[0][0].job_id if checks else None,
-            "dataset_title": shared.dataset_title(g.dataset) if g.dataset and g.dataset != "mixed" else (g.dataset or "—")}
+            "dataset_title": shared.dataset_title(g.dataset, bench.pop() if len(bench) == 1 else "") if g.dataset else NO_VALUE}
 
 
 def _roots_pulse() -> str:
@@ -410,6 +433,10 @@ def job(job_id):
     j, views = shared._find_job(jobs, job_id), parse.views_of(jobs, job_id)
     if j is None and views:         # a job folder of several agents: its views, before any run planning that name
         return render_template("runs/folder.html", folder=job_id, views=views)
+    # not written yet here, and no run of this workspace to write it: a link to it in another
+    moved = shared.held_elsewhere(job_id) if j is None and shared.run_on_page(job_id, None, here=True) is None else None
+    if moved is not None:
+        return moved
     ex = shared.run_on_page(job_id, j)
     if j is None and ex is None and request.args.get("workspace"):
         # not to be written under that workspace's roots: a run a written sibling brought there, as its Runs page
@@ -444,7 +471,7 @@ def job(job_id):
                            filtered=_filtered_of(j, analysis, versions), marks=_marks_of(analysis, versions),
                            again=execute.again_offer(j, ex), running_again=running_again, rerunning=again is not None,
                            waiting=waiting, plan_sets=plan_sets(j, waiting), job_cap=execute.job_cap(j, ex),
-                           names=_identity_names(j.identity))
+                           names=dict(_identity_names(j.identity), dataset=shared.names().parts(j.dataset, j.identity.get("benchmark", ""))), latency=by_call.latency(t.dir for t in j.trials))
 
 
 def _analysis_of(j):
@@ -512,7 +539,7 @@ def _identity_names(identity: dict) -> dict:
     def labels(d, given):
         declared = (d or {}).get("options") or {}
         return {k: (declared.get(k) or {}).get("label") or k.replace("_", " ").capitalize() for k in given}
-    return {"benchmark": standard_definitions.title(bench) if bench else " ".join(w for w in (key, version) if w),
+    return {"benchmark": standard_definitions.title(bench) if bench else " ".join(w for w in (shared.names().benchmark(key), version) if w),
             "benchmark_options": labels(bench, identity.get("benchmark_options") or {}),
             "agent_options": labels(other, identity.get("agent_options") or {})}
 
@@ -663,11 +690,21 @@ def _runs_of(g, owner=None, twice=()) -> list:
     return runs
 
 
+def _rest(g, owner, twice=()) -> list:
+    """Run again on a suite's launch *g*: (run, part) for each run of it with members not begun (``Execution.rest``);
+    [] while one of its runs goes or copies its job back, when a row is not one of theirs, or nothing is left."""
+    ids = g.job_ids + g.pending
+    runs = list({id(e): e for e in map(owner, ids)}.values())
+    if None in runs or set(twice) & set(ids) or any(e.state in execution.ALIVE or e.copying or e.deleted for e in runs):
+        return []
+    return [(e, p) for e in runs for p in [e.rest(ids)] if p]
+
+
 def _undeletable(runs) -> str:
     """Why Delete cannot take these runs, in a few words; '' when it can."""
     if not runs:
         return "no run record"
-    if any(e.state in execution.ALIVE for e in runs):
+    if any(e.state in execution.ALIVE and not e.unanswered for e in runs):
         return "not while it runs"
     try:
         execution.deletable([e.plan.name for e in runs], runs[0].root)
@@ -688,7 +725,7 @@ def _deletion(runs, held=None):
 
 def _deletable(job_id, ex):
     """The key of this job's launch when the Runs page offers its Delete, else None."""
-    if ex is None or ex.state in execution.ALIVE:
+    if ex is None or (ex.state in execution.ALIVE and not ex.unanswered):
         return None
     grouped, runs, twice = _grouped()[3:]
     g = next((g for g in grouped if job_id in g.job_ids + g.pending), None)
@@ -775,7 +812,9 @@ def launch_ask(key):
     gone = _deletion(runs)
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
-    items = [str(x.get("agent") or x.get("name")) + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
+    named = lambda key, version: " ".join(filter(None, (shared.names().agent(key), version)))
+    items = [(named(*str(x["agent"]).partition("@")[::2]) if x.get("agent") else str(x.get("name")))
+             + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
     return render_template_string("{% from 'runs/_launch_ask.html' import ask %}{% call ask(L, gone, 'launches') %}"
                                   "{% for i in items %}<li>{{ i }}</li>{% endfor %}{% endcall %}", L=g, gone=gone, items=items)
 
@@ -830,7 +869,8 @@ def launch_add(key):
 def launch_delete(key):
     """Delete a launch that has ended: every run of it (``execution.delete``),
     each shard's copy on its own host when ticked. A launch with a run still
-    going, or with a job from elsewhere, is refused. ``back=launches`` returns to the Launches page."""
+    going - not one stopping on a host that has not answered the Stop -
+    or with a job from elsewhere, is refused. ``back=launches`` returns to the Launches page."""
     shared._require_csrf()
     if not shared._local_client():
         abort(403)
@@ -863,6 +903,43 @@ def launch_delete(key):
     return redirect(back)
 
 
+@app.route("/launch/<key>/again", methods=["POST"])
+def launch_again(key):
+    """Run again on a suite's launch that has ended: in each of its runs, where it ran, the suite's command once more
+    (``Execution.rest``), as ``nullius standard run SUITE PARTICIPANT --name LAUNCH`` run again is: a member whose job
+    is there is skipped, the rest start. A job's Run selected again's guards, asked of every run before any starts."""
+    shared._require_csrf()
+    if not shared._local_client():
+        abort(403)
+    if shared.STATE["workspace"] is None:
+        abort(404)
+    grouped, here, twice = _grouped()[3:]
+    g = next((g for g in grouped if g.key == key), None)
+    if g is None:
+        abort(404)
+    from . import execute
+    back = url_for("index", view="launch", _anchor=key.replace(":", "-"))
+    rest, known = _rest(g, here.get, twice), {h.entry for h in execute._hosts()}
+    why = "" if rest else f"{g.title}: no member is left to start, or a run of it still goes."
+    for ex, _ in rest:
+        recipe = ex.plan.recipe or {}
+        if ex.plan.host is not None and ex.plan.host.entry not in known:
+            why = why or f"Its host, {ex.plan.host.label}, is no longer in Settings."
+        elif not ex.plan.keyless:
+            why = why or execute.providers_problem(dict(recipe, provider=recipe.get("provider") or "openai"), execute.standard_recipe.compile(recipe))
+    if why:
+        flash(why, "error")
+        return redirect(back)
+    for ex, part in rest:
+        try:
+            ex.again(part)
+        except (ValueError, OSError) as e:
+            flash(f"{ex.plan.name}: {e}", "error")
+            return redirect(back)
+    flash(Markup('Launch <span class="mono">{}</span>: starting {}.').format(g.title, ", ".join(n for _, p in rest for n in p["jobs"])), "")
+    return redirect(back)
+
+
 def _view_of(board, j=None, ex=None) -> str | None:
     """Explicit tabs win; launch logs precede a usable live feed."""
     ready = board and board.get("initial") and board["initial"]["state"] != "unknown"
@@ -884,7 +961,7 @@ def _live_board_state(j):
     if not live.has_feed(j.dir):
         return None
     try:
-        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True)
+        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True, held=_held(j))
     except live.FeedError as e:
         # A malformed line in the middle of the feed is a broken writer, not a
         # race. The page must still render — the settled sections read
@@ -894,6 +971,22 @@ def _live_board_state(j):
     # window and the starting state are on the board too, so it is every
     # state but finished — and unknown, an empty feed, which has nothing to show.
     return {"running": snap["state"] in ("preparing", "starting", "running"), "initial": _with_this_run(j, snap)}
+
+
+def _held(j):
+    """What the board asks of a standard job no run of this application writes while its feed is open: whether a
+    runner still holds the job's lock, as one does from its feed's first line to its end. None for a run of this
+    application's: its record says when it ended (``shared.ended_for``), and its runner may be on another machine."""
+    if not j.standard or shared.run_for(j.job_id, j) is not None:
+        return None
+    from nullius.standard.runner import rerun
+
+    def held():
+        try:
+            return rerun.running(j.dir)
+        except OSError:                          # a lock this server cannot open: as the feed says
+            return True
+    return held
 
 
 def _with_this_run(j, snap: dict) -> dict:
@@ -949,7 +1042,7 @@ def job_live(job_id):
         response.headers["Cache-Control"] = "no-store"
         return response
     try:
-        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True)
+        snap = live.snapshot(j.dir, ended=shared.ended_for(j.job_id, j), with_timeline=True, held=_held(j))
     except live.FeedError as e:
         response = jsonify({"error": f"events.jsonl is not a feed: {e}"})
         response.status_code = 422

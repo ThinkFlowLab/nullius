@@ -11,7 +11,7 @@ the shards' with ``shard`` taken out and ``merged_from`` put in.
 What is merged must be one launch: the same launch id, benchmark and
 version, dataset, agent or Module and model, the same provider, judge and simulator and their providers,
 agent options (``options``), forced limits (``timeouts``, ``max_turns``, ``max_calls``), the same serving providers
-pinned for each model (``served_by``), the same reasoning (``reasoning``), the same ``repeat`` and the same number of shards - else it
+pinned for each model (``served_by``), the same reasoning (``reasoning``), the same network tier (``network``), the same ``repeat`` and the same number of shards - else it
 is refused, naming what differs, unless ``force``. Trials of one unit in
 two shards are always refused, with the units named: one of them would be
 counted twice. So are shards whose lists of units (``run.units_file``) hold
@@ -21,7 +21,9 @@ comments, line endings and sha256 may differ from shard to shard, and the
 merged job records the first shard's list. Shards of different task sets
 (``sets``), of different revisions of one, or of a set and none, are refused
 as the other differences are, unless ``force``; the merged job keeps the
-first shard's set. Units no shard ran
+first shard's set. So are shards that installed different builds of a wheel of the agent's or Module's folder
+(``wheels``), or whose benchmark's or participant's definition folder differed (``definitions``; a shard that
+recorded none is not compared). Units no shard ran
 are not a refusal - a shard may be missing, or stopped early - and are said:
 the shards absent, and the units a shard planned and has no trial for. A
 trial whose record names another job, benchmark, version, control or agent
@@ -50,14 +52,16 @@ from nullius.standard.contract.names import backend as backend_name
 SAME = (("launch", ("standard", "launch")), ("benchmark", ("standard", "benchmark")),
         ("benchmark version", ("standard", "benchmark_version")), ("dataset", ("datasets", 0, "name")),
         ("agent or Module", ("standard", "plugged")), ("model", ("agents", 0, "model_name")),
-        ("backend", ("standard", "backend")), ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
+        ("backend", ("standard", "backend")), ("network tier", ("standard", "network")),
+        ("serving providers", ("standard", "served_by")), ("reasoning", ("standard", "reasoning")),
         ("number of shards", ("standard", "shard", "of")), ("retries per attempt", ("standard", "retries")),
         ("task set", ("standard", "task_set")), ("provider", ("standard", "provider")),
         ("judge", ("standard", "judge")), ("judge's provider", ("standard", "judge_provider")),
         ("simulator", ("standard", "simulator")), ("simulator's provider", ("standard", "simulator_provider")),
         ("agent options", ("standard", "options")), ("time limits", ("standard", "timeouts")),
         ("most turns", ("standard", "max_turns")), ("most model calls", ("standard", "max_calls")),
-        ("repeat", ("standard", "repeat")))
+        ("repeat", ("standard", "repeat")), ("wheels", ("standard", "wheels")),
+        ("definitions", ("standard", "definitions")))
 
 
 LISTED = 1000
@@ -70,6 +74,8 @@ class Refused(Exception):
 
 
 def _read(path: str) -> dict:
+    if not os.path.isfile(path):                 # a pipe or a device in its place would hold the reader for a writer
+        return {}
     try:
         with open(path, encoding="utf-8") as f:
             got = json.load(f)
@@ -104,6 +110,10 @@ def _shown(cfg: dict, path) -> object:
     if path == ("standard", "task_set") and got is not None:
         name, revision, identity, digest = got
         return f"{name}@{revision} ({str(identity)[:8]}, {str(digest)[:12]})"
+    if path == ("standard", "wheels") and isinstance(got, list):      # as a job's Wheel rows say them
+        return ", ".join(f"{str(w.get('path')).rpartition('/')[2]} {str(w.get('sha256'))[:12]}" for w in got if isinstance(w, dict))
+    if path == ("standard", "definitions") and isinstance(got, dict):  # each side's folder, by its digest's start
+        return ", ".join(f"{side} {str(sha)[:12]}" for side, sha in sorted(got.items()))
     return got
 
 
@@ -194,9 +204,11 @@ def check(job_dirs: List[str], force: bool = False) -> dict:
                       + " (--force does not merge them)")
     differ = []
     for label, path in SAME:
-        seen = {json.dumps(_same(s["config"], path), sort_keys=True) for s in shards}      # a mapping by its content
+        # a shard from before definitions were recorded is unknown there, not different
+        some = [s for s in shards if path != ("standard", "definitions") or isinstance(_same(s["config"], path), dict)]
+        seen = {json.dumps(_same(s["config"], path), sort_keys=True) for s in some}      # a mapping by its content
         if len(seen) > 1:
-            differ.append(f"{label}: " + ", ".join(f"{s['name']} {_shown(s['config'], path)!r}" for s in shards))
+            differ.append(f"{label}: " + ", ".join(f"{s['name']} {_shown(s['config'], path)!r}" for s in some))
     if differ and not force:
         raise Refused("the shards are not of one launch - " + "; ".join(differ) + " (--force merges them anyway)")
     # every trial by its unit: two of one unit are never merged, force or not

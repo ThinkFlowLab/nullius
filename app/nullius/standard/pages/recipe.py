@@ -8,8 +8,8 @@ unsandboxed - and :func:`compile` turns them into one command, here, on the serv
 the preview route and ``/run`` compile again from the definitions, never from a
 script the page sent.
 
-Every pair is shown, and the ones that do not fit are refused with
-``match.fit``'s reasons.
+Every pair is shown with its kits' scores, and the ones that do not fit - a
+port it cannot be given - are refused with ``match.fit``'s reasons.
 
 The command is ``nullius.standard.cli run``, and
 ``--from-run`` makes it read the key and endpoint the run is handed
@@ -28,7 +28,11 @@ unit's agent or Module in a container, also accepted as ``docker`` - which a
 host must have Docker or Podman for (``docker`` in the result: the run checks it
 before anything is sent), or ``boat`` - each unit's agent or Module in a
 boat.dev VM of its own (``boat.py``), started where the run runs, with this
-machine's key.
+machine's key. ``network``: under ``container``, the run's network tier
+(``network_requirements``: ``offline``, ``model`` or ``allowlist``), an
+allowlist's presets in ``network_allow`` and its hosts as typed in
+``network_hosts`` - ``--network`` and ``--allow`` on every job's command;
+under one, an agent's web tools are off whatever its options say.
 Each machine's constraints in Settings (``nullius.constraints``) go on its
 command.
 """
@@ -38,30 +42,41 @@ import math
 import os
 import re
 import shlex
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 from nullius import constraints as limits, hosts, providers
 from nullius.providers import PROVIDERS, STEP
+from nullius.redact import redact
 from nullius.standard.backends import boat
 from nullius.standard.calls import exchanges, ledger, relay
 from nullius.standard.contract import definitions, match, ports
 from nullius.standard.proofs import prove
-from nullius.standard.requirements import hostreq
-from nullius.standard.runner import run, sets
+from nullius.standard.requirements import hostreq, network_requirements
+from nullius.standard.runner import run, sets, suites
 from nullius.standard.runner import units as listing
 from nullius.standard.runner.retries import MAX_RETRIES
 
-CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic or a custom provider."
+CHOOSE_PROVIDER = "Choose a provider: OpenRouter, OpenAI, Anthropic, Google or a custom provider."
 HARNESS = "standard"
 # The builder's runner card (command-builder-core.js, runners()): not a definition file, so builtin like Harbor's.
 RUNNER = {"key": HARNESS, "label": "Nullius", "builtin": True, "standard": True,
           "summary": "Any agent or Module that proved the ports a benchmark needs: ACP, MCP and the relay, on this machine."}
-MAX_CONCURRENT = 32
+# Units at a time on Boat when the recipe leaves it empty: the run lowers it to the VMs the account runs (boat.slots)
+BOAT_CONCURRENCY = 32
 BACKENDS = definitions.names.BACKENDS
 _NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
 # A pin's field, as the Review's Model row names it (served_by, --served-by)
 SERVED_LABEL = {"model": "model", "simulator": "user simulator", "judge": "judge"}
 _MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
+
+
+def as_served(typed: str, provider: str) -> Tuple[str, str]:
+    """``typed`` as ``provider`` serves it (``providers.served_as``: gpt-4.1-mini is openai/gpt-4.1-mini on OpenRouter),
+    and why the run refuses it: a name OpenRouter cannot list."""
+    sent = providers.served_as(typed, provider)
+    if provider == "openrouter" and typed and "/" not in sent:
+        return sent, f"OpenRouter lists no model {typed}: enter it as OpenRouter lists it, maker/model."
+    return sent, ""
 
 
 def _script(command: str) -> str:
@@ -127,7 +142,7 @@ def benchmarks(cat) -> List[dict]:
     and their ``unit`` (``Catalog.tasks_of``), what it needs of a machine (``host``, each name's label, None for nothing: what its options need, and Docker when
     its tasks run in images or Harbor runs it),
     what it is run with: ``family`` agent or Module (a benchmark only Harbor runs runs agents) and, for a
-    Module, its ``kind``; ``versions``, another version's tasks and unit by version; and ``origins``, its versions'
+    Module, its ``kind``; ``evaluates``, models, agents or Modules; ``versions``, another version's tasks and unit by version; and ``origins``, its versions'
     origins, each once, the default version's first."""
     defs = {d["key"]: d for d in definitions.load("benchmark")[0]}
     out = []
@@ -136,7 +151,7 @@ def benchmarks(cat) -> List[dict]:
         tasks, unit = cat.tasks_of(b)
         out.append({"b": b, "datasets": cat.datasets_of(b), "tasks": tasks, "unit": unit,
                     "host": _machine_needs(b, d),
-                    "family": d.get("family") or "agent", "kind": _module_kind(d),
+                    "family": d.get("family") or "agent", "kind": _module_kind(d), "evaluates": [definitions.evaluation_kind(d)],
                     "origins": origins(d) if d else [b.origin],
                     # another version's tasks, when its datasets count differently (``Catalog.in_version``)
                     "versions": {v: cat.tasks_of(b, cat.in_version(b, v)[1]) for v in b.versions}})
@@ -164,8 +179,8 @@ def _short(label: str) -> str:
 
 
 def procedure_label(b: dict) -> str:
-    """The selected benchmark version whose own procedure runs by default."""
-    return " · ".join(filter(None, (b["label"], _short(definitions.version_label(b) or ""))))
+    """The default setup's name, shared with the command and recorded runs."""
+    return definitions.setup_label(b, "original")
 
 
 def _bench_page(b: dict) -> dict:
@@ -173,8 +188,11 @@ def _bench_page(b: dict) -> dict:
     each with who wrote it and where it comes from - what the builder offers
     beside the agents or Modules. Each dataset carries the same controls,
     each with its ``proven`` record on that dataset (None: not proven), and
-    ``proofs``, the units and leak checks the same way (``prove.status``)."""
+    ``proofs``, the units and leak checks the same way (``prove.status``).
+    ``beyond_whole``: a cut whose checks hold what its whole does not
+    (``prove.beyond_whole``)."""
     status = prove.status(b)
+    beyond = prove.beyond_whole(b, status)
     controls = [{**{k: c[k] for k in ("key", "label", "source", "from", "expect")}, "must": prove.must_score(c["expect"])}
                 for c in (definitions.control(b, w) for w in definitions.CONTROLS) if c]
     versioned = definitions.version_of(b) is not None
@@ -200,7 +218,7 @@ def _bench_page(b: dict) -> dict:
             "upstream": {k: str((b.get("upstream") or {}).get(k) or "") for k in ("repository", "tag", "branch", "tested")},
             "controls": controls,
             # One Original procedure, with separate reference-participant and paper-model metadata.
-            "setups": [{"key": k, "label": definitions.setup_label(b, k), "summary": x["summary"],
+            "setups": [{"key": k, "label": definitions.setup_label(b, k), "answerer": definitions.setup_kind(b), "summary": x["summary"],
                         "reference_agent": x.get("reference_agent", ""), "turn_seconds": x.get("turn_seconds"), "apis": definitions.apis_of(b), "gone": x.get("comparable") == [],
                         "comparable": k == "original" and b["setups"]["original"].get("comparable", True) not in (False, []), "units": (b["setups"]["original"].get("units") or b.get("units") or {}),
                         **({"models": definitions.paper_models(x), "default": x["default"], "providers": list(x["providers"]),
@@ -236,6 +254,8 @@ def _bench_page(b: dict) -> dict:
                           "judge": (definitions.judge_of(b, d) or {}).get("model", ""), "environment": d.get("environment") or "",
                           # the list it is cut from, when the benchmark declares one: drawn as that dataset's own task set
                           "subset_of": d.get("subset_of") or "",
+                          # a cut checked where its whole is not, or failing: its proofs are its own, so a page shows them
+                          "beyond_whole": beyond[d["id"]],
                           "controls": [dict(c, **{k: status[d["id"]][c["key"]][k] for k in ("proven", "short", "failed")})
                                        for c in controls],
                           "selections": prove.selections_of(b, d["id"]),
@@ -249,14 +269,94 @@ def _bench_page(b: dict) -> dict:
                          for d in b["datasets"]]}
 
 
-def protocol(o: dict) -> str:
-    """How Nullius talks to it, in a word or two for a page, in sentence case as its filter names it."""
+def suite_page(s: dict, benches: List[dict]) -> dict:
+    """A suite as the builder reads a benchmark (``_bench_page``'s fields): its members are its datasets, each named
+    by its benchmark, with no task set, option or proof of its own to choose - those are each member's. The checks are
+    the ones a member declares. ``members``: its rows by benchmark, as its page lists them (``setup``: the procedure
+    a member that takes no agent runs; ``gone``, a dataset's: why no run takes it, ``suites.groups``)."""
+    rows = suites.groups(s, benches)
+    labels = suites.member_labels(s, benches)
+    # a member whose pin is gone is named by its benchmark at another version, its key only when the catalogue has none
+    named = lambda key: next((b["label"] for b in benches if b["key"] == key), key)
+    of = lambda g: g["bench"] or {"key": g["members"][0]["benchmark"], "label": named(g["members"][0]["benchmark"]), "datasets": []}
+    judges = [j for g in rows if (j := (of(g).get("score") or {}).get("judge"))]
+    retired = [j for j in judges if j.get("retired")]
+    blank = _bench_page({"key": s["key"], "label": s["label"], "summary": s["summary"], "family": "agent", "datasets": []})
+    several = lambda g: len(of(g)["datasets"]) > 1
+    label_of = lambda g, m: next((x.get("label") or x["id"] for x in of(g)["datasets"] if x["id"] == m["dataset"]), m["dataset"])
+    return dict(blank, suite=True, ref=s["ref"], version=s["version"], procedure="", units={"noun": "task", "nouns": "tasks"},
+                versions=[{"ref": s["key"] if v == s["default"] else f"{s['key']}@{v}", "version": v, "default": v == s["default"],
+                           "choice_label": v, "label": v, "origin": "official"} for v in s["versions"]],
+                controls=[{"key": c, "label": definitions.CONTROL_LABEL[c], "source": "nullius", "from": "Each member's own check.",
+                           "expect": {}, "must": ""} for c in definitions.CONTROLS if any(g["bench"] and definitions.control(g["bench"], c) for g in rows)],
+                judged=bool(judges), judge=", ".join(dict.fromkeys(j["model"] for j in judges)),
+                judge_retired=bool(retired), simulator="each member's own" if any(definitions.simulator_of(of(g), m["dataset"]) for g in rows for m in g["members"]) else "",
+                datasets=[{"id": m["id"], "label": of(g)["label"] + (f" · {label_of(g, m)}" if several(g) else ""), "summary": "",
+                           "units": len(m["units"]), "judge": "", "environment": "", "subset_of": "", "controls": [], "selections": [],
+                           "proofs": {}, "failed": {}, "sets": [], "labels": labels[m["id"]]} for g in rows for m in g["members"]],
+                members=[{"key": of(g)["key"], "label": of(g)["label"], "setup": g["settings"].get("setup", ""),
+                          "pin": g["members"][0]["version"], "version": of(g).get("_version") or "",
+                          "datasets": [{"id": m["dataset"], "label": label_of(g, m), "tasks": len(m["units"]), "gone": g["gone"].get(m["id"], "")}
+                                       for m in g["members"]],
+                          "tasks": suites.tasks(s, g["members"])} for g in rows])
+
+
+def suite_pages(d: Dict[str, List[dict]]) -> Tuple[List[dict], Dict[str, dict]]:
+    """(pages, fits) of the suites the builder offers: each suite's default version, another version's own ``page``
+    under it as a benchmark's; and by suite ref, each agent and Module, none refused here (``suites.plan`` says its
+    members)."""
+    found, _ = suites.load()
+    pages, fits = [], {}
+    for s in found:
+        page = suite_page(s, d["benchmark"])
+        # an agent or a Module runs the suite when it fits a member: the Setup step's grid and Review say which
+        fits[s["ref"]] = {o["_ref"]: [] for o in d["agent"] + d["module"]}
+        fits[s["ref"]].update({c["key"]: [] for c in page["controls"]})
+        if s["version"] == s["default"]:
+            pages.append(page)
+    for s in found:
+        base = next((x for x in pages if x["key"] == s["key"]), None)
+        for v in base["versions"] if base and s["version"] != s["default"] else ():
+            if v["version"] == s["version"]:
+                v["page"] = dict(suite_page(s, d["benchmark"]), versions=[])
+    return pages, fits
+
+
+def suite_ways(d: Dict[str, List[dict]], refs) -> Dict[str, Dict[str, List[str]]]:
+    """By suite ref (of ``refs``), each agent with ACP and a CLI and the ways a run of the whole suite may take
+    (``suites.plan``'s ``ways``: those that run every member the other runs, ACP first), none for one that runs no
+    member."""
+    out = {}
+    for s in suites.load()[0] if refs else ():
+        if s["ref"] in refs:
+            out[s["ref"]] = {}
+            for o in d["agent"]:
+                if definitions.both_ways(o.get("start")):
+                    try:
+                        out[s["ref"]][o["_ref"]] = suites.plan(s, d, o["_ref"])["ways"]
+                    except suites.Refused:
+                        out[s["ref"]][o["_ref"]] = []
+    return out
+
+
+# The Protocol filter's values, in its order on the Agents page and the builder's Setup step.
+PROTOCOLS = ("ACP", "CLI", "Its own script", "JSON lines")
+
+
+def protocols(o: dict) -> List[str]:
+    """How Nullius talks to it, each way a tag of its own, in sentence case as its filter names it: an agent
+    with ACP and a CLI is both."""
     if o["_kind"] == "control":
-        return "No agent"
+        return ["No agent"]
     if o["_kind"] == "module":
-        return "JSON lines"
+        return ["JSON lines"]
     st = o.get("start") or {}
-    return "ACP" if "acp" in st else "Its own script" if "driver" in st else "A command"
+    return ["Its own script"] if "driver" in st else [w for k, w in (("acp", "ACP"), ("command", "CLI")) if k in st]
+
+
+def protocol(o: dict) -> str:
+    """:func:`protocols` in a word or two: one way's (``definitions.by_way``), or both."""
+    return " and ".join(protocols(o))
 
 
 def skills_of(port: str, record: Optional[dict]) -> List[dict]:
@@ -279,17 +379,19 @@ def _other_page(o: dict) -> dict:
             "featureKind": o.get("kind", ""), "protocol": protocol(o), "apis": list((o.get("model") or {}).get("apis") or ["chat"]), "version": str((o.get("upstream") or {}).get("version") or ""),
             "default": o.get("_version") == o.get("_default"),
             "offers": list(o.get("offers") or []),
-            # each proof with the kit version it passed and, on an older kit than the current one, a note saying so
-            "proven": {p: {**{k: r.get(k) for k in ("passed", "model")}, "kit": definitions.proof_kit(r),
-                           "older": definitions.older_kit(p, r), "label": ports.PORTS[p]["label"], "skills": skills_of(p, r)}
-                       for p, r in (o.get("proven") or {}).items() if ports.known(p)},
+            # each kit's last score, passed or not, with the kit version it ran and why it is worth running again
+            "kits": {p: {**{k: r.get(k) for k in ("passed", "model", "ok")}, "kit": definitions.proof_kit(r),
+                         "recheck": definitions.recheck(o, p, r), "label": ports.PORTS[p]["label"], "skills": skills_of(p, r)}
+                     for p in o.get("offers") or [] for r in [definitions.kit_result(o, p)] if r},
             "options": {n: {"label": x.get("label") or n.replace("_", " ").capitalize(),
                             "summary": x.get("summary", ""), "default": x.get("default"),
                             **({"values": list(x["values"]), **({"names": dict(x["names"])} if x.get("names") else {})} if "values" in x
                                else {"pattern": x.get("pattern"), "example": x.get("example")})}
                         for n, x in (o.get("options") or {}).items()},
             **({"fidelity": {k: o["proven"]["fidelity"].get(k) for k in ("verdict", "model")}}
-               if isinstance((o.get("proven") or {}).get("fidelity"), dict) else {})}
+               if isinstance((o.get("proven") or {}).get("fidelity"), dict) else {}),
+            # the refs it had before its version was renamed: a recipe or link naming one opens it
+            **({"was": [f"{o['key']}@{w}" for w in o["was"]]} if o.get("was") else {})}
 
 
 def _with_versions(b: dict) -> dict:
@@ -317,11 +419,21 @@ def _install_words(o: dict) -> list:
     return out
 
 
+# a port's states (``entries``) when it can take that port's kit: the kits a "passed n/m" counts
+KIT_STATES = ("proven", "failed", "not run")
+
+
 @definitions.reading()
-def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False, own: bool = False) -> dict:
-    """The agents (or Modules) as the Agents page and the builder's Agent step list them, each with its ports
-    and its fits (``match.fit``) on ``benches`` (default: every benchmark of its family, default versions), and
-    the definitions with problems. ``own``: and the benchmarks' own agents (``definitions.benchmark_agents``)."""
+def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False, own: bool = False,
+            way: Optional[str] = None) -> dict:
+    """The agents (or Modules) as the Agents page and the builder's Setup step list them, each with its ports,
+    each port's kit score, and its fits (``match.fit``) on ``benches`` (default: every benchmark of its family,
+    default versions), and the definitions with problems. ``own``: and the benchmarks' own agents
+    (``definitions.benchmark_agents``). ``way``: an agent with ACP and a CLI as that way drives it
+    (``definitions.by_way``), its ports and fits that way's; with none, each port's better score of the two ways
+    and each fit the way a run naming none takes (``match.way``). A fit's ``way`` is the way it was judged (None for
+    an agent without two), ``ways`` those that can run it, ACP first. A port's ``state``: ``proven`` or ``failed``, its kit's
+    last score; ``not run``; ``no kit yet``; ``not for it``, a port it cannot be given."""
     from nullius.standard.proofs import conform
     others, bad = definitions.load(kind, every=every)
     loaded = definitions.load("benchmark")[0]
@@ -330,30 +442,38 @@ def entries(kind: str, benches: Optional[List[dict]] = None, every: bool = False
         others = others + definitions.benchmark_agents(loaded)
     out = []
     for o in others:
+        talks, fid = protocols(o), (o.get("proven") or {}).get("fidelity")    # the agent's, whichever way
+        whole, o = o, definitions.by_way(o, way)
+        sides = [o] if way or not definitions.both_ways(whole.get("start")) else [o, definitions.by_way(whole, "cli")]
         driver = "driver" in (o.get("start") or {})        # a benchmark's own: its driver runs it, it speaks no port
-        cand = set() if driver else set(conform.candidates(o))
+        cand = set() if driver else {p for s in sides for p in conform.candidates(s)}
         rows = []
         for p, spec in ports.PORTS.items() if not driver else ():
             if ports.family(p) != kind or (kind == "module" and p.split(".", 1)[1].split("/")[0] != o.get("kind")):
                 continue
-            rec = (o.get("proven") or {}).get(p) if p in (o.get("offers") or []) else None
-            state = "proven" if rec else ("not offered" if p in cand else ("no kit yet" if not spec["kit"] else "not for it"))
+            # its kit's last score, the passed one of either way first
+            got = [(s, r) for s in sides if p in (s.get("offers") or []) for r in [definitions.kit_result(s, p)] if r]
+            side, rec = next((x for x in got if x[1]["ok"]), got[0] if got else (None, None))
+            state = ("proven" if rec["ok"] else "failed") if rec else ("not run" if p in cand else ("no kit yet" if not spec["kit"] else "not for it"))
             kit = definitions.kit(p) if spec["kit"] else None
             rows.append({"port": p, "label": spec.get("label") or p, "summary": spec["summary"], "state": state, "record": rec,
                          "proof_kit": definitions.proof_kit(rec) if rec else None,
                          "kit": {"says": kit["summary"], "checks": kit["datasets"][0]["units"], "key": kit["key"], "version": definitions.kit_version(kit)} if kit else None,
-                         "older_kit": definitions.older_kit(p, rec),
+                         "recheck": definitions.recheck(side, p, rec) if rec else None,
                          "skills": skills_of(p, rec)})
-        fits = [{"key": b["key"], "ref": definitions.ref_of(b) if "_version" in b else b["key"], "label": b["label"], "needs": b["needs"], "why": match.fit(b, o)} for b in benches]
-        fid = (o.get("proven") or {}).get("fidelity")
-        out.append({"d": o, "protocol": protocol(o), "ports": rows, "fits": fits,
+        # each benchmark judged the way named, else the way a run naming none takes (match.way), and the ways that can
+        fits = [{"key": b["key"], "ref": definitions.ref_of(b) if "_version" in b else b["key"], "label": b["label"], "needs": b["needs"],
+                 "why": match.fit(b, definitions.by_way(whole, w)), "way": w, "ways": match.ways(b, whole)}
+                for b in benches for w in [(way or match.way(b, whole)) if definitions.both_ways(whole.get("start")) else None]]
+        out.append({"d": o, "protocol": talks, "ports": rows, "fits": fits,
                     "install": _install_words(o),
                     "options": [{"name": n, "summary": x.get("summary", ""), "default": x.get("default"),
                                  "values": list(x.get("values") or []), "names": dict(x.get("names") or {}),
                                  "pattern": x.get("pattern", ""), "example": x.get("example", "")}
                                 for n, x in (o.get("options") or {}).items()],
                     "fidelity": fid if isinstance(fid, dict) else None})
-    out.sort(key=lambda e: (not e["d"].get("example", False), definitions.title(e["d"]).casefold()))
+    # by name; an entry's versions stay in its file's order, newest first, as its page lists them (as text, 0.2.10 < 0.2.7)
+    out.sort(key=lambda e: (not e["d"].get("example", False), e["d"]["label"].casefold()))
     return {"entries": out, "problems": bad}
 
 
@@ -373,11 +493,17 @@ def choices(*, benchmark_keys=None) -> dict:
             keys.add(defaults[0]["key"])
         defaults = [b for b in defaults if b["key"] in keys]
         benches = [b for b in benches if b["key"] in keys]
-    return {"benchmarks": [_with_versions(b) for b in defaults],
+    shown, fitting = suite_pages(d) if d["benchmark"] else ([], {})
+    if benchmark_keys is not None:               # the saved recipes' suites alone
+        shown = [x for x in shown if x["key"] in benchmark_keys]
+        fitting = {k: v for k, v in fitting.items() if k.split("@", 1)[0] in benchmark_keys}
+    return {"benchmarks": [_with_versions(b) for b in defaults] + shown,
             # Entries marked as examples are not offered for runs.
             "agents": [_other_page(o) for o in d["agent"] + definitions.benchmark_agents(d["benchmark"]) if not o.get("example")],
             "modules": [_other_page(o) for o in d["module"] if not o.get("example")],
-            "fits": match.table(benches, d["agent"], d["module"]),
+            "fits": {**match.table(benches, d["agent"], d["module"]), **fitting},
+            # an agent with ACP and a CLI: the ways that can run each benchmark; a suite's, as its plan takes them
+            "ways": {**match.way_table(benches, d["agent"]), **suite_ways(d, fitting)},
             "ports": {p: s["summary"] for p, s in ports.PORTS.items()},
             "providers": list(PROVIDERS)}
 
@@ -454,7 +580,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             docker_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_size_problem: Optional[Callable[[str], Optional[str]]] = None,
-            unpriced: Optional[Callable[[List[str]], List[str]]] = None) -> dict:
+            unpriced: Optional[Callable[[List[str]], List[str]]] = None,
+            endpoint_outside: Optional[Callable[[str], Optional[str]]] = None) -> dict:
     """{errors, notes, review, jobs, confirm, script, parts, model}
     for one recipe; errors name the step
     that edits what is wrong. And ``shards``: one per machine of *Where*, each
@@ -487,6 +614,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     names have no price in the user's list (``nullius.prices``): a run
     with a cap is refused without one.
 
+    ``endpoint_outside``: asked, for an Offline run on this machine, why the
+    endpoint of a provider it calls (a choice, as ``providers.choice`` names
+    one) is not on this machine or a private network - a reason is the Where
+    step's error, since the run refuses it (``network_requirements.outside``).
+
     ``judge_provider``, ``simulator_provider``: a provider of that role's own,
     as the Model step names one (``providers.choice``), compiled into
     ``--judge-provider``, ``--simulator-provider``; empty or the agent's,
@@ -501,6 +633,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     same way, for each job whose agent or benchmark sets none of its own;
     ``own_reasoning`` says, by field, what does when every job's does."""
     d = defs or _all()
+    suite = suites.find(str(recipe.get("benchmark") or "")) if recipe.get("benchmark") else None
+    if suite:
+        return _suite(recipe, suite, d, docker_unusable=docker_unusable, boat_unusable=boat_unusable,
+                      boat_size_problem=boat_size_problem, unpriced=unpriced)
     errors, notes = [], []
     # each problem once; shown: the step already says it elsewhere, so only Review lists it; field: the input it is about; unset: nothing is
     # chosen yet, which the Model step does not say before its field is used
@@ -647,6 +783,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     several = len(refs) > 1
     picks = []                         # [{o, control, given, opts}]
     listed = []                        # the picks as Review lists them, with a procedure whose model is not yet one it runs
+    # what a network tier sets for every agent that has the option (run --network), fixed as the benchmark's own are
+    held = {"Network": network_requirements.AGENT_OPTIONS} if recipe.get("network") else {}
     provider_ = recipe.get("provider") if recipe.get("provider") in PROVIDERS else ""
     for ref in refs:
         control = ref in definitions.CONTROLS
@@ -670,8 +808,13 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model", "Choose a model.", unset=True)
                 continue
             method = "model" if recipe.get("model_choice", "any") != "paper" and "model" in (b.get("setups") or {}) else "original"
-            if method == "original":
+            if method == "original" and (orig.get("models") or own):        # the paper's own name
                 picked = definitions.upstream_name(orig, picked, provider_)
+            else:
+                picked, why = as_served(picked, provider_)
+                if why:
+                    add("model", why)
+                    continue
             if own and method == "original" and picked not in own["models"]:
                 add("model", f"{own['label']} is published with {', '.join(own['models'])}: choose one of them"
                     + (", or Any of your choice for another." if "model" in (b.get("setups") or {}) else "."))
@@ -693,16 +836,22 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             if o is None:
                 add("agent", f"Choose {what} for {b['label']}: {ref} is not one.")
                 continue
-            o = dict(o, label=definitions.title(o))
-            why = match.fit(b, o)
-            if why:
-                add("agent", f"{o['label']} cannot run {b['label']}: " + "; ".join(why) + ".")
             given = options_for(recipe, ref, several)
             if not isinstance(given, dict) or not all(isinstance(v, str) for v in given.values()):
                 add("agent", "Options are names with a word each.")
                 given = {}
-            given = {k: v for k, v in given.items() if k not in (b.get("agent_options") or {})}    # the benchmark's own, shown fixed
-            opts, bad = definitions.agent_options_of(b, o, given)
+            given = {k: v for k, v in given.items()                                             # the benchmark's own and a tier's, shown fixed
+                     if k not in (b.get("agent_options") or {}) and not any(k in fixed for fixed in held.values())}
+            if "way" not in given and match.way(b, o) == "cli":
+                given = dict(given, way="cli")              # only its CLI can run it: the run takes it, the command says so
+            whole, o = o, definitions.by_way(o, given.get("way"))     # ACP or its CLI: the ports it can be given that way
+            why = match.fit(b, o)                           # before its title: fit names its version itself
+            o = dict(o, label=definitions.title(o))
+            if why:
+                can = match.other_way(b, whole, given.get("way"))     # a way named that cannot: the one that can
+                add("agent", f"{o['label']} cannot run {b['label']}: " + "; ".join(why) + "."
+                    + (f" Its {can.upper()} can: set Interface to {can.upper()}." if can else ""))
+            opts, bad = definitions.agent_options_of(b, o, given, held)
             for why_not in bad:
                 add("agent", f"{o['label']}: " + why_not)
         picks.append({"o": o, "control": control, "given": given, "opts": opts})
@@ -749,7 +898,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if why:
             add("model", why)
     agents_local = [p["o"]["label"] for p in picks if side == "agent" and not p["control"] and not p.get("setup") and backend == "local"]
-    if agents_local and recipe.get("unsandboxed") is not True:
+    # every unit needs a container (definitions.needs_container): said once, before the yes to running as you
+    container_only = backend == "local" and definitions.needs_container(b) and any(not p["control"] and not p.get("setup") for p in picks)
+    if container_only:
+        add("where", f"Every {(b.get('units') or {}).get('noun', 'unit')} of {b['label']} needs a container: choose Container.")
+    elif agents_local and recipe.get("unsandboxed") is not True:
         add("where", f"{', '.join(agents_local)} would run as you, not sandboxed: tick Run it as me"
             + ("; a container cannot start its VMs." if definitions.boots_vms(b) else ", or choose Docker."), field="unsandboxed")
     only_controls = bool(picks) and all(p["control"] for p in picks)
@@ -784,7 +937,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             if providers.split(c_)[0] in PROVIDERS:
                 role_choice[role_] = c_
             else:
-                add("model", f"Choose the {SERVED_LABEL[role_]}'s provider: Same as agent, or one of the providers.")
+                add("model", f"Choose the {SERVED_LABEL[role_]}'s provider: Same as main model, or one of the providers.")
     judge_model = str(recipe.get("judge_model") or "").strip()
     # the judge the run asks: the official one, or an experiment judge whose model the recipe names
     judges = bool((b.get("score") or {}).get("judge") or (judge_model and (b.get("score") or {}).get("experiment_judge")))
@@ -800,8 +953,14 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     for pk in picks if provider in PROVIDERS else ():
         apis = None if pk["control"] else (pk["o"].get("model") or {}).get("apis") or ["chat"]
         if apis and provider not in providers.offered(apis):
-            add("model", f"{providers.label(provider)} does not serve what {(pk.get('agent') or pk['o'])['label']} speaks: choose another provider.")
-    for role_, used_ in (("judge", judges), ("simulator", bool(b.get("simulator")) and any(not p["control"] for p in picks))):
+            who = (pk.get("agent") or pk["o"])["label"]
+            if pk.get("setup"):
+                who = f"{b['label']} · {who}"
+            add("model", f"{providers.label(provider)} does not serve what {who} speaks: choose another provider.")
+    # a user simulator only where a chosen dataset's user is played (definitions.simulator_of)
+    simulates = any(definitions.simulator_of(b, x) for x in dss or [None])
+    simulated = simulates and any(not p["control"] for p in picks)
+    for role_, used_ in (("judge", judges), ("simulator", simulated)):
         on_ = prov(role_)
         if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]):
             add("model", f"{providers.label(role_choice.get(role_, on_))} does not serve what {b['label']}'s {SERVED_LABEL[role_]} speaks: choose another provider.")
@@ -810,10 +969,14 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("model", "Choose a model or enter its ID.", unset=not model)
     if model_choice == "paper" and model in orig.get("models", []) and provider_ in orig.get("providers", {}):
         model = definitions.setup_model(orig, model, provider_)
+    else:
+        model, why = as_served(model, provider_)
+        if why and any(not p["control"] and not p.get("setup") for p in picks):
+            add("model", why)
     # each unit tried K times (the upstream's --num-trials: pass^k); the user simulator's and the judge's models
-    repeat = _int(recipe.get("repeat") or lb.get("repeat") or 1, 1, 32)
+    repeat = _int(recipe.get("repeat") or lb.get("repeat") or 1, 1)
     if repeat is None:
-        add("limits", "Attempts per unit: a whole number from 1 to 32.")
+        add("limits", "Attempts per unit: a whole number of at least 1.")
         repeat = 1
     if lb and repeat < lb.get("repeat", 1):
         add("limits", f"Like the leaderboard runs each {(b.get('units') or {}).get('noun', 'unit')} at least {lb['repeat']} times.")
@@ -836,6 +999,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             add("model", f"{like} uses {what} model {fixed[role]}: choose Any of your choice for {m}.")
     if ((b.get("score") or {}).get("judge") or {}).get("retired") and not judge_model and not like:
         add("model", f"{b['label']}'s official judge, {official['judge']}, is retired: enter a model for the judge.")
+    # the models typed, as each role's provider serves them
+    (sim_model, sim_why), (judge_model, judge_why) = as_served(sim_model, prov("simulator")), as_served(judge_model, prov("judge"))
+    for why in filter(None, (sim_why, judge_why)):
+        add("model", why)
     # the leaderboard's own models, as the run's provider spells them; the official ones stay the run's default
     sim_model = providers.served_as(lb["simulator"], prov("simulator")) if lb.get("simulator") else sim_model
     judge_model = providers.served_as(lb["judge"], prov("judge")) if lb.get("judge") else judge_model
@@ -932,9 +1099,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             errors.append({"step": STEP["dataset"], "dataset": ds_id, "dropped": dropped,
                            "message": "Start with: tasks outside the current plan: " + ", ".join(dropped) + "."})
     # empty: one at a time; on Boat, as many as the account runs at once (the run caps it to that, boat.slots)
-    conc = _int(recipe.get("concurrency") or (MAX_CONCURRENT if backend == "boat" else 1), 1, MAX_CONCURRENT)
+    conc = _int(recipe.get("concurrency") or (BOAT_CONCURRENCY if backend == "boat" else 1), 1)
     if conc is None:
-        add("limits", f"Units at a time: a whole number from 1 to {MAX_CONCURRENT}.")
+        add("limits", "Units at a time: a whole number of at least 1.")
     targets, why_not = where_of(recipe.get("where", "local"))
     if why_not:
         add("where", why_not)
@@ -960,6 +1127,27 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # driver runs on, which a container cannot do, and on Boat inside a VM big enough to hold it
     if b and definitions.boots_vms(b) and backend == "container":
         add("where", f"{b['label']} starts each unit's VM on the machine: choose local processes.")
+    # the run's network tier (run --network, --allow): what the benchmark grants a unit beyond the model route, narrowed.
+    # Held by containers alone, and never over a setup, whose scripts are the benchmark's own
+    tier = None
+    if recipe.get("network"):
+        hosts_typed, presets = recipe.get("network_hosts"), recipe.get("network_allow")
+        entries = [x.strip().lower() for x in ([x for x in presets if isinstance(x, str)] if isinstance(presets, list) else [])
+                   + (re.split(r"[\s,]+", hosts_typed.strip()) if isinstance(hosts_typed, str) and hosts_typed.strip() else [])]     # as the command reads them
+        unread = network_requirements.refused(entries)
+        own_scripts = [(p.get("agent") or {}).get("label") or definitions.setup_label(b, "original") for p in picks if p.get("setup")]
+        if not isinstance(recipe["network"], str) or recipe["network"] not in network_requirements.TIERS:
+            add("where", "Network: offline, model only or an allowlist.")
+        elif backend != "container":
+            add("where", "A network tier is held by containers: choose Container.")
+        elif own_scripts:
+            add("where", f"{own_scripts[0]} runs {b['label']}'s own scripts, whose network no tier holds: choose As granted, or remove {own_scripts[0]}.")
+        elif recipe["network"] == "allowlist" and not entries:
+            add("where", "An allowlist names what it lets through: choose a preset, or type a host.", field="network_hosts")
+        elif recipe["network"] == "allowlist" and unread:
+            add("where", f"Allowlist: {unread}.", field="network_hosts")
+        else:
+            tier = network_requirements.tier(recipe["network"], entries if recipe["network"] == "allowlist" else ())
     guest = max([definitions.vm_memory_gb(b, v) for v in per_ds.values()] or [0])
     if backend == "boat" and not boat.fits(boat_size, guest):
         add("where", f"A {boat.SIZES[boat_size]['label']} VM is too small for {b['label']}, whose units boot a {guest:g} GB VM: choose a larger size.")
@@ -972,6 +1160,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                  if not whole and (p["control"] or p.get("setup") or (computer and side == "agent"))]
     if backend == "boat" and elsewhere:
         add("where", f"{', '.join(elsewhere)} cannot run in a Boat VM: choose Hosts.")
+    # a CLI starts once a turn, and each start in a VM sends its workspace again (run.Run refuses it)
+    clis = [p["o"]["label"] + "'s CLI" for p in picks if p["o"].get("_way") == "cli"]
+    if backend == "boat" and clis and "agent.conversation/v1" in (b.get("needs") or []):
+        add("where", f"{', '.join(clis)} cannot hold a conversation in a Boat VM: choose ACP, or Hosts.")
     # a job that calls no model (a control of a benchmark with no judge) spends nothing and takes no share
     spends = lambda p: not (p["control"] and not judges and not needs["embeddings"] and not needs["reranker"])
     paying = len(dss) * sum(1 for p in picks if spends(p)) * len(targets or [None])
@@ -985,8 +1177,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if (share or per_unit) and unpriced is not None:
         # the models each job names as it sends them, read where its run reads them (ledger.models): each
         # dataset with each choice, the dataset's own embeddings
-        sim = b.get("simulator")
-        called = [m for x in dss for judge in [definitions.judge_of(b, x)] for p in picks for m in ledger.models(
+        called = [m for x in dss for judge, sim in [(definitions.judge_of(b, x), definitions.simulator_of(b, x))] for p in picks for m in ledger.models(
             p["o"], None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
             (judge_model or providers.official_as(judge, prov("judge"))) if judge else judge_model if judges else None,
             (sim_model or providers.official_as(sim, prov("simulator"))) if sim else None,
@@ -1000,13 +1191,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             limits.of(t)
     except ValueError as e:
         add("where", f"{e}: fix it in Settings.")
-    sim_def = b.get("simulator")
-
     def sent_of(d: dict, p: dict) -> Dict[str, Optional[str]]:
         """Each model field's model as the job of ``p`` on dataset ``d`` sends it; None where it has none (a control has no model of its own)."""
         return {"model": None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
                 "judge": (judge_model or providers.official_as(judge_def, prov("judge"))) if (judge_def := definitions.judge_of(b, d)) else judge_model if judges else None,
-                "simulator": (sim_model or providers.official_as(sim_def, prov("simulator"))) if sim_def else None}
+                "simulator": (sim_model or providers.official_as(sim_def, prov("simulator"))) if (sim_def := definitions.simulator_of(b, d)) else None}
 
     def called_of(d: dict, p: dict) -> List[str]:
         s = sent_of(d, p)
@@ -1076,7 +1265,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model", f"Served by: no job of this recipe calls {roles[role]}; leave it empty.")
     # the roles whose own provider a job calls: their keys are the run's too (execution.Plan.roles)
     out["roles"] = {r: c for r, c in role_choice.items()
-                    if (judges if r == "judge" else bool(b.get("simulator")) and any(not p["control"] for p in picks))}
+                    if (judges if r == "judge" else simulated)}
     nouns = bench_nouns = (b.get("units") or {}).get("nouns", "units")   # a dataset's count is always the benchmark's
     if picks and all(p.get("setup") for p in picks):          # only setups: a unit is theirs (a conversation)
         nouns = picks[0]["o"]["units"]["nouns"]
@@ -1125,12 +1314,13 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                  *(["--max-calls", str(calls)] if calls and spends(p) and o.get("_kind") != "module" else []),
                  *(["--exchanges", keep] if keep != exchanges.DEFAULT else []),
                  *(["--exchanges-max-mb", str(keep_mb)] if keep_mb != exchanges.MAX_MB else []),
-                 *(["--simulator-model", sim_model] if sim_model and not p["control"] else []),
-                 *(["--simulator-provider", out["roles"]["simulator"]] if "simulator" in out["roles"] and not p["control"] else []),
+                 *(["--simulator-model", sim_model] if sim_model and not p["control"] and definitions.simulator_of(b, d) else []),
+                 *(["--simulator-provider", out["roles"]["simulator"]] if "simulator" in out["roles"] and not p["control"] and definitions.simulator_of(b, d) else []),
                  *(["--judge-model", judge_model] if judge_model else []),
                  *(["--judge-provider", out["roles"]["judge"]] if "judge" in out["roles"] else []),
                  "--name", job_of(d, p, index), *[w for k, v in given.items() for w in ("--option", f"{k}={v}")],
                  *(["--backend", backend] if backend != "local" else []),
+                 *(["--network", tier["tier"], *[w for x in tier.get("allow") or () for w in ("--allow", x)]] if tier else []),
                  *(["--boat-size", boat_size] if backend == "boat" and (whole or not control and not p.get("setup")) else []),
                  *(["--unsandboxed"] if side == "agent" and not control and not p.get("setup") and backend == "local" else []),
                  *(["--shard", f"{index}/{of}", "--launch", launch_of(d, p)] if of > 1 else []),
@@ -1168,11 +1358,13 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if p["control"]:
             return [STEP["agent"], "Check", f"{o['label']} ({o['key']}) · {o['source']} · {o['from']}"]
         if p.get("agent"):
-            return [STEP["agent"], "Participant", f"{p['agent']['label']} · {p['agent'].get('benchmark_label') or b['label']}'s own"]
+            return [STEP["agent"], "Setup", f"{p['agent']['label']} · {p['agent'].get('benchmark_label') or b['label']}'s own"]
         if p.get("setup"):                                                          # the version's own procedure
-            return [STEP["agent"], "Participant", f"{b['label']} · its own procedure"]
-        proven = ", ".join(f"{q} {r.get('passed', '')}".strip() for q, r in (o.get("proven") or {}).items() if q in b["needs"])
-        return [STEP["agent"], "Agent" if side == "agent" else "Module", f"{o['label']} · {protocol(o)} · proven {proven}"]
+            return [STEP["agent"], "Setup", procedure_label(b)]
+        # each needed port's kit score, as it is: a score refuses nothing
+        kits = ", ".join(f"{q} " + ("not run" if r is None else str(r.get("passed", "")) + ("" if r["ok"] else " failed"))
+                         for q in b["needs"] if (ports.PORTS.get(q) or {}).get("kit") for r in [definitions.kit_result(o, q)])
+        return [STEP["agent"], "Setup", f"{o['label']} · {protocol(o)}" + (f" · kits {kits}" if kits else "")]
     # an option's values by dataset and participant (per_scope), for a Review row per value
     scope_of = lambda p: (p["o"]["key"], None, agent_of(p).get("agent")) if p.get("setup") else ("yours", p["o"].get("_kind"), None)
     holds = lambda x, k, v: any(vals.get(k) == v for _, vals in per_scope[x["id"]])
@@ -1181,6 +1373,14 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     whose = lambda p: "its own procedure" if p.get("setup") else "checks" if p["control"] else p["o"]["label"]
     # Nothing in the run asks a model: no key is handed to it, and none need be set.
     keyless = only_controls and not judges and not needs["embeddings"] and not needs["reranker"]
+    # an offline run calls no public address (run.Run): said here for this machine, where the endpoint is read
+    if tier and tier["tier"] == "offline" and endpoint_outside is not None and "local" in targets:
+        for called in dict.fromkeys([*([] if keyless else [out["provider"]]), *out["roles"].values()]):
+            why = providers.split(called)[0] in PROVIDERS and endpoint_outside(called)
+            if why:
+                add("where", f"Offline: {providers.label(called)}'s endpoint, {why}: choose Model only, or a provider on this "
+                             "machine or a private network.")
+                break
     # a row for each step chosen, an error or not: Review lists them above the errors
     out["review"] = [[STEP["benchmark"], "Benchmark", b["label"] + (f" · needs {', '.join(b['needs'])}" if b["needs"] else "")],
                      [STEP["runner"], "Runner", "Nullius"],
@@ -1202,13 +1402,14 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                      *[row(p) for p in listed],
                      *[[STEP["agent"], "Options" + (f" of {p['o']['label']}" if several else ""),
                         ", ".join(f"{(p['o'].get('options') or {}).get(k, {}).get('label') or k.replace('_', ' ').capitalize()} {v}"
-                                  + (f" ({b['label']}'s)" if k in (b.get("agent_options") or {}) else "" if k in p["given"] else " (its default)")
-                                  for k, v in p["opts"].items())]
-                       for p in picks if p["opts"]],
+                                  + (f" ({b['label']}'s)" if k in (b.get("agent_options") or {})
+                                     else next((f" ({who}'s)" for who, fixed in held.items() if k in fixed), "" if k in p["given"] else " (its default)"))
+                                  for k, v in p["opts"].items() if k != "way")]      # ACP or its CLI: its Agent row says which
+                       for p in picks if set(p["opts"]) - {"way"}],
                      [STEP["model"], "Model", "none: a control calls no model" if keyless and all(p["control"] for p in listed)
                       else (f"{providers.label(agent_choice)} · " if provider in PROVIDERS else "")
                       + ((model or "not chosen") if not listed or any(not p["control"] for p in listed) else ", ".join(p["o"]["sent"] for p in picks if p.get("setup")) or "the judge only")
-                      + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if b.get("simulator") else "")
+                      + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if simulates else "")
                       + (f" on {providers.label(out['roles']['simulator'])}" if "simulator" in out["roles"] else "")
                       + (f" · judge {judge_model or official['judge']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") else "")
                       + (f" · {b['score']['experiment_judge']['label']} {judge_model} (experiment)" if judges and not (b.get("score") or {}).get("judge") else "")
@@ -1241,7 +1442,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                       + ", ".join(where_label(t) for t in targets) + f" · {backend} backend")
                       + "".join(f" · {w.get('label') or k.replace('_', ' ').capitalize()} {(w.get('names') or {}).get(v) or v}" for k, v in {k: v for vals in per_ds.values() for k, v in vals.items()}.items()
                                 if (w := (b.get("options") or {})[k]).get("step") == "where")]]
-                       if not any(e["step"] == STEP["where"] for e in errors) else [])]
+                       if not any(e["step"] == STEP["where"] for e in errors) else []),
+                     *([[STEP["where"], "Network", network_requirements.named(tier)]] if tier else [])]
     if errors:
         return out
     # docker where it runs: the container backend, a control run in each unit's own image, whatever the backend,
@@ -1278,7 +1480,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         notes.append(f"Each machine runs the units whose shard is its own, by their ids' hash: {of} jobs under one launch, "
                      f"{name}, put together by cli merge.")
     docker_only = [n for n, e in (b.get("environments") or {}).items() if not e.get("local_ok")]
-    if docker_only and not only_controls and backend in ("local", "boat"):
+    if docker_only and not only_controls and backend in ("local", "boat") and not container_only:
         notes.append(f"Units in {b['label']}'s environment{'s' if len(docker_only) > 1 else ''} {', '.join(docker_only)} "
                      f"need the container backend: on {'local processes' if backend == 'local' else 'Boat'} they are recorded as not run.")
     web_only = [n for n, e in (b.get("environments") or {}).items() if e.get("network") and e.get("local_ok")]
@@ -1309,6 +1511,204 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         out["shards"].append({"where": where, "index": i, "of": of, "name": f"{name}-shard-{i}of{of}" if of > 1 else name,
                               "command": "\n".join(commands[-len(pairs):]), "script": parts[0]["script"], "parts": parts, "jobs": jobs})
     out["script"] = "\n".join(pt["script"] for pt in out["shards"][0]["parts"]) if len(pairs) > 1 else out["shards"][0]["script"]
+    out["parts"] = [pt for sh in out["shards"] for pt in sh["parts"]]
+    out["jobs"] = [j for sh in out["shards"] for j in sh["jobs"]]
+    return out
+
+
+# what a suite's recipe leaves to each member: its tasks, its benchmark's options, who runs it
+_MEMBERS_OWN = ("dataset", "datasets", "task_sets", "start_with", "bench_options", "other", "others", "model_choice")
+
+
+def _suite(recipe: dict, s: dict, d: Dict[str, List[dict]], **asks) -> dict:
+    """``compile`` for a suite (``runner.suites``): on each machine, ``nullius standard run SUITE@VERSION PARTICIPANT``
+    once for each participant chosen, one after the other in one run, each running the members that participant runs
+    as ordinary runs. What runs is ``suites.plan``'s for each: Review lists every member, its tasks, who runs it, and
+    for whom it is unsupported, with why. Each member is also compiled as an ordinary recipe of its benchmark (never
+    run), so what a run of it would refuse - a key, a machine, a price - is refused here, and what it needs of the
+    machines and of the licences is each machine's (``hosts``, ``licences``). The command's options are the recipe's, as
+    ``compile`` writes a benchmark's; the spending cap is each member's. Several machines: the same commands on each,
+    with its ``--shard I/N``. The jobs are ``LAUNCH__MEMBER[__shard-IofN]``, LAUNCH the recipe's name, and the
+    participant's word when several are chosen, as a benchmark's jobs carry it."""
+    errors, notes, review = [], [], []
+    out = {"errors": errors, "notes": notes, "review": review, "jobs": [], "confirm": "", "script": "", "parts": [], "model": "",
+           "served_models": {}, "own_reasoning": {}, "roles": {}, "provider": "", "suite": {"key": s["key"], "version": s["version"], "label": s["label"]}}
+
+    def add(step, message, **more):
+        if not any(e["step"] == STEP[step] and e["message"] == message for e in errors):
+            errors.append({"step": STEP[step], "message": message, **more})
+    try:
+        s = suites.select(s, recipe["datasets"] if "datasets" in recipe else
+                          [recipe["dataset"]] if recipe.get("dataset") else None)
+    except suites.Refused as e:
+        add("dataset", f"{e}.")
+        return out
+    name = str(recipe.get("name") or "")
+    if not _NAME.match(name):
+        add("limits", "The recipe's name may hold letters, digits, dots, dashes and underscores.")
+    if recipe.get("limit") not in ("", None) and _int(recipe.get("limit"), 1) is None:
+        # in the suite's noun, at its field (command-builder.js, unitsOf): each member's own says it in its own
+        add("limits", "Number of tasks: a whole number of at least 1, or empty for all.", field="limit")
+    title = f"{s['label']} {s['version']}"
+    rows = suites.groups(s, d["benchmark"])
+    label = {x["id"]: x["label"] for x in suite_page(s, d["benchmark"])["datasets"]}       # as the Dataset step names them
+    bench = {m["id"]: g["bench"] for g in rows for m in g["members"]}
+    ids = [m["id"] for m in s["members"]]
+    # Each selected member keeps the suite's tasks and benchmark options.
+    for flag, given in (("--start-with", recipe.get("start_with")), ("--set", recipe.get("task_sets")), ("--bench-option", recipe.get("bench_options"))):
+        for said in suites.fixed({flag: given}):
+            add("dataset", f"{said}.")
+    refs = chosen_of(recipe)
+    if not refs:
+        add("agent", f"Choose who runs {s['label']}: an agent, a Module or a check.")
+    several = len(refs) > 1
+    provider = str(recipe.get("provider") or "")
+    # each model as its provider serves it; one it cannot list, each member's compile refuses where it is called
+    on = lambda role: providers.split(str(role and recipe.get(role + "_provider") or provider))[0]
+    model, judge, sim = (as_served(str(recipe.get(f) or "").strip(), on(r))[0]
+                         for f, r in (("model", ""), ("judge_model", "judge"), ("simulator_model", "simulator")))
+    asked = definitions.names.backend(recipe.get("backend") or "local")
+    targets, why_not = where_of(recipe.get("where", "local"))
+    of = len(targets)
+    # each participant's plan, and each member it runs as an ordinary recipe of its benchmark: what it would refuse, need and call
+    base = {k: v for k, v in recipe.items() if k not in _MEMBERS_OWN}
+    plans, subs, member_of, unpriced, asked_prices = [], [], [], [], asks.get("unpriced")
+    if asked_prices:                             # a model without a price is said once, not by each member
+        asks = dict(asks, unpriced=lambda models: unpriced.extend(m for m in asked_prices(models) if m not in unpriced) or [])
+    for who in refs:
+        named = options_for(recipe, who, several)
+        try:
+            p = suites.plan(s, d, who, model=model, provider=providers.split(provider)[0], backend=asked, judge_model=judge,
+                            way=named.get("way"))
+        except suites.Refused as e:
+            add("agent", f"{e}.")
+            continue
+        # one way for all its members: the one named, else the plan's (match.way), said in each member's command
+        mine = {"options": {who: dict(named, way="cli")}} if p.get("way") == "cli" and "way" not in named else {}
+        o = definitions.find(d["agent"] + d["module"], who)
+        plans.append(dict(p, who=who, kind=o["_kind"] if o else "control", label=definitions.title(o) if o else definitions.CONTROL_LABEL[who]))
+        for r in p["runs"]:
+            b = bench[r["member"]]
+            setup = r["who"] in definitions.SETUPS
+            sub = dict(base, benchmark=definitions.ref_of(b), datasets=[r["dataset"]], model=r.get("model") or model,
+                       others=["original" if setup else r["who"]],
+                       model_choice="paper" if r["who"] == "original" and "model" in (b.get("setups") or {}) else "any",
+                       **({"bench_options": r["bench_options"]} if r["bench_options"] else {}), **(mine if r["who"] == who else {}),
+                       # a judge's or simulator's fields, as the command passes them: to the members that call one alone
+                       **{f"{role}_{k}": "" for role in ("judge", "simulator") if role not in r["roles"] for k in ("model", "provider")})
+            subs.append((who, compile(sub, d, **asks)))
+            member_of.append(label[r["member"]])
+            for e in (e for e in subs[-1][1]["errors"] if e.get("field") != "limit"):
+                add(next(k for k, v in STEP.items() if v == e["step"]), e["message"])
+    if unpriced:
+        add("limits", f"A spending cap needs a price for {', '.join(unpriced)}: update the price list in Settings, or set a price there.")
+    if why_not:
+        add("where", why_not)
+    limit = _int(recipe.get("limit"), 1)
+    runs = [r for p in plans for r in p["runs"]]
+    tasks = sum(min(limit or len(r["units"]), len(r["units"])) for r in runs)
+    n_benchmarks = len({m["benchmark"] for m in s["members"]})
+    review += [[STEP["benchmark"], "Suite", f"{title} · {n_benchmarks} benchmark{'' if n_benchmarks == 1 else 's'} · {suites.tasks(s)} tasks"],
+               [STEP["runner"], "Runner", "Nullius"]]
+    for m in s["members"]:
+        said = [f"{len(m['units'])} task{'' if len(m['units']) == 1 else 's'}"]
+        for p in plans:
+            r = next((r for r in p["runs"] if r["member"] == m["id"]), None)
+            why = next((x["why"] for x in p["unsupported"] if x["member"] == m["id"]), "")
+            said.append(("its own procedure" if r["who"] in definitions.SETUPS else p["label"]) if r
+                        else f"{p['label'] + ' ' if several else ''}unsupported: {why}")
+        review.append([STEP["dataset"], label[m["id"]], " · ".join(dict.fromkeys(said))])
+    review += [[STEP["agent"], "Check" if p["kind"] == "control" else "Setup", p["label"] + (f" · {p['way'].upper()}" if p.get("way") else "")]
+               for p in plans]
+    choice = providers.choice(provider, str(recipe.get("endpoint") or "")) if provider in PROVIDERS else ""
+    if any(p["kind"] != "control" for p in plans):
+        review.append([STEP["model"], "Model", " · ".join(filter(None, [providers.label(choice) if choice else "", model or "not chosen",
+                                                                          f"judge {judge}" if judge else "", f"user simulator {sim}" if sim else ""]))])
+    conc = _int(recipe.get("concurrency") or (BOAT_CONCURRENCY if asked == "boat" else 1), 1)
+    retries = None if recipe.get("retries") in (None, "") else _int(recipe.get("retries"), 0, MAX_RETRIES)
+    repeat = _int(recipe.get("repeat") or 1, 1) or 1
+    if runs:
+        review.append([STEP["limits"], "Scope", f"{tasks} task{'' if tasks == 1 else 's'}" + (f", the first {limit} of each member" if limit else "")
+                       + f" · {len(runs)} run{'' if len(runs) == 1 else 's'}, one after the other"
+                       + (f" · {conc} at a time" if conc else "") + (f" · {repeat} attempts each" if repeat > 1 else "")
+                       + (f" · up to {retries} {'retry' if retries == 1 else 'retries'} an attempt" if retries else "")])
+    cap = recipe.get("max_usd")
+    cap = cap if isinstance(cap, (int, float)) and not isinstance(cap, bool) and cap > 0 else None
+    if runs and cap:                             # each member's, as the command takes it
+        review.append([STEP["limits"], "Spending cap", f"${ledger.usd(cap)} for each member" + (" of each participant" if several else "")
+                       + (f" · ${ledger.usd(cap / of)} on each of {of} machines" if of > 1 else "")])
+    # the limits the command passes to every member as typed, as its members' Review says them; not a member's own options
+    for row_ in (row_ for _, sub in subs for row_ in sub["review"]
+                 if row_[0] == STEP["limits"] and row_[1].startswith(("Spending cap per", "Time limits", "Turns per", "Model calls per", "Model exchanges"))):
+        if not any(x[1] == row_[1] for x in review):
+            review.append(row_)
+    if not why_not:
+        review.append([STEP["where"], "Where", (f"{of} shards, one per machine: " if of > 1 else "") + ", ".join(where_label(t) for t in targets)
+                       + f" · {asked} backend"])
+    if errors or not runs:
+        return out
+    for _, sub in subs:
+        notes.extend(x for x in sub["notes"] if x not in notes)
+    # the run's one provider: an agent's, or for checks alone their judge's own (``compile``)
+    paying = min(subs, key=lambda x: (x[1]["keyless"], x[0] in definitions.CONTROLS))[1]
+    out.update(docker=any(sub["docker"] for _, sub in subs), keyless=all(sub["keyless"] for _, sub in subs), model=model, provider=paying["provider"],
+               roles={k: v for _, sub in subs for k, v in sub["roles"].items()},
+               served_models={k: next((sub["served_models"].get(k) for _, sub in subs if sub["served_models"].get(k)), None) for k in SERVED_LABEL},
+               # what each member's run needs of the machines, by its Review label: it alone fails without it
+               hosts=[dict(sub["host"], member=m) for (_, sub), m in zip(subs, member_of)], host=subs[0][1]["host"],
+               licences=list({sub["licences"]["benchmark"]: sub["licences"] for _, sub in subs if sub["licences"]["names"]}.values()),
+               confirm=f"Run {tasks} tasks of {title} with {', '.join(p['label'] for p in plans)}?")
+    # the command's options, from the recipe as ``compile`` writes them for a benchmark: every member's, as typed
+    usd = lambda v: f"{v:.6f}".rstrip("0").rstrip(".")
+    said = lambda k, default=None: recipe.get(k) if recipe.get(k) not in ("", None, default) else None
+    sent, roles = out["served_models"], out["roles"]
+    by_model = lambda flag, field, fields, text: [w for k in fields if (recipe.get(field) or {}).get(k) and sent.get(k)
+                                                  for w in (flag, f"{sent[k]}={text(recipe[field][k])}")]
+    ref = f"{s['key']}@{s['version']}"
+    out["shards"] = []
+    for i, where in enumerate(targets, 1):
+        parts, jobs, commands = [], [], []
+        for p in plans:
+            control, launch = p["kind"] == "control", "-".join([name] + ([p["word"]] if several else []))
+            fields = [k for k in SERVED_LABEL if k == "judge" or not control]
+            words = ["nullius", "standard", "run", ref, p["who"], *(["--model", model] if model else []), "--provider", providers.split(out["provider"])[0],
+                     *(["--limit", str(limit)] if limit else []), "-j", str(conc),
+                     *(["--attempts", str(repeat)] if repeat > 1 else []),
+                     *(["--retries", str(retries)] if retries is not None else []),
+                     *(["--max-usd", usd(math.floor(cap / of * 1e6) / 1e6)] if cap else []),
+                     *(["--max-usd-per-unit", usd(said("max_usd_per_unit"))] if said("max_usd_per_unit") else []),
+                     *[w for k, v in (recipe.get("timeouts") or {}).items() if v not in ("", None) for w in ("--timeout", f"{k}={round(v * 60, 1):g}")],
+                     *(["--max-turns", str(said("turns"))] if said("turns") else []),
+                     *(["--max-calls", str(said("max_calls"))] if said("max_calls") and p["kind"] != "module" else []),
+                     *(["--exchanges", said("exchanges", exchanges.DEFAULT)] if said("exchanges", exchanges.DEFAULT) else []),
+                     *(["--exchanges-max-mb", str(said("exchanges_max_mb", exchanges.MAX_MB))] if said("exchanges_max_mb", exchanges.MAX_MB) else []),
+                     *(["--simulator-model", sim] if sim and not control else []),
+                     *(["--simulator-provider", roles["simulator"]] if "simulator" in roles and not control else []),
+                     *(["--judge-model", judge] if judge else []),
+                     *(["--judge-provider", roles["judge"]] if "judge" in roles else []),
+                     "--name", launch, *[w for k, v in ({} if control else dict(options_for(recipe, p["who"], several), **(
+                         {"way": "cli"} if p.get("way") == "cli" else {}))).items() for w in ("--option", f"{k}={v}")],
+                     *(["--backend", asked] if asked != "local" else []),
+                     *(["--boat-size", str(recipe.get("boat_size") or boat.SIZE)] if asked == "boat" and not control else []),
+                     *(["--unsandboxed"] if p["kind"] == "agent" and asked == "local" else []),
+                     *(["--shard", f"{i}/{of}"] if of > 1 else []),
+                     *limits.cli_words(limits.of(where)),
+                     *by_model("--served-by", "served_by", fields, ",".join),
+                     *by_model("--reasoning", "reasoning", [k for k in fields if not any(k in sub["own_reasoning"] for _, sub in subs)], str), "--from-run",
+                     *[w for member in ids for w in ("--member", member)]]
+            commands.append(" ".join(shlex.quote(w) for w in words) + ' --jobs "${NULLIUS_JOBS:-jobs_standard}"')
+            script = ("#!/usr/bin/env bash\n"
+                      f"# {title} with {p['label']}, through the Nullius standard (docs/standard.md): each member it runs, one after the other"
+                      + (f"; shard {i} of {of}.\n" if of > 1 else ".\n")
+                      + "# Uses installed nullius or --app PATH ($NULLIUS_STANDARD for an execution payload). The key and\n"
+                        "# endpoint come from the run's environment, as a run of one benchmark's.\n" + _script(commands[-1]))
+            parts.append({"id": p["word"], "label": " · ".join([title] + ([p["label"]] if several else [])) + (f" · shard {i}/{of}" if of > 1 else ""),
+                          "script": script})
+            jobs += [{"name": suites.job_name(launch, r["member"], (i, of) if of > 1 else None), "agent": p["who"], "part": p["word"],
+                      "dataset": definitions.ref_of(bench[r["member"]]), "launch": launch} for r in p["runs"]]
+        out["shards"].append({"where": where, "index": i, "of": of, "name": f"{name}-shard-{i}of{of}" if of > 1 else name,
+                              "command": "\n".join(commands), "script": parts[0]["script"], "parts": parts, "jobs": jobs})
+    out["script"] = "\n".join(pt["script"] for pt in out["shards"][0]["parts"])
     out["parts"] = [pt for sh in out["shards"] for pt in sh["parts"]]
     out["jobs"] = [j for sh in out["shards"] for j in sh["jobs"]]
     return out
@@ -1353,18 +1753,74 @@ def again(job: str, trials: List[str], *, reason: str = "", max_usd: Optional[fl
                                               + _script(command)}
 
 
-def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: bool, stamp: str, backend: str = "local") -> dict:
+#: how a job of the standard records the tasks it listed, by its config's key: a recipe rebuilt from it is given none
+_LISTED = (("task_set", "its task set"), ("units_file", "its file of tasks"), ("start_with", "its start on part of its plan"),
+           ("shard", "its shard of a launch"))
+
+
+def like(cfg: dict, budget: Optional[dict] = None) -> Optional[dict]:
+    """What a job of the standard rebuilds for its page's *New run like this* when its run kept no recipe:
+    ``{recipe, lost}``. ``recipe``: what its ``config.json`` (``cfg``) says ran, and its caps (``budget``, as
+    ``parse.Job.budget``), for the builder to read as a saved recipe; every string redacted. ``lost``: the names
+    of what it records that a recipe is not given. None for a job of another runner."""
+    std = cfg.get("standard") if isinstance(cfg, dict) else None
+    if not isinstance(std, dict) or cfg.get("runner") != "standard" or not isinstance(std.get("benchmark"), str):
+        return None
+    word = lambda v: redact(v) if isinstance(v, str) else ""
+    words = lambda v: {word(k): word(x) for k, x in v.items() if isinstance(x, str)} if isinstance(v, dict) else {}
+    whole = lambda v: v if type(v) is int and v >= 1 else None
+    number = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < float("inf") else None
+    first = lambda key: next((x for x in (cfg.get(key) if isinstance(cfg.get(key), list) else []) if isinstance(x, dict)), {})
+    setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
+    sent = {"model": word(first("agents").get("model_name")), "judge": word(std.get("judge")), "simulator": word(std.get("simulator"))}
+    listed = [name for key, name in _LISTED if std.get(key)]
+    lost = listed + (["its machine's limits"] if std.get("constraints") else [])
+    clean = lambda v: [word(x) for x in v if isinstance(x, str)] if isinstance(v, list) else word(v)
+    timeouts = std.get("timeouts") if isinstance(std.get("timeouts"), dict) else {}
+    recipe = {"version": 1, "harness": "standard", "benchmark": word(std.get("benchmark_ref")) or word(std.get("benchmark")),
+              "datasets": [d for d in [word(first("datasets").get("name")).partition("/")[2]] if d],
+              "others": [p for p in [word(std.get("plugged"))] if p],
+              # a setup's model is the one its upstream was asked as, as a re-run reads it (rerun._prepare)
+              "model": word(setup.get("asked")) or sent["model"], "provider": word(std.get("provider")),
+              "judge_model": sent["judge"], "simulator_model": sent["simulator"],
+              "judge_provider": word(std.get("judge_provider")), "simulator_provider": word(std.get("simulator_provider")),
+              "backend": word(std.get("backend")), "boat_size": word(std.get("boat_size")), "unsandboxed": std.get("unsandboxed") is True,
+              "options": words(std.get("options")), "bench_options": words(std.get("benchmark_options")),
+              # the tasks it planned are a limit only for a run that listed none: a list is not the first N
+              "limit": None if listed else whole(first("datasets").get("n_tasks")), "concurrency": whole(cfg.get("n_concurrent_trials")),
+              "repeat": whole(std.get("repeat")), "retries": std.get("retries") if type(std.get("retries")) is int else None,
+              "turns": whole(std.get("max_turns")), "max_calls": whole(std.get("max_calls")),
+              "exchanges": word(std.get("exchanges")), "exchanges_max_mb": whole(std.get("exchanges_max_mb")),
+              "max_usd": number((budget or {}).get("max_usd")), "max_usd_per_unit": number((budget or {}).get("unit_max_usd")),
+              # seconds on the job, minutes in a recipe
+              "timeouts": {p: timeouts[p] / 60 for p in run.TIMEOUT_PHASES if number(timeouts.get(p))}}
+    # its pins and levels are by the model sent; a recipe's by the field that names it
+    for key, name in (("served_by", "serving providers"), ("reasoning", "reasoning")):
+        given = std.get(key) if isinstance(std.get(key), dict) else {}
+        recipe[key] = {role: clean(given[m]) for role, m in sent.items() if m and m in given}
+        lost += [f"the {name} of {word(m)}" for m in given if m not in sent.values()]
+    return {"recipe": {k: v for k, v in recipe.items() if v not in ("", None, {}, [])}, "lost": lost}
+
+
+def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: bool, stamp: str, backend: str = "local",
+                way: str = "") -> dict:
     """The check an Agents or Modules page starts: every kit the agent or
     Module can take, as one command (``cli conform``), the jobs it will
-    write named ahead (``conform.job_name``). {errors, script, jobs, label}."""
+    write named ahead (``conform.job_name``). {errors, script, jobs, label}.
+    ``way``: ``cli`` proves an agent's CLI, ACP being its default."""
     from nullius.standard.proofs import conform
     o = definitions.get(kind, key) if kind in ("agent", "module") else None
     errors = []
     if o is None:
         return {"errors": [f"no {definitions.said(kind)} {key!r}"], "script": "", "jobs": [], "label": key}
-    o = dict(o, label=definitions.title(o))
+    o = definitions.by_way(dict(o, label=definitions.title(o)), way or None)
+    cli_way = o.get("_way") == "cli"
+    if way and way != "acp" and not cli_way:
+        errors.append(f"{o['label']} has no CLI to check: prove its ACP.")
     if provider not in PROVIDERS:
         errors.append(CHOOSE_PROVIDER)
+    elif provider not in providers.offered((o.get("model") or {}).get("apis") or ["chat"]):
+        errors.append(f"{providers.label(provider)} does not serve what {o['label']} speaks: choose another provider.")
     if not _MODEL.match(model or ""):
         errors.append("Choose a model or enter its ID.")
     backend = definitions.names.backend(backend)
@@ -1381,7 +1837,7 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
     if errors:
         return {"errors": errors, "script": "", "jobs": [], "label": o["label"]}
     words = ["nullius", "standard", "conform", o["_ref"], "--model", model, "--provider", provider,
-             "--stamp", stamp, *(["--backend", backend] if backend != "local" else []),
+             "--stamp", stamp, *(["--option", "way=cli"] if cli_way else []), *(["--backend", backend] if backend != "local" else []),
              *(["--unsandboxed"] if kind == "agent" and backend == "local" else []), "--from-run"]
     command = " ".join(shlex.quote(w) for w in words) + ' --jobs "${NULLIUS_JOBS:-jobs_standard}"'
     script = ("#!/usr/bin/env bash\n"
@@ -1413,10 +1869,12 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
         errors.append("--units selects one dataset: name it (--dataset)")
     if limit not in ("", None) and _int(limit, 1) is None:
         errors.append(f"Number of {(b.get('units') or {}).get('nouns', 'units')}: a whole number of at least 1, or empty for all.")
-    if _int(concurrency, 1, MAX_CONCURRENT) is None:
-        errors.append(f"Units at a time: a whole number from 1 to {MAX_CONCURRENT}.")
+    if _int(concurrency, 1) is None:
+        errors.append("Units at a time: a whole number of at least 1.")
     if judged and provider not in PROVIDERS:
         errors.append("Choose the judge's provider: OpenRouter, OpenAI or an OpenAI-compatible endpoint.")
+    elif judged and provider not in providers.offered(["chat"]):      # the judge speaks chat, as each control's run does
+        errors.append(f"{providers.label(provider)} does not serve what {b['label']}'s judge speaks: choose another provider.")
     if judge_model and not _MODEL.match(judge_model):
         errors.append("The judge model, as the provider lists it - or empty for the benchmark's own.")
     if not re.match(r"^\d{4}-\d{2}-\d{2}__\d{2}-\d{2}-\d{2}$", stamp or ""):

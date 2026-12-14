@@ -81,9 +81,9 @@ from nullius.harbor import feed as live_feed
 from nullius.standard.backends import boat, container, mcp_machine
 from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers, relay
 from nullius.standard.contract import definitions, match
-from nullius.standard.protocols import acp, jsonl
-from nullius.standard.requirements import hostreq, install
-from nullius.standard.runner import job, pace as pacing, sets, shard as shards
+from nullius.standard.protocols import acp, cli, jsonl
+from nullius.standard.requirements import hostreq, install, network_requirements
+from nullius.standard.runner import job, pace as pacing, payload, sets, shard as shards
 from nullius.standard.runner.retries import RETRIES, retryable
 
 # the totals a unit's end carries onto the live board, from its trial's agent_result
@@ -128,6 +128,7 @@ _PROBED = threading.Lock()                # a run's first unit, claimed once (Ru
 HELD: dict = {}
 LIVE: dict = {}
 JOB_LOCK = "rerun.lock"                   # shared by an ordinary run and a re-run, including name reuse
+HOLD_WAIT_SECONDS = 0.2                   # how long a start waits out a lock held for an instant before refusing
 
 
 class Refused(Exception):
@@ -138,13 +139,23 @@ def hold_job(job_dir: str):
     """Hold the job through validation and execution; closing the file releases it. Another caller is refused."""
     os.makedirs(os.path.join(job_dir, ".work"), exist_ok=True)
     held = open(os.path.join(job_dir, ".work", JOB_LOCK), "a")
-    try:
-        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+    until = time.monotonic() + HOLD_WAIT_SECONDS    # the page's probe (rerun.running) holds it for an instant
+    while True:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return held
+        except OSError:
+            if time.monotonic() < until:
+                time.sleep(0.01)
+                continue
         held.close()
         raise Refused(f"another run under the job name {os.path.basename(job_dir)} is running: "
-                      "start this one once it ends, or under another name") from None
-    return held
+                      "start this one once it ends, or under another name")
+
+
+def name_lock(name: str) -> str:
+    """The file a container run holds for its job's name: by the name's hash, so no name leaves the folder."""
+    return os.path.join(paths.cache_dir(), "job-names", hashlib.sha256(name.encode()).hexdigest() + ".lck")
 
 
 class BenchmarkRefused(Refused):
@@ -787,15 +798,17 @@ class Run:
     timeouts: Dict[str, float] = {}           # the run's own time limits by phase (__init__)
     forced_turns: Optional[int] = None
     max_calls: Optional[int] = None           # the run's cap on a unit's agent's model calls (__init__)
+    network: Optional[dict] = None            # the run's network tier (__init__); none for a stand-in of a run
     _tries: Dict[str, int] = {}               # by trial, the try a re-run by hand begins it with (``rerun``); none in a run
     exchanges: str = "off"                    # whether a unit's relay keeps its agent's calls whole (__init__: whole by default)
     exchanges_max_mb: int = exchange_store.MAX_MB
+    inst: str = ""                            # where its agent or Module is installed (ready); none before, nor for a control
     def __init__(self, bench: dict, other: dict, *, model: str, provider: str, dataset: Optional[str] = None,
                  limit: Optional[int] = None, concurrency: int = 4, jobs_root: str = "jobs", name: Optional[str] = None,
                  turn_seconds: Optional[int] = None, say: Callable[[str], None] = print, env=os.environ,
-                 proving: bool = False, unsandboxed: bool = False, judge_model: Optional[str] = None,
+                 unsandboxed: bool = False, judge_model: Optional[str] = None,
                  backend: str = "local", options: Optional[dict] = None, shard: Optional[tuple] = None, shard_by: str = "id",
-                 launch: Optional[str] = None, repeat: int = 1, retries: Optional[int] = None,
+                 launch: Optional[str] = None, suite: Optional[dict] = None, repeat: int = 1, retries: Optional[int] = None,
                  retry_if: Optional[Callable[[dict], bool]] = None, simulator_model: Optional[str] = None,
                  licences: Optional[Licences] = None, bench_options: Optional[dict] = None, which=shutil.which,
                  remove_images: bool = False, prices: Optional[dict] = None, max_usd: Optional[float] = None,
@@ -806,10 +819,9 @@ class Run:
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
                  exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
                  judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
-                 role_env: Optional[Dict[str, dict]] = None):
-        """``proving``: the run is a conformance kit's, the one run that may
-        start before the port it checks is proven - the family must still match.
-        ``unsandboxed``: consent to execute code as the user: required for
+                 role_env: Optional[Dict[str, dict]] = None, network: Optional[dict] = None):
+        """``other``: refused only when it cannot be given a port the benchmark needs (``match.fit``); what its
+        kits scored refuses nothing. ``unsandboxed``: consent to execute code as the user: required for
         local agents, and for setup checks that run code without Docker.
         ``backend``: ``local``, ``container`` (or ``docker``), which needs
         no such yes and is refused when docker is missing or not usable, or ``boat``;
@@ -823,6 +835,9 @@ class Run:
         ``shard``: (I, N), only the units of shard I of N (``shard``), before
         ``limit``, ``shard_by`` its units' id (by hash) or place (``shard.BY``); ``launch``: the id every
         shard of one launch records.
+        ``suite``: the suite run this run is a member of, kept in the job's
+        config (``job.write_config``). Its listed ids the dataset no longer
+        holds are said and kept there (``missing``, and the line said: ``missing_line``), never refused.
         ``units_file``: the units a file lists (:func:`units_file`): only
         those of the dataset run, in the dataset's order, before ``limit``;
         an id the dataset does not hold refuses the run before any unit
@@ -900,10 +915,23 @@ class Run:
         ``judge_provider``, ``simulator_provider``: the provider the judge's and the
         user simulator's routes call, by default ``provider``; its key and endpoint
         read from ``role_env`` by role, else ``env``. The job's config records each
-        that is not ``provider``."""
+        that is not ``provider``.
+        ``network``: the run's network tier (``network_requirements.tier``), which narrows what the
+        benchmark grants a unit's containers beyond the model route: every proxy the run starts lets through
+        its destinations alone (``container.allow``), none for ``offline`` and ``model``, and a licence server
+        is reached only with its preset; an agent that has the option runs with its web tools off
+        (``network_requirements.AGENT_OPTIONS``). Refused where the unit's network is not Nullius's to hold (local
+        processes, Boat, an Original setup) and, ``offline``, when a provider's endpoint is a public address.
+        The job's config records it, each trial the grants it narrowed there."""
         backend = definitions.names.backend(backend)
         if backend not in BACKENDS:
             raise Refused(f"backend {backend!r} is not one of {list(BACKENDS)}")
+        if "way" not in (options or {}) and match.way(bench, other) == "cli":
+            options = dict(options or {}, way="cli")       # only its CLI can run it: the run takes it, the job says so
+        whole, other = other, definitions.by_way(other, (options or {}).get("way"))      # as the run drives it
+        if backend == "boat" and other.get("_way") == "cli" and "agent.conversation/v1" in (bench.get("needs") or []):
+            raise BenchmarkRefused(f"{other['label']}'s CLI starts once a turn, and each start in a Boat VM sends it its workspace "
+                          "again, over the work of its turns before: run its conversation over ACP, or on this machine or a host")
         if backend == "boat" and other.get("_kind") not in ("agent", "module"):
             # a setup or a check runs on the machine; on Boat it would run here unasked, beside the VMs
             raise Refused(f"{other['label']} runs on a machine, not in a Boat VM: run it on this machine or a host "
@@ -918,11 +946,27 @@ class Run:
         if backend == "local" and other.get("_kind") == "agent" and not unsandboxed:
             raise Refused(f"{other['label']} would run commands as you: the local backend is not a sandbox. "
                           "Say so explicitly to go on (--unsandboxed), or run it in a container (--backend container).")
+        try:
+            self.network = network_requirements.tier((network or {}).get("tier"), (network or {}).get("allow"))
+        except ValueError as e:
+            raise Refused(str(e))
+        if self.network:
+            tier = "--network " + self.network["tier"]
+            if other.get("_kind") == "upstream":              # what no backend holds first: the way out it names is one that works
+                raise Refused(f"{tier}: {other['label']} runs {bench['label']}'s own scripts, whose network Nullius "
+                              "does not hold: run it without --network")
+            if definitions.boots_vms(bench):
+                raise Refused(f"{tier}: {bench['label']} starts each unit's VM on the machine, on a network Nullius "
+                              "does not hold: run it without --network")
+            if backend != "container":
+                raise Refused(f"{tier}: only containers are on a network Nullius holds, not local processes or Boat "
+                              "VMs: run it with --backend container")
+        container.allow(network_requirements.allowed(self.network))      # every proxy the run starts, as cap below
         why = match.fit(bench, other)
-        if proving:
-            why = [w for w in why if "does not offer" not in w and "has not passed its kit" not in w]
         if why:
-            raise Refused(f"{other['label']} cannot run {bench['label']}: " + "; ".join(why))
+            can = match.other_way(bench, whole, (options or {}).get("way"))      # a way named that cannot: the one that can
+            raise Refused(f"{other['label']} cannot run {bench['label']}: " + "; ".join(why)
+                          + (f"; its {can.upper()} can: --option way={can}" if can else ""))
         self.relay_container = bool(relay_container)
         if relay_container and backend != "local":
             raise Refused("a separate relay container requires the local process backend")
@@ -963,22 +1007,25 @@ class Run:
         self.licences = licences or Licences(bench)     # where a benchmark's environments find the licences they need
         self.unsandboxed = bool(unsandboxed)
         self.image = ""
-        self.options, bad = definitions.agent_options_of(bench, other, options)
+        self.options, bad = definitions.agent_options_of(
+            bench, other, options, {"--network " + self.network["tier"]: network_requirements.AGENT_OPTIONS} if self.network else None)
         if bad:
             raise Refused("; ".join(bad))
+        if self.options.get("way") == "acp":
+            del self.options["way"]              # recorded as every ACP run before it: one Leaderboard row with them
         # each role's own provider, when the run names one that is not the agent's (or reads it from elsewhere)
         role_env = dict(role_env or {})
         asked = {r: p for r, p in (("judge", judge_provider), ("simulator", simulator_provider))
                  if p and (p != provider or r in role_env)}
-        # A benchmark whose user a model plays: its driver's turns ask that model the same way, on <tag>-simulator.
-        # A control holds no conversation, so it never asks it.
-        sim = bench.get("simulator")
-        self.simulator_model = (simulator_model or providers.official_as(sim, asked.get("simulator", provider))) if sim else None
         # A control (definitions.control) calls no model: its run needs a key only for the benchmark's judge.
         ds = [d for d in bench["datasets"] if dataset in (None, d["id"])]
         if not ds:
             raise BenchmarkRefused(f"{bench['label']} has no dataset {dataset!r}: {[d['id'] for d in bench['datasets']]}")
         self.ds = ds[0]
+        # A benchmark whose user a model plays, on this dataset: its driver's turns ask that model the same way, on
+        # <tag>-simulator. A control holds no conversation, so it never asks it.
+        sim = definitions.simulator_of(bench, self.ds)
+        self.simulator_model = (simulator_model or providers.official_as(sim, asked.get("simulator", provider))) if sim else None
         # A benchmark scored by a model: the dataset's official judge, or the one asked for; its calls go through the relay
         # on a route of their own (<tag>-judge), recorded beside the unit's and never counted as the agent's.
         # The official one is written as its maker spells it; the run's provider may spell it otherwise.
@@ -1108,6 +1155,11 @@ class Run:
         self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env)
         self.provider_env = env                  # where the provider's model list is asked (``known_models``)
         self.key_header = "authorization" if keyless else key_header(provider, other, env)
+        # Google's header is Gemini's own API, whose calls go as the agent sent them (relay.think): a level would be kept, never sent
+        spoken = [m for m in self.reasoning if m in ledgers.models(other, self.model, None, None, None)] if self.key_header == "x-goog-api-key" else []
+        if spoken:
+            raise Refused(f"--reasoning {', '.join(spoken)}: called in Gemini's own API, whose calls go as the agent sends them; "
+                          "leave its reasoning to the agent")
         # by role, its own provider: (base, key) its relay routes call (``relay.Relay``'s upstreams), and where it is read
         self.role_providers, self.role_env, self.upstreams = {}, {}, {}
         for role, p in asked.items():
@@ -1117,6 +1169,12 @@ class Run:
             self.upstreams[role] = provider_endpoint(p, e)
             key_header(p, {"key": "the judge" if role == "judge" else "the user simulator", "model": {"apis": ["chat"]}}, e)
             self.role_providers[role], self.role_env[role] = p, e
+        if (self.network or {}).get("tier") == "offline":
+            for who, base in [(provider, self.base), *[(self.role_providers[r], b) for r, (b, _) in self.upstreams.items()]]:
+                why = base and network_requirements.outside(base)
+                if why:
+                    raise Refused(f"--network offline: {who}'s endpoint, {why}: an offline run calls a model on this "
+                                  "machine or a private network (--network model lets the relay reach a provider)")
         self.limit, self.concurrency = limit, limits.concurrency(max(1, int(concurrency)), self.constraints)
         if units_file and task_set:
             raise Refused("a run takes its units from a file or from a task set, not both")
@@ -1177,6 +1235,7 @@ class Run:
         if shard_by not in shards.BY:
             raise Refused(f"--shard-by {shard_by!r}: one of {', '.join(shards.BY)}")
         self.shard_by = shard_by
+        self.suite = suite
         self.launch = launch or (shards.launch_id(definitions.job_word(bench), definitions.job_word(other), model)
                                  if self.shard else None)
         self.name = name or (f"{stamp}__{definitions.job_word(bench)}__{definitions.job_word(other)}"
@@ -1272,8 +1331,42 @@ class Run:
             self.drivers.append(d)
         return d
 
+    @contextmanager
+    def name_held(self):
+        """The job's name, held on this machine while a run under it uses containers: they and their networks carry
+        the name alone, whichever jobs folder holds the job, so a second run's cleanup would end the first's units.
+        Another is refused; what a killed run under the name left is removed, no live one holding it."""
+        if not (self.backend == "container" or self.relay_container or self.container_check):
+            yield
+            return
+        path = name_lock(self.name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        while True:
+            held = open(path, "a")
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                held.close()
+                raise Refused(f"another run under the job name {self.name} is running: "
+                              "start this one once it ends, or under another name") from None
+            try:
+                if os.path.samestat(os.fstat(held.fileno()), os.stat(path)):
+                    break
+            except OSError:
+                pass
+            held.close()                         # the file its last holder removed as it let go: the name's new one
+        try:
+            container.sweep(self.name)
+            yield
+        finally:
+            try:
+                os.unlink(path)                  # while held: a run that opened it meanwhile finds it gone, and takes the new one
+            except OSError:
+                pass                             # the cache was cleared under the run
+            held.close()
+
     def start(self) -> str:
-        with hold_job(self.job_dir):
+        with self.name_held(), hold_job(self.job_dir):
             lck, mine = os.path.join(self.job_dir, ".work", "job.lck"), object()
             try:
                 return self._start(lck, mine)
@@ -1346,6 +1439,9 @@ class Run:
                 if self.units_file:
                     why = (f"{self.units_file['name']} lists {len(unknown)} {words['noun'] if len(unknown) == 1 else words['nouns']} "
                            f"that {self.bench['label']}'s dataset {self.ds['id']} does not hold: " + ", ".join(unknown))
+                    if self.suite:               # a suite's member runs the tasks its benchmark still has
+                        self.say(why)
+                        self.suite, why = dict(self.suite, missing=unknown, missing_line=why), ""
                 elif self.task_set.get("version") and self.task_set["version"] != str(self.bench.get("_version") or ""):
                     # made at another version of the benchmark, whose list may hold other tasks
                     label = self.task_set.get("label") or self.task_set["name"]
@@ -1415,16 +1511,14 @@ class Run:
             os.mkdir(kept)
             for path in earlier:
                 os.replace(path, os.path.join(kept, os.path.basename(path)))
-            for name in ("config.json", "result.json"):
-                path = os.path.join(self.job_dir, name)
-                if os.path.isfile(path):
-                    shutil.copy2(path, os.path.join(kept, name))
+            if os.path.isfile(config := os.path.join(self.job_dir, "config.json")):
+                shutil.copy2(config, os.path.join(kept, "config.json"))
         job.write_config(self.job_dir, job=self.name, bench=self.bench, other=self.other, model=self.model,
                          provider=self.provider, dataset=self.ds["id"], units=units, concurrency=self.concurrency,
                          granted=self.other["_kind"] == "agent", judge=self.judge_model or "", backend=self.backend,
                          boat_size=self.boat.size if getattr(self, "boat", None) is not None else "",
                          image=self.setup_driver.image if self.setup_driver else self.image,
-                         options=self.options, launch=self.launch or "", bench_options=self.bench_options,
+                         options=self.options, launch=self.launch or "", suite=self.suite, bench_options=self.bench_options,
                          # a shard of a list splits the listed units: they are its whole
                          shard=shards.record(*self.shard, len(everything) if listed is None else len(listed), units, self.limit, by=self.shard_by)
                          if self.shard else None, units_file=self.units_file, task_set=self.task_set,
@@ -1433,7 +1527,12 @@ class Run:
                          timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
-                         role_providers=self.role_providers)
+                         role_providers=self.role_providers, wheels=install.local_wheels(self.inst), network=self.network,
+                         digests=payload.digests(self.bench, self.other))
+        # the earlier result too, once write_config has read the job's identity from it (job_uuid): left, it would
+        # stand for this run's until its end, and for good after a kill
+        if earlier and os.path.lexists(result := os.path.join(self.job_dir, "result.json")):
+            os.replace(result, os.path.join(kept, "result.json"))
         # every unit once, then every unit again: a repeat cut short still has each unit's first run
         work = [(i, u, r) for r in range(1, self.repeat + 1) for i, u in mine]
         # started on some of the plan: the plan's every trial queued, the start's begun; the rest stand planned for a re-run
@@ -1782,10 +1881,9 @@ class Run:
         upstream, its dataset when it is downloaded, its driver's environment
         when it declares one (``driver.install``), the agent's or Module's
         packages. Refused when one cannot be had."""
-        from ..requirements import network_requirements
         p = self.progress
         with p.stage("requirements", start="checking network access and machine limits"):
-            why = network_requirements.check(self.bench, self.other)
+            why = [] if self.network else network_requirements.check(self.bench, self.other)
             if why:
                 raise BenchmarkRefused("; ".join(why))
             self.scope_limits = self.scope_ready(limits.scoped(self.constraints), refuse=self.backend == "local")
@@ -1947,7 +2045,7 @@ class Run:
 
     def over_acp(self) -> bool:
         """Whether the unit's other is an agent driven over ACP: the one kind with a setup of its own,
-        its start and its session. A command agent starts and runs in one call, an upstream setup and a
+        its start and its session. An agent's CLI starts with each prompt, an upstream setup and a
         control are the driver's, and a Module's process answers nothing until its first request."""
         return self.other["_kind"] == "agent" and "command" not in self.other["start"]
 
@@ -2000,7 +2098,7 @@ class Run:
         clock: dict = {}                         # an agent's start: "ready" when its session opened, "failed" when it ended with none
         setup: dict = {}
         transcript: List[dict] = []
-        rl, environment, box, changes = None, None, None, None
+        rl, environment, env_def, box, changes = None, None, None, None, None
         image, finished = None, False            # its own image; whether it ended, or was broken off (a Stop)
         retry_ok = True                          # whether its failure is one a further try may mend
         again = retry - self._tries.get(name, 0)  # the run's own retry this try is: its tries before the run counted out
@@ -2191,10 +2289,10 @@ class Run:
                               checking=checking,
                               trajectory=traj, extra_logs=dict(logs or {}, **({"container-changes.txt": changes} if changes else {})),
                               environment=environment or "", retries=retry, retryable=retry_ok, serving=getattr(self, "serving", None),
-                              cut=clock.get("cut"),
-                              # who served the unit: its agent's calls and its judge's and simulated user's routes
-                              served_calls=calls + ([c for side in ("judge", "simulator") for c in rl.calls(f"{tag}-{side}")]
-                                                    if rl is not None else []),
+                              cut=clock.get("cut"), network=self.narrowed(setup, env_def),
+                              # its judge's and its simulated user's calls, each on a route of its own
+                              role_calls={role: rl.calls(f"{tag}-{role}") for role in relay.ROLES} if rl is not None else None,
+                              role_models={role: getattr(self, role + "_model") for role in relay.ROLES},
                               image=(box.image if box is not None else getattr(rl, "unit_image", "")) or "")
         install.prune(self.other, home)          # its declared caches: the trial is written, no one reads them now
         verdict = "error " + exc[0] if exc else f"reward {score.get('reward')}"
@@ -2392,6 +2490,24 @@ class Run:
                 out.append(h["value"])
         return out
 
+    def narrowed(self, setup: dict, env_def: Optional[dict]) -> Optional[dict]:
+        """What a trial records of the run's network tier: the tier, and the grants of its unit the tier
+        narrowed, by ``network_requirements.GRANTS`` name - a licence server, a preparation's network (the
+        task's, or the agent's own), the agent's public web, the task's internet, the check's network. None
+        for a run with no tier."""
+        tier = self.network
+        if not tier:
+            return None
+        agent = self.other["_kind"] == "agent"
+        check = setup.get("verify") if isinstance(setup.get("verify"), dict) else {}
+        steps = [(setup.get("prepare"),), (self.other.get("prepare") if agent else None,),
+                 (check, check.get("capture"), check.get("in_place"))]              # the check, and its own steps before it
+        asks = [any(isinstance(step, dict) and bool(step.get("network")) for step in of) for of in steps]
+        got = network_requirements.narrowed(tier, {
+            "licence": bool(self.agent_servers(env_def)), "preparation": asks[0] or asks[1],
+            "web": agent and bool((env_def or {}).get("network")), "internet": setup.get("internet") is True, "check": asks[2]})
+        return {"tier": tier["tier"], **({"narrowed": got} if got else {})}
+
     def prices_record(self) -> Optional[dict]:
         """What the job's config keeps of its prices: the rows of the models
         it calls, each with its ``source`` (``list`` the public list, ``own``
@@ -2462,7 +2578,10 @@ class Run:
         """Refused before anything is installed when the provider lists its
         models and one this run calls is not among them: every call to it
         would be refused the same way. A list that cannot be read checks
-        nothing; the first refusals then stop the run (``note_refusal``).
+        nothing; the first refusals then stop the run (``note_refusal``). One
+        refused with the key of a provider this run calls, the agent's or a
+        role's own, is said and the run goes on: a key may call a model and
+        not list them.
         A name's ``:suffix`` (OpenRouter's ``:nitro``, ``:floor``) routes the
         model it follows. A role's own provider (``role_providers``) is asked
         for that role's model alone."""
@@ -2478,14 +2597,28 @@ class Run:
         for role, p in roles.items():
             if getattr(self, role + "_model", None):
                 asked.setdefault((p, role), []).append(getattr(self, role + "_model"))
+        # side models go as asked: OpenRouter lists text-embedding-3-small as openai/text-embedding-3-small, among its embeddings
+        side = set(((getattr(self, "other", None) or {}).get("model") or {}).get("side_models") or ())
+        warned: List[str] = []
         for (provider, role), models in asked.items():
             env = self.role_env[role] if role else getattr(self, "provider_env", os.environ)
             try:
                 listed = {m["id"] for m in providers.list_models(
-                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None)))}
-            except ValueError:
-                continue
-            unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed]
+                    provider, env, include_embeddings=not role and bool(getattr(self, "embed_model", None) or side), check_key=True)}
+            except ValueError as e:
+                listed = {m["id"] for m in getattr(e, "listed", ())}      # the list a refused key still got: names are checked
+                if models and getattr(e, "key_refused", False):
+                    whose = {"": "its", "judge": "the judge's", "simulator": "the user simulator's"}[role]
+                    name, key = providers.label(provider, env), providers.record(provider, env)["key"]
+                    # its key endpoint refused the key itself; a list refused may be all that key may not do
+                    warned.append(f"{name} refused {whose} key: set {key} again in Settings" if hasattr(e, "listed") else
+                                  f"{name} refused to list its models with {whose} key: check {key} in Settings")
+                    self.say("warning: " + warned[-1])
+                    self.progress.emit("models", detail="; ".join(warned), warning=True)      # a stage keeps one detail: every warning so far
+            # Google lists gemini-x for models/gemini-x, and no tuned model
+            unknown = [m for m in models if m not in listed and m.rpartition(":")[0] not in listed
+                       and m.removeprefix("models/") not in listed and not m.startswith("tunedModels/")
+                       and not (m in side and providers.served_as(m, provider) in listed)]
             if listed and unknown:
                 raise Refused(f"{providers.label(provider, env)} lists no model {', '.join(unknown)}: check the name")
 
@@ -2559,13 +2692,14 @@ class Run:
             raise _Ended("EnvironmentSetupError", f"the unit's web services: {e}")
         door = getattr(self, "loopback", None)
         probe = ((env_def or {}).get("network") or {}).get("probe") if self.other["_kind"] == "agent" else None
+        tier = self.network                      # the run's: its proxy lets through the tier's destinations, unprobed
         rl = container.Unit(self.name, tag, record, image=self.image, app=APP, base=door.base if door else self.base, key=self.key,
                             model=self.model, routes=routes, side_models=side, key_header=key_header,
                             prices=price_list.given(self.models_called(), getattr(self, "prices", None)),   # a sidecar's argv: its models' rows
-                            servers=self.agent_servers(env_def), doors=doors, hosts={**(door.hosts if door else {}), **role_hosts} or None,
+                            servers=self.agent_servers(env_def) if network_requirements.keeps_licences(tier) else [], doors=doors, hosts={**(door.hosts if door else {}), **role_hosts} or None,
                             ledger=self.ledger_file(), serving=getattr(self, "serving", None), max_calls=self.max_calls, upstreams=upstreams,
                             **keep, timeout=self.call_seconds if self.call_seconds != relay.TIMEOUT else None,
-                            network_probe=probe, probe_now=bool(probe) and self.first_probe())
+                            network_probe=probe, probe_now=bool(probe) and not tier and self.first_probe())
         rl.mcp_listeners = listeners
         try:
             try:
@@ -3073,7 +3207,7 @@ class Run:
         """The cuts after which a unit an agent ran is still scored, as its benchmark declares them
         (``limits.scored_cuts``): none for any other participant, nor for a benchmark that declares none. Only an
         agent over a session is cut (:meth:`drive_agent`); one started as a command keeps the errors."""
-        if self.other.get("_kind") != "agent":
+        if not self.over_acp():
             return frozenset()
         return frozenset((self.bench.get("limits") or {}).get("scored_cuts") or ())
 
@@ -3103,6 +3237,8 @@ class Run:
         agent running here: one in a container has its workspace mounted, and
         serving it from this machine would let it swap a folder for a link
         between the check and the open and reach any file of the user's.
+        An agent run through its CLI (``start.command``) gets the same session
+        and turns from :class:`cli.Client`, each prompt one run of its command.
         ``clock`` gets when its setup ended: ``ready``, its session open, or
         ``failed``, its start over with none (it never answered, it exited, the
         run was stopped); and ``cut``, what cut its work short (:meth:`cut_of`)
@@ -3112,13 +3248,15 @@ class Run:
         env = agent_env(a, self.inst, home, rl.unit_url, self.model, self.options)
         log = os.path.join(os.path.dirname(ws), "agent", "agent.log")
         os.makedirs(os.path.dirname(log), exist_ok=True)
-        if "command" in a["start"]:
-            return self._command_agent(a, env, ws, home, setup, transcript, log, tag, unit, rl, box)
-        cmd = install.words(a["start"]["acp"], {"here": a["_here"], "install": self.inst})
-        if self.backend == "local":              # inside a container, its own PATH finds it
-            cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
-        cmd, env = self.place(rl, cmd, env, ws, home, box=box)
-        c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self.cancellation)
+        over_acp = "acp" in a["start"]
+        if over_acp:
+            cmd = install.words(a["start"]["acp"], {"here": a["_here"], "install": self.inst})
+            if self.backend == "local":              # inside a container, its own PATH finds it
+                cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
+            cmd, env = self.place(rl, cmd, env, ws, home, box=box)
+            c = acp.Client(cmd, env, log, cwd=ws, grant=True, fs=box is None and self.backend == "local", stopped=self.cancellation)
+        else:
+            c = self.cli_client(a, env, ws, home, log, rl, box)
         events: List[dict] = []
         kinds, cut = self.scored_cuts(), None
         record = getattr(rl, "dir", None)
@@ -3132,12 +3270,13 @@ class Run:
                 except TimeoutError as e:
                     # the agent never answered its start: this unit's setup failed, not the run
                     raise _Ended("AgentSetupTimeoutError", f"the agent did not answer {e} in time ({c.tail()})")
-                if clock is not None:
+                if clock is not None and over_acp:
                     clock["ready"] = time.time()
                 prompt = setup["prompt"]
                 answer = ""
                 limit = self.agent_limit(setup)
-                self.phase(name, unit, "agent_run", limit)
+                if over_acp:                     # a CLI has no start of its own: its unit said its run began
+                    self.phase(name, unit, "agent_run", limit)
                 deadline = time.monotonic() + limit
 
                 def left() -> float:
@@ -3159,7 +3298,7 @@ class Run:
                     self.task_given(unit, ws, rl, tag)    # before the first prompt: the window from the session's start closes
                 if watch is not None:
                     watch.start()
-                for _ in range(self.max_turns if opened else 0):
+                for n in range(self.max_turns if opened else 0):
                     transcript.append({"role": "user", "text": prompt})
                     try:
                         turn = c.prompt(sid, prompt, timeout=left(), **({"cut": watch.event} if watch is not None else {}))
@@ -3172,8 +3311,9 @@ class Run:
                         break
                     if "agent.conversation/v1" not in self.bench["needs"]:
                         break
+                    # asked after the last allowed turn too: the driver hears the agent's last reply there
                     nxt = self.driver().request("turn", unit=unit, dir=ws, transcript=transcript, timeout=600, **sim, **self.attempt_kw())
-                    if nxt.get("done"):
+                    if nxt.get("done") or n == self.max_turns - 1:
                         break
                     left()                       # the simulated user's time is the conversation's too
                     prompt = nxt["message"]
@@ -3204,32 +3344,41 @@ class Run:
         finally:
             if watch is not None:
                 watch.stop()
-            if clock is not None and "ready" not in clock:
+            if clock is not None and over_acp and "ready" not in clock:
                 clock["failed"] = time.time()            # its start ended with no session: all of it was its setup
             c.close()
         if cut is not None and clock is not None:
             clock["cut"] = cut
         raw = "".join(json.dumps(e) + "\n" for e in events)
-        return answer, job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), {"acp.jsonl": raw}
+        return answer, job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), \
+            {"acp.jsonl": raw} if over_acp else {}
 
-    def _command_agent(self, a, env, ws, home, setup, transcript, log, tag, unit, rl, box=None):
-        cmd = install.words(a["start"]["command"], {"here": a["_here"], "install": self.inst, "prompt": setup["prompt"]})
-        cmd, env = self.place(rl, cmd, env, ws, home, interactive=False, box=box)
-        self.task_given(unit, ws, rl, tag)                # its command holds its task: its session starts with no window
-        transcript.append({"role": "user", "text": setup["prompt"]})
-        t = time.time()
-        try:
-            with open(log, "a") as err:
-                r = run_group(cmd, self.agent_limit(setup), stopped=self.cancellation, cwd=ws, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                              stderr=err, text=True, errors="replace")     # its answer: text, whatever bytes it printed
-        except subprocess.TimeoutExpired:
-            raise _Ended("AgentTimeoutError", f"the agent did not end in {int(self.agent_limit(setup))} s")
-        if r.returncode != 0:
-            raise _Ended("NonZeroAgentExitCodeError", f"exit {r.returncode}")
-        transcript.append({"role": "agent", "text": r.stdout})
-        events = [{"t": t, "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": setup["prompt"]}}},
-                  {"t": time.time(), "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": r.stdout}}}]
-        return r.stdout.strip(), job.trajectory_from_events(events, rl.calls(tag), a, self.model, f"{self.name}/{unit}"), {}
+    def cli_client(self, a, env, ws, home, log, rl, box=None) -> cli.Client:
+        """The agent through its CLI: each prompt one run of its ``start.command``, then of its
+        ``start.resume``, placed as its ACP command would be, with no stdin. Its answer is what it
+        printed, whatever the bytes; its session's MCP servers are the file ``{mcp}``, in its home.
+        Each run ends whole: its group, what it started in a session of its own (``acp.reap``), and,
+        ended early, its container."""
+        mcp = os.path.join(home, ".nullius", "mcp.json")
+        tag = os.urandom(16).hex()
+
+        def run(which, prompt, timeout, stopped):
+            # the prompt last: a "{mcp}" it holds is the prompt's own
+            cmd = install.words(a["start"][which], {"here": a["_here"], "install": self.inst, "mcp": mcp, "prompt": prompt})
+            if self.backend == "local":
+                cmd[0] = shutil.which(cmd[0], path=env["PATH"]) or cmd[0]
+            placed, placed_env = self.place(rl, cmd, env, ws, home, interactive=False, box=box)
+            try:
+                with open(log, "a") as err:
+                    return run_group(placed, timeout, stopped=stopped, cwd=ws, env=dict(placed_env, **{acp.REAP_VAR: tag}),
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, text=True, errors="replace")
+            except (subprocess.TimeoutExpired, CancelledError):
+                if box is None and self.backend == "container":
+                    rl.remove_agent()
+                raise
+            finally:
+                acp.reap(tag)
+        return cli.Client(run, mcp, log, stopped=self.cancellation)
 
     # -- a Module, through its port -------------------------------------------
     def drive_feature(self, unit, ws, home, tag, setup, transcript, rl):

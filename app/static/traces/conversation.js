@@ -17,7 +17,7 @@
   };
   // a control of a pane drawn again on each answer, found again by its key
   const keyed = (node, key) => { node.dataset.key = key; return node; };
-  const number = value => Number(value).toLocaleString();
+  const number = value => Number(value).toLocaleString('en-US').replace(/,/g, '\u202f');
   // A picture of the conversation over the page: one dialog, made at the first, closed by Close, Esc or a click
   // outside the picture (on the backdrop, which is the dialog itself)
   let viewer = null;
@@ -117,7 +117,8 @@
     const change = patch => { state = {...state, ...patch}; loadConversation(); };
     // The view by model call: one row a call, then what it sent, its answer and the steps under it.
     const clock = iso => { const at = new Date(iso); return Number.isNaN(at.getTime()) ? '' : at.toLocaleTimeString(); };
-    const size = value => value >= 1048576 ? `${(value / 1048576).toFixed(1)} MB` : `${number(Math.max(1, Math.round(value / 1024)))} KB`;
+    // bytes as parse.size prints them: "640 B", "213.4 kB", "1.3 MB"
+    const size = value => { for (const [unit, scale] of [['GB', 1e9], ['MB', 1e6], ['kB', 1e3]]) if (value * 20000 >= 19999 * scale) return `${(value / scale).toFixed(1)} ${unit}`; return `${value} B`; };
     const said = value => typeof value === 'string' ? value : JSON.stringify(value);
     const part = (title, children) => { const box = el('div', 'call-part'); box.append(el('h4', '', title), ...children); return box; };
     const picture = p => {
@@ -141,7 +142,7 @@
     };
     const step = entry => {
       const node = button('', () => { searchInput.value = ''; change({kind: 'all', q: '', step: String(entry.step_id), position: null, page: 1, section: null, chunk: 0}); }, false, 'call-item');
-      node.append(el('span', 'call-item-kind mono', `#${entry.step_id} ${entry.source || ''}`), el('span', 'call-item-preview', entry.preview));
+      node.append(el('span', 'call-item-kind mono', `#${entry.step_id} ${entry.source_label || entry.source || ''}`), el('span', 'call-item-preview', entry.preview));
       return node;
     };
     const textWindow = content => {
@@ -180,12 +181,23 @@
       const header = el('div', 'reader-step-nav'), info = el('div');
       info.append(el('h3', '', [chosen.label, chosen.model, chosen.side ? 'side call' : ''].filter(Boolean).join(' · ')));
       const facts = [`${chosen.match_number} of ${data.matches} calls`];
-      if (chosen.time) facts.push(chosen.time);
+      if (chosen.time) facts.push(nulliusWhen(chosen.time));
       if (chosen.seconds !== null) facts.push(`${chosen.seconds.toFixed(2)}s`);
       const t = chosen.tokens || {};
       if (t.input !== undefined) facts.push(`input ${number(t.input)}${t.cached ? ` (cached ${number(t.cached)})` : ''} · output ${number(t.output || 0)}${t.reasoning ? ` (reasoning ${number(t.reasoning)})` : ''}`);
       if (chosen.cost_usd !== null) facts.push(`$${chosen.cost_usd.toFixed(4)}${chosen.cost_from === 'estimate' ? ' estimated' : ''}`);
       info.append(el('p', '', facts.join(' · ')));
+      // how fast the reply came, in the Latency table's words and order: a measure inside the one before it goes in
+      // brackets after it, as cached input and reasoning output do above
+      const timed = [];
+      let at = null;                  // how deep the last measure written on its own sits
+      for (const [name, , depth, lasted] of chosen.latency) {
+        const said = `${name} ${lasted}`;
+        if (at !== null && depth > at) timed[timed.length - 1] += ` (${said})`;
+        else { timed.push(said); at = depth; }
+      }
+      if (chosen.pieces != null) timed.push(`${number(chosen.pieces)} piece${chosen.pieces === 1 ? '' : 's'}`);
+      if (timed.length) info.append(el('p', '', timed.join(' · ')));
       const actions = el('div', 'reader-step-actions');
       actions.append(keyed(button('Previous', () => change({position: chosen.previous, section: null, chunk: 0}), chosen.previous === null), 'previous'), keyed(button('Next', () => change({position: chosen.next, section: null, chunk: 0}), chosen.next === null), 'next'));
       header.append(info, actions); selectedHost.append(header);
@@ -202,8 +214,16 @@
       }
       selectedHost.append(part('Sent', sent));
       const a = chosen.answer;
-      const ended = [a.end ? `ended ${said(a.end)}` : '', a.served_by ? `served by ${a.served_by}` : '', a.abridged ? 'abridged in the call record' : ''].filter(Boolean);
-      if (ended.length) answer.push(el('p', 'call-facts', ended.join(' · ')));
+      const ended = [a.end ? `ended ${said(a.end)}` : '', a.served_by ? `served by ${a.served_by}` : '',
+        a.timing.length ? `server ${a.timing.map(([name, , lasted]) => `${name} ${lasted}`).join(', ')}` : '',
+        a.abridged ? 'abridged in the call record' : ''].filter(Boolean);
+      // the provider's names for the call, to find it in its logs
+      const ids = [['id', a.id], ['request id', chosen.request_id]].filter(([, id]) => id);
+      if (ended.length || ids.length) {
+        const facts = el('p', 'call-facts', ended.join(' · '));
+        ids.forEach(([name, id], i) => facts.append(`${ended.length || i ? ' · ' : ''}${name} `, el('span', 'mono', id)));
+        answer.push(facts);
+      }
       if (a.error) answer.push(el('p', 'small bad', `Error in the reply · ${a.error.message || said(a.error)}`));
       a.items.forEach(entry => answer.push(item(entry, selected)));
       if (!a.items.length) answer.push(el('p', 'muted', chosen.refused ? 'Refused: nothing was sent.' : 'No answer recorded.'));
@@ -245,7 +265,7 @@
         history.replaceState(null, '', current);
         reader.querySelectorAll('[data-kind]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.kind === data.kind)));
         if (data.view === 'calls') { renderCalls(data); return; }
-        status.textContent = `${number(data.matches)} of ${number(data.total)} source steps${data.query ? ` match “${data.query}”` : ''}. ${data.notice || 'Select a row to keep its message and tools together.'}`;
+        status.textContent = `${number(data.matches)} of ${number(data.total)} steps${data.query ? ` match “${data.query}”` : ''}. ${data.notice || 'Select a row to keep its message and tools together.'}`;
         reader.querySelectorAll('[data-kind]').forEach(node => node.setAttribute('aria-pressed', String(node.dataset.kind === data.kind)));
         indexHost.replaceChildren();
         data.rows.forEach(row => {
@@ -253,7 +273,7 @@
           item.dataset.position = row.position;
           item.setAttribute('aria-current', String(row.position === data.selected?.position));
           const meta = el('span', 'reader-row-meta');
-          meta.append(el('span', 'mono', `#${row.step_id}`), el('span', '', row.source || 'Unspecified'));
+          meta.append(el('span', 'mono', `#${row.step_id}`), el('span', '', row.source_label || row.source || 'Unspecified'));
           if (row.tools) meta.append(el('span', '', `${row.tools} tool${row.tools === 1 ? '' : 's'}`));
           if (row.errors) meta.append(el('span', 'reader-error', `${row.errors} !`));
           item.append(meta, el('span', 'reader-row-preview', row.preview)); indexHost.append(item);
@@ -265,9 +285,9 @@
         const chosen = data.selected;
         if (!chosen) { selectedHost.append(el('p', 'muted', data.notice || 'No steps match.')); return; }
         const header = el('div', 'reader-step-nav');
-        const info = el('div'); info.append(el('h3', '', `Step ${chosen.step_id} · ${chosen.source || 'Unspecified source'}`));
+        const info = el('div'); info.append(el('h3', '', `Step ${chosen.step_id} · ${chosen.source_label || chosen.source || 'Unspecified source'}`));
         const facts = [`${chosen.match_number} of ${data.matches} matching steps`];
-        if (chosen.timestamp) facts.push(chosen.timestamp);
+        if (chosen.timestamp) facts.push(nulliusWhen(chosen.timestamp));
         if (chosen.duration !== null) facts.push(`${chosen.duration.toFixed(2)}s until the next source step`);
         info.append(el('p', '', facts.join(' · ')));
         const actions = el('div', 'reader-step-actions');
@@ -329,7 +349,7 @@
     selectSpan: async (host, id, section = null, chunk = 0) => {
       spanController?.abort(); spanController = new AbortController();
       const signal = spanController.signal;
-      host.setAttribute('aria-busy', 'true'); host.replaceChildren(el('p', 'muted', 'Loading selected span…'));
+      host.hidden = false; host.setAttribute('aria-busy', 'true'); host.replaceChildren(el('p', 'muted', 'Loading selected span…'));
       const url = new URL(host.dataset.endpoint, location.href);
       new URL(location.href).searchParams.forEach((value, key) => { if (['trace', 'hide', 'hide_span'].includes(key)) url.searchParams.append(key, value); });
       url.searchParams.set('span', id); if (section) url.searchParams.set('section', section); url.searchParams.set('chunk', chunk);

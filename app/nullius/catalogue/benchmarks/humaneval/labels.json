@@ -173,7 +173,8 @@
         "HumanEval/163"
       ],
       "axes": [
-        "Coding"
+        "Software engineering",
+        "Execution"
       ]
     },
     {
@@ -182,8 +183,27 @@
         "6d43fb980f9fee3c892a914eda09951f772ad10d"
       ],
       "tasks": [
+        "HumanEval/3",
+        "HumanEval/4",
+        "HumanEval/5",
+        "HumanEval/9",
+        "HumanEval/10",
+        "HumanEval/16",
+        "HumanEval/36",
         "HumanEval/41",
-        "HumanEval/71"
+        "HumanEval/46",
+        "HumanEval/49",
+        "HumanEval/60",
+        "HumanEval/63",
+        "HumanEval/67",
+        "HumanEval/72",
+        "HumanEval/73",
+        "HumanEval/84",
+        "HumanEval/97",
+        "HumanEval/103",
+        "HumanEval/107",
+        "HumanEval/138",
+        "HumanEval/147"
       ],
       "axes": [
         "Reasoning"

@@ -28,6 +28,7 @@ from web import execute
 
 UNITS = ["t-0", "t-1", "t-2"]
 AGAIN = execution.Execution.again
+HOLDS = execution.Execution.holds
 
 
 def trial_name(k):
@@ -102,22 +103,6 @@ class RerunPage(unittest.TestCase):
                                                                                "Origin": "http://localhost"})
         self.addCleanup(r.close)
         return r
-
-    def test_each_row_has_a_tick_and_the_bar_the_rows_shown_the_count_and_the_button(self):
-        d = self.run_of()
-        self.open(d.parent)
-        html = self.page("/job/r1?view=results")
-        self.assertEqual(re.findall(r'<input class="pick-row" type="checkbox" value="([^"]+)"', html), [trial_name(k) for k in range(3)])
-        self.assertIn('<button class="fclear plain" id="pick-shown" type="button">Select the rows shown</button>', html)
-        self.assertIn('<span class="pick-n small muted" id="pick-count" aria-live="polite">0 chosen</span>', html)
-        self.assertIn('<button class="btn sm" id="rerun-open" type="button" aria-haspopup="dialog" disabled>Run selected again</button>', html)
-        # the filter the bar's button reads: each row's outcome, the tick inside it
-        self.assertRegex(html, r'<tr data-outcome="failed_verification"[^>]*data-trial="t-1__u0001"[^>]*>\s*<td><input class="pick-row"')
-        ask = text(html, r'<dialog class="std-how rerun-ask".*?</dialog>')
-        self.assertEqual(ask, "Run 0 tasks again On this machine, in this job: each result replaces the task's, and the earlier tries stay. "
-                              "Reason (optional) Cancel Run 0 tasks again")
-        self.assertIn('data-post="/job/r1/rerun"', html)
-        self.assertNotIn('id="rerun-why"', html)
 
     def test_run_selected_again_starts_it_where_the_job_ran_with_its_reason(self):
         d = self.run_of()
@@ -342,8 +327,8 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertEqual(text(html, r'<span class="cnt" id="trial-count">.*?</span>'), "5")
         self.assertEqual(text(html, r'<a class="fx" data-o="no_result".*?</a>'), "No result 3")
         rows = {n: text(html, rf'<tr data-outcome="no_result"[^>]*data-trial="{n}".*?</tr>') for n in waiting}
-        self.assertEqual(rows, {"t-2__u0002": "t-2 — No result begun, ended with none", "t-3__u0003": "t-3 — No result never run",
-                                "t-4__u0004": "t-4 — No result never run"})
+        self.assertEqual(rows, {"t-2__u0002": "t-2 – No result begun, ended with none", "t-3__u0003": "t-3 – No result never run",
+                                "t-4__u0004": "t-4 – No result never run"})
         self.assertIn('data-first="On this machine, in this job: a task with no result gets its first;', html)
         for n in waiting:                                                        # the question says "with no result"
             self.assertIn(f'value="{n}" data-first="none"', html)
@@ -352,6 +337,30 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertIn("--unit t-3__u0003 --unit t-1__u0001 --from-run", self.asked[-1][1]["script"])
         r = self.post("r1", {"trials": ["t-5__u0005"]})
         self.assertEqual((r.status_code, r.json["error"]), (400, "r1 holds no trial t-5__u0005"))
+
+    def test_a_job_whose_run_was_killed_is_finished_under_the_cap_it_had(self):
+        """No result.json, no job.end, its unit under way with no result: the page offers what the command takes,
+        under the cap its run said and what its ledger spent (``rerun.killed``), its config.json held here."""
+        self.stack.enter_context(patch.object(execution.Execution, "holds", HOLDS))
+        d = self.run_of()
+        os.remove(d / "result.json")
+        os.remove(d / trial_name(2) / "result.json")
+        writer = feed.Writer(str(d / "events.jsonl"), "r1")
+        writer.emit("job.start", n_total=3, tasks=UNITS, budget={"max_usd": 4.0})
+        for k in range(3):
+            writer.emit("trial.queued", trial_name(k), agent="fake", position=k)
+        led = ledger.Ledger.create(str(d / ".work" / "ledger" / "ledger.json"), 4.0)
+        led.settle(led.reserve(0.31)[0], 0.31)
+        self.open(d.parent)
+        html = self.page("/job/r1?view=results")
+        self.assertNotIn('id="rerun-why"', html)
+        self.assertEqual(text(html, r'<div class="sp cap-spent small muted" id="cap-spent">.*?</div>'), "$0.31 spent · Change")
+        self.assertEqual(text(html, r'<p class="small" id="rerun-budget">.*?</p>'), "Budget for the whole run: $4.00, $3.69 left.")
+        r = self.post("r1", {"trials": [trial_name(2)]})
+        self.assertEqual(r.status_code, 200, r.get_data(as_text=True))
+        self.assertIn(f"--unit {trial_name(2)} --from-run", self.asked[-1][1]["script"])
+        r = self.cap("r1", {"max_usd": "6"})
+        self.assertEqual((r.status_code, r.json["left_usd"]), (200, 5.69), r.get_data(as_text=True))
 
     def test_a_job_that_ran_on_a_host_is_finished_there(self):
         d = self.run_of(host="bench")
@@ -370,13 +379,14 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         top["reruns"] = [{"at": "2026-11-18T15:40:12+00:00", "finished_at": "2026-11-18T15:42:00+00:00", "trials": [trial_name(1), "t-3__u0003"],
                           "replaced": [{"trial": trial_name(1), "unit": "t-1", "try": 1, "was": {}, "now": {"reward": 1.0}}],
                           "begun": [{"trial": "t-3__u0003", "unit": "t-3", "now": {"reward": 0.0}}], "no_result": [trial_name(1)],
-                          "max_usd": None, "spent_usd": 0.0012}]
+                          "definitions_changed": ["benchmark", "participant"], "max_usd": None, "spent_usd": 0.0012}]
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
         html = self.page("/job/r1?view=results")
         self.assertEqual(text(html, r'<details id="reruns" open>.*?</details>'),
                          "Run later 1 2026-11-18 15:40Z t-1 no result → reward 1.0 try 1 t-3 first run → reward 0.0 "
-                         "2 tasks · $0.0012 spent")
+                         "2 tasks · $0.0012 spent · the benchmark's definition changed since the job ran"
+                         " · the participant's definition changed since the job ran")
 
     def capped(self, d, budget, reruns=None):
         top = json.loads((d / "result.json").read_text())
@@ -446,22 +456,23 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         self.assertEqual((self.tmp / "runs" / "r2" / "run.json").read_bytes(), replaced["r2"])
 
     @unittest.skipIf(os.geteuid() == 0, "root removes a folder whatever its mode")
-    def test_a_rerun_asked_while_a_delete_that_is_refused_holds_the_run_is_refused_at_once(self):
+    def test_a_rerun_asked_while_a_delete_that_is_refused_holds_the_profile_says_to_try_again(self):
         d = self.run_of()
         self.open(d.parent)
         self.stack.enter_context(patch.object(execution.Execution, "again", AGAIN))
-        runs, real, reached, go, got = self.tmp / "runs", execution._remove_run, threading.Event(), threading.Event(), {}
-        def paused(path):
+        runs, real, reached, go, got = self.tmp / "runs", execution.trash.move, threading.Event(), threading.Event(), {}
+        def paused(*a, **kw):
             reached.set(); go.wait(10)
-            return real(path)
+            return real(*a, **kw)
         runs.chmod(0o555); self.addCleanup(runs.chmod, 0o755)
-        with patch.object(execution, "_remove_run", paused):
+        with patch.object(execution.trash, "move", paused):
             deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
             deleter.start(); self.addCleanup(go.set); self.assertTrue(reached.wait(10))
             poster = threading.Thread(target=lambda: got.update(posted=self.post("r1", {"trials": [trial_name(0)]})))
             poster.start(); poster.join(5)
             self.assertFalse(poster.is_alive(), "the rerun waited for the delete")
-            self.assertEqual((got["posted"].status_code, got["posted"].json["error"]), (409, "r1 is being deleted: nothing was started"))
+            self.assertEqual(got["posted"].status_code, 503)
+            self.assertIn("busy with another change", got["posted"].json["error"])
             go.set(); deleter.join(10)
         self.assertEqual(got["stays"], ["r1"])
         self.assertFalse((runs / "r1" / "run-again-1.sh").exists())
@@ -472,14 +483,14 @@ tick().then(() => process.stdout.write(JSON.stringify(destination)));
         d = self.run_of()
         self.capped(d, {"max_usd": 4.0, "spent_usd": 0.31, "stopped": False, "cut_off": [], "not_run": []})
         self.open(d.parent)
-        runs, real = self.tmp / "runs", execution._remove_run
-        for mode, cap in ((0o555, "6"), (0o755, "7")):                          # the runs root refuses the removal, then lets it go
+        runs, real = self.tmp / "runs", execution.trash.move
+        for mode, cap in ((0o555, "6"), (0o755, "7")):                          # the runs root refuses the move, then lets it go
             reached, go, got = threading.Event(), threading.Event(), {}
-            def paused(path):
+            def paused(*a, **kw):
                 reached.set(); go.wait(10)
-                return real(path)
+                return real(*a, **kw)
             runs.chmod(mode); self.addCleanup(runs.chmod, 0o755)
-            with patch.object(execution, "_remove_run", paused):
+            with patch.object(execution.trash, "move", paused):
                 deleter = threading.Thread(target=lambda: got.update(execution.delete(["r1"], str(self.tmp / "ws"))))
                 deleter.start(); self.assertTrue(reached.wait(10))
                 poster = threading.Thread(target=lambda: got.update(posted=self.cap("r1", {"max_usd": cap})))

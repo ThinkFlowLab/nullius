@@ -53,6 +53,7 @@ import subprocess
 import textwrap
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from nullius import ondisk, paths
@@ -585,13 +586,14 @@ def load(env=None) -> Dict[str, dict]:
 def tested_at(at: Optional[str]) -> str:
     """A test's ``at`` in this machine's local time, as Settings shows it: UTC with ``Z``
     since ``version`` 1, local with no zone before it, shown as it was."""
+    from nullius.runs import parse
     if not at or not at.endswith("Z"):
-        return (at or "").replace("T", " ")
+        return parse.when(at)
     try:
         t = calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
-        return at.replace("T", " ")
-    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+        return parse.when(at)
+    return parse.when(datetime.fromtimestamp(t))
 
 
 @contextlib.contextmanager

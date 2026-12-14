@@ -22,14 +22,12 @@ from nullius.standard.contract import definitions
 
 FILE = "labels.json"
 SCHEMA = 1
-# The board's axes, as definitions.json defines them; it shows the last three capabilities and the last domain only
-# when asked.
+# The board's axes, as definitions.json defines them.
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "definitions.json"), encoding="utf-8") as _fh:
     _DEFINED = json.load(_fh)["axes"]
 CAPABILITIES = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "capabilities")
 DOMAINS = tuple(a for a in _DEFINED if _DEFINED[a]["family"] == "domains")
 DEFINITIONS = {a: _DEFINED[a]["definition"] for a in _DEFINED}
-HIDDEN = ("Reasoning", "Abstention", "Exactness", "Coding")
 FAMILIES = {"capabilities": CAPABILITIES, "domains": DOMAINS}
 AXES = CAPABILITIES + DOMAINS
 UNCHECKED = ("omit", "include")
@@ -69,9 +67,10 @@ class Labels:
         mapped = lambda at: {(c.dataset, unit) for c in self.copies if (version in c.checked) == at for unit, _ in c.tasks}
         return len(mapped(False) - mapped(True))
 
-    def unchecked(self, version: str) -> list:
-        """The ``tasks`` rules not checked at this version."""
-        return [r for r in self.rules if r.tasks is not None and version not in r.checked]
+    def unchecked(self, version: str) -> set:
+        """The task labels only rules not checked at this version give, each (dataset, unit, axis)."""
+        tasks = {(r.dataset, unit) for r in self.rules if r.tasks is not None and version not in r.checked for unit in r.tasks}
+        return {(d, unit, a) for d, unit in tasks for a in self.axes(version, d, unit, "include") - self.axes(version, d, unit)}
 
     def may(self, version: str, dataset: str | None = None, unchecked: str = "omit") -> frozenset:
         """Every axis a rule can give a task of this dataset at this version; None is any dataset."""

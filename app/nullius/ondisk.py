@@ -1,4 +1,4 @@
-"""A file written whole, a lock, a digest."""
+"""A file written whole, a lock, a digest, and the numbers a JSON file read back may hold."""
 from __future__ import annotations
 
 import contextlib
@@ -9,8 +9,21 @@ import stat
 import time
 import uuid
 
+WAIT = 1.0                                            # seconds one foreground sequence of locks waits, all of them together
+
 # a handle that searches a folder without reading it: a folder its writer cannot list (0300) is written all the same
 _SEARCH = getattr(os, "O_PATH", 0) or getattr(os, "O_SEARCH", 0) or os.O_RDONLY
+
+
+def _float(text: str):
+    x = float(text)
+    return x if x - x == 0 else None             # 1e999 reads as infinity
+
+
+# ``json.load``'s hooks for a file a run, a provider or a hand wrote: what is no number (NaN, Infinity), and a
+# number no page can print (a whole one past 19 digits, one past what a float holds), read as absent
+NUMBERS = {"parse_constant": lambda _: None, "parse_int": lambda text: int(text) if len(text) < 20 else None,
+           "parse_float": _float}
 
 
 def write_whole(path, data, mode=None) -> None:
@@ -58,16 +71,29 @@ def write_whole(path, data, mode=None) -> None:
             os.close(folder)
 
 
+class Busy(TimeoutError):
+    """A lock still held by another at the deadline."""
+
+
+def deadline(seconds=WAIT) -> float:
+    """The monotonic time by which a sequence of locks is had, shared by all of them."""
+    return time.monotonic() + seconds
+
+
 FIRST_WAIT = 1.0         # seconds an opener waits for a lock file made at this moment by another to get its mode
 
 
-def _lock_file(path) -> int:
+def _lock_file(path, deadline=None) -> int:
     """*path* open to write, as a lock wants it (NFS locks need a writable descriptor): a regular file, no link
     followed, never replaced nor removed. Made when missing, owner read and write whatever the umask; one of
-    this user's left without owner write (its maker stopped before setting its mode) gets it back, in place;
-    another refusal is tried again for a moment."""
+    this user's left without owner write (its maker stopped before setting its mode) gets it back, in place,
+    once; another refusal is tried again for a moment, no later than *deadline*."""
     until = time.monotonic() + FIRST_WAIT
+    until, repaired, again = until if deadline is None else min(until, deadline), False, False
     while True:
+        if again and deadline is not None and time.monotonic() >= deadline:   # before each retry: never had late
+            raise Busy(path)
+        again = True
         try:
             fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
             made = True
@@ -78,12 +104,15 @@ def _lock_file(path) -> int:
                 continue                              # gone since: made again
             except PermissionError:
                 st = os.lstat(path)
-                if stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o200:
+                if not repaired and stat.S_ISREG(st.st_mode) and st.st_uid == os.geteuid() and not st.st_mode & 0o200:
                     os.chmod(path, stat.S_IMODE(st.st_mode) | 0o200, follow_symlinks=False)
+                    repaired, again = True, False     # no wait in it: a caller with one try has it too
                     continue
                 if time.monotonic() >= until:
+                    if deadline is not None and until == deadline:
+                        raise Busy(path) from None
                     raise
-                time.sleep(0.005)
+                time.sleep(max(0, min(0.005, until - time.monotonic())))
                 continue
             made = False
         try:
@@ -99,13 +128,29 @@ def _lock_file(path) -> int:
 
 
 @contextlib.contextmanager
-def locked(path):
+def locked(path, deadline=None):
     """One holder of ``path`` at a time, across processes and threads. The file holds
-    nothing and is never a link or a special file."""
+    nothing and is never a link or a special file.
+
+    Without ``deadline`` it waits. With one, a monotonic time, it raises ``Busy`` once
+    that passes; one already past tries once. Locks nested under one deadline share
+    its wait, and the one that fails releases those taken before it."""
     import fcntl                                      # POSIX only: imported where the lock is taken
-    fd = _lock_file(os.fspath(path))
+    path = os.fspath(path)
+    fd = _lock_file(path, deadline)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        if deadline is None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        else:
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    pass
+                time.sleep(max(0, min(deadline - time.monotonic(), 0.01)))
+                if time.monotonic() >= deadline:      # checked before each retry: a late waiter never takes it
+                    raise Busy(path)
         try:
             yield
         finally:

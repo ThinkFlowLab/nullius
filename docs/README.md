@@ -25,7 +25,7 @@ Nullius runs AI evaluations on your machines and opens every score into the evid
 | --- | --- |
 | [Settings](settings/README.md) | Model and data providers, judges, custom keys, hosts |
 | [Benchmarks](benchmarks/supported/README.md) | Every benchmark, and how to add one |
-| [Agents](agents/supported/README.md) | Every agent, its proven ports, how to add one |
+| [Agents](agents/supported/README.md) | Every agent, its kit scores, how to add one |
 | [Modules](modules/supported/README.md) | Every Module, its port, how to add one |
 | [The standard](standard.md) | Ports, kits, setups, controls and proofs |
 | [CLI](cli/README.md) | Every command, by topic |

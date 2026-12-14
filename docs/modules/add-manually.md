@@ -53,6 +53,7 @@ Example: `app/nullius/catalogue/modules/mem0/capability.py` calls an upstream me
 | --- | --- |
 | Python packages | Pinned versions in `install.pip` |
 | A repository | `upstream.repository`, the full commit in `upstream.tested`, `install.project` in the checkout |
+| A wheel built here | `install.wheels`: `{"path": "dist/my_memory-0.1.0-py3-none-any.whl"}`, in the definition's folder |
 | Model calls | A relay [model configuration](../agents/add-manually.md#inspect-the-launch-configuration) |
 
 ```json title="capability.json · Mem0's Python dependencies (excerpt)"
@@ -91,12 +92,13 @@ Example: `app/nullius/catalogue/modules/mem0/capability.py` calls an upstream me
 | Rule | |
 | --- | --- |
 | The empty scaffold | Fails the recall checks |
-| Success | Passing checks write [proofs.json](../standard.md#what-is-proven), never by hand |
+| Scores | Kit scores go to [proofs.json](../standard.md#what-is-proven), never by hand |
 | Scale | Inspect the stored and recalled text before raising the limit |
 
 To contribute the entry to the bundled catalogue, copy its whole folder into
 `app/nullius/catalogue/modules/` in a source checkout, run the relevant suites
-and refresh `python3 app/tests/catalogue_docs.py --write`.
+and refresh `python3 app/tests/catalogue_docs.py --write`. An entry with a wheel
+built here stays in the user catalogue.
 
 !!! warning "Conformance and a benchmark make paid model calls"
     Each check and unit calls the model through the relay.

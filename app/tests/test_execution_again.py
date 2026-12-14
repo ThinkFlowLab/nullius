@@ -195,24 +195,23 @@ class Here(Base):
         self.assertIsNone(ex.refused("j1"))
         self.assertFalse(ex.never_ran("j1"))
 
-    def test_a_run_being_deleted_runs_nothing_again(self):
+    def test_a_rerun_started_while_delete_reads_the_run_refuses_the_delete(self):
         ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
         execution.EXECUTIONS[ex.id] = ex
-        gate, real, said = self.tmp / "go", execution._run_deletion, []
+        gate, real = self.tmp / "go", execution._run_deletion
         self.addCleanup(gate.write_text, "")
         def rerun_meanwhile(*a, **kw):
             found = real(*a, **kw)                                              # Rerun pressed once the delete found the run ended
-            try:
-                ex.again(part(f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
-            except ValueError as e:
-                said.append(str(e))
+            ex.again(part(f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
             return found
-        with mock.patch.object(execution, "_run_deletion", rerun_meanwhile):
-            execution.delete(["std-here"], str(self.tmp / "ws"), str(self.tmp / "runs"))
-        self.assertEqual((said, ex.state), (["std-here is being deleted: nothing was started"], "done"))
-        self.assertFalse(os.path.exists(ex.dir))
+        with mock.patch.object(execution, "_run_deletion", rerun_meanwhile), \
+                self.assertRaisesRegex(ValueError, r"^std-here is (preparing|running): stop it before you delete it$"):
+            execution.delete(["std-here"], str(self.tmp / "ws"), str(self.tmp / "runs"))     # checked again under the lock
+        self.assertTrue(os.path.isdir(ex.dir))
+        gate.write_text("")
+        self.assertEqual(self.wait(ex).state, "done", ex.lines)
 
-    def test_a_delete_over_a_run_another_delete_holds_lets_no_rerun_in(self):
+    def test_a_rerun_waits_for_a_delete_that_holds_the_profile_and_then_finds_the_run_deleted(self):
         ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
         execution.EXECUTIONS[ex.id] = ex
         gate = self.tmp / "go"
@@ -221,22 +220,42 @@ class Here(Base):
                               parts=[{"id": "slow", "label": "Slow", "script": f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"}])
         two = self.until(execution.Execution(slow, root=str(self.tmp / "runs"), key="sk-first-key-0001").start(), "running")
         execution.EXECUTIONS[two.id] = two
-        reached, go, real, released = threading.Event(), threading.Event(), execution._remove_run, []
-        def paused(path):
+        reached, go, real, released = threading.Event(), threading.Event(), execution.trash.move, []
+        def paused(*a, **kw):
             reached.set(); released.append(go.wait(10))
-            return real(path)
+            return real(*a, **kw)
         args = (str(self.tmp / "ws"), str(self.tmp / "runs"))
-        with mock.patch.object(execution, "_remove_run", paused):
+        with mock.patch.object(execution.trash, "move", paused):
             first = threading.Thread(target=execution.delete, args=(["std-here"], *args))
             first.start(); self.addCleanup(go.set)
-            self.assertTrue(reached.wait(10))                                   # Delete A, about to remove std-here
-            with self.assertRaises(ValueError):
+            self.assertTrue(reached.wait(10))                                   # Delete A, under the lock, about to move std-here
+            with self.assertRaisesRegex(ValueError, "std-two is running"):
                 execution.delete(["std-here", "std-two"], *args)                  # Delete B, over a launch with a running shard
-            with self.assertRaisesRegex(ValueError, "std-here is being deleted"):
-                ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
-            self.assertTrue(first.is_alive())                                     # refused while Delete A still holds it
+            with self.assertRaises(execution.ondisk.Busy):
+                ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})   # waits for A, then says to try again
+            self.assertTrue(first.is_alive())
             go.set(); first.join(10)
+        with self.assertRaisesRegex(ValueError, "std-here is being deleted"):
+            ex.again(part("true"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
         self.assertEqual((released, ex.state, os.path.exists(ex.dir), two.state), ([True], "done", False, "running"))
+
+    def test_a_stop_waits_for_a_hold_of_the_profile_and_is_never_told_busy(self):
+        gate = self.tmp / "go"
+        self.addCleanup(gate.write_text, "")
+        slow = execution.Plan(name="std-two", script="", runner="standard", model="m-1", key_var="OPENAI_API_KEY", url_var="",
+                              parts=[{"id": "slow", "label": "Slow", "script": f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"}])
+        ex = self.until(execution.Execution(slow, root=str(self.tmp / "runs"), key="sk-first-key-0001").start(), "running")
+        taken, release = threading.Event(), threading.Event()
+        def hold():                                                             # a Delete, between its look and its move
+            with execution.identity.held():
+                taken.set(); release.wait(10)
+        holder = threading.Thread(target=hold); holder.start(); self.addCleanup(release.set)
+        self.assertTrue(taken.wait(10))
+        with mock.patch.object(execution.ondisk, "deadline", lambda *a: 0.0):   # were Stop to ask for one, it is past
+            stop = threading.Thread(target=ex.stop); stop.start(); stop.join(0.3)
+            self.assertEqual((stop.is_alive(), ex.state), (True, "running"))
+            release.set(); stop.join(10)
+        self.assertEqual(self.wait(ex).state, "stopped", ex.lines)
 
     def test_a_rerun_that_found_its_run_before_the_delete_never_reaches_a_new_run_of_its_name(self):
         ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
@@ -249,35 +268,30 @@ class Here(Base):
         self.assertFalse((Path(new.dir) / "run-again-1.sh").exists())
         self.assertEqual(execution.recorded(new.dir)[0]["id"], new.id)
 
-    def test_a_delete_waiting_on_a_rerun_s_lock_finds_it_running(self):
+    def test_a_delete_waiting_on_a_rerun_s_hold_finds_it_running(self):
         ex = self.wait(execution.Execution(self.plan(), root=str(self.tmp / "runs"), key="sk-first-key-0001").start())
         execution.EXECUTIONS[ex.id] = ex
         gate = self.tmp / "go"
         self.addCleanup(gate.write_text, "")
-
-        class Seen:
-            """The run's lock, saying when the delete's thread asks for it."""
-            def __init__(self, lock):
-                self.lock, self.asked = lock, threading.Event()
-            def __enter__(self):
-                if threading.current_thread().name == "deleter":
-                    self.asked.set()
-                return self.lock.__enter__()
-            def __exit__(self, *a):
-                return self.lock.__exit__(*a)
-        ex._turn = seen = Seen(ex._turn)
-        said = []
+        asked, real_held = threading.Event(), execution.identity.held
+        def held(*a, **kw):
+            if threading.current_thread().name == "deleter":
+                asked.set()
+            return real_held(*a, **kw)
+        said, credentials = [], ex._credentials
+        def slow_credentials(*a, **kw):                                         # Rerun, inside its hold of the profile
+            deleter.start()
+            self.assertTrue(asked.wait(10), "the delete never asked for the profile's lock")
+            return credentials(*a, **kw)
         def deleting():
             try:
                 execution.delete(["std-here"], str(self.tmp / "ws"), str(self.tmp / "runs"))
             except ValueError as e:
                 said.append(str(e))
         deleter = threading.Thread(target=deleting, name="deleter")
-        with seen:                                                              # Rerun, holding the run's lock
+        with mock.patch.object(execution.identity, "held", held), mock.patch.object(ex, "_credentials", slow_credentials):
             ex.again(part(f"until [ -e {shlex.quote(str(gate))} ]; do sleep 0.02; done"), env={"OPENAI_API_KEY": "sk-first-key-0001"})
-            deleter.start()
-            self.assertTrue(seen.asked.wait(10), "the delete never asked for the run's lock")
-        deleter.join(10)
+            deleter.join(10)
         self.assertEqual(len(said), 1, said)
         self.assertRegex(said[0], r"^std-here is (preparing|running): stop it before you delete it$")
         self.assertTrue(os.path.isdir(ex.dir))
@@ -391,3 +405,4 @@ class OnHost(HostBase):
         self.assertEqual(ex.holds("std-host"), "bench no longer holds std-host: nothing was started")
         self.assertEqual([c for c, _ in self.calls if c[0] == "rsync" or "setsid" in c[-1]], [])
         self.assertIn('[ -f "$HOME/.nullius/runs/std-host/jobs/std-host/result.json" ]', self.ssh_commands()[0])
+        self.assertIn('[ -f "$HOME/.nullius/runs/std-host/jobs/std-host/config.json" ]', self.ssh_commands()[0])   # killed: rerun.killed

@@ -8,8 +8,8 @@ A unit's relay (``relay.Relay``) writes, beside its call record, under ``<record
   parts by hash), ``headers`` (the values of the headers sent, credentials left out) and ``reply`` (its
   status, whether it was streamed, its body as it arrived, as text);
 - ``parts.jsonl``: each distinct part once, ``{"sha256": ..., "part": ...}``. A part is one item of
-  ``messages`` or ``input``, one tool, or the system text (``system``, ``instructions``); its hash is the
-  sha256 of its JSON. Inside a part, an inline base64 picture is ``{"blob": sha256, "type": ..., "bytes":
+  ``messages``, ``input`` or Gemini's ``contents``, one tool, or the system text (``system``, ``instructions``,
+  Gemini's ``systemInstruction``); its hash is the sha256 of its JSON. Inside a part, an inline base64 picture is ``{"blob": sha256, "type": ..., "bytes":
   ..., "as": "data_url"|"base64"}`` and its bytes are in
 - ``blobs/<sha256>.<ext>``: each distinct picture once, as its bytes (png, jpeg, webp, gif).
 
@@ -49,8 +49,9 @@ MAX_MB = 256                                     # a unit's store, in millions o
 FOLDER = "exchanges"
 PARTS = "parts.jsonl"
 BLOBS = "blobs"
-# the fields of a request kept by part: a list's items each a part, a text one part
-PART_FIELDS = ("system", "instructions", "tools", "messages", "input")
+# the fields of a request kept by part: a list's items each a part, a text or an object one part. Google's API
+# takes its fields in either spelling: the system text's, the one top-level field the two spell apart, in both
+PART_FIELDS = ("system", "instructions", "systemInstruction", "system_instruction", "tools", "messages", "input", "contents")
 EXT = {"image/png": "png", "image/jpeg": "jpg", "image/jpg": "jpg", "image/webp": "webp", "image/gif": "gif"}
 _DATA_URL = re.compile(r"data:(image/(?:png|jpeg|jpg|webp|gif));base64,")
 _TEXT_DATA_URL = re.compile(r"data:(image/[^;,\s]+);base64,", re.IGNORECASE)
@@ -70,8 +71,8 @@ class Later(Missing):
 
 
 def _picture(text: str, media: Optional[str] = None, text_only: bool = False) -> Optional[tuple]:
-    """(type, bytes, form) of an inline picture: a data URL, or a Messages source's base64 ``data`` of
-    type ``media``. Whole mode requires the bytes to encode back to the original text."""
+    """(type, bytes, form) of an inline picture: a data URL, or a Messages source's or Gemini's inline base64
+    ``data`` of type ``media``. Whole mode requires the bytes to encode back to the original text."""
     if media is None:
         m = (_TEXT_DATA_URL if text_only else _DATA_URL).match(text)
         if not m:
@@ -96,6 +97,13 @@ def _picture(text: str, media: Optional[str] = None, text_only: bool = False) ->
     return kind, raw, form
 
 
+def _media(v: dict) -> Optional[str]:
+    """The type a block gives its base64 ``data``: a Messages source's ``media_type``, Gemini's inline ``mimeType``
+    (``mime_type``, as Google's own examples spell it)."""
+    said = v.get("media_type") if v.get("type") == "base64" else v.get("mimeType") or v.get("mime_type")
+    return said if isinstance(said, str) else None
+
+
 def _mark(found: dict, kind: str, raw: bytes, form: str) -> dict:
     h = hashlib.sha256(raw).hexdigest()
     found[h] = (kind, raw)
@@ -110,7 +118,7 @@ def _lift(v, found: dict, text_only: bool = False):
     if isinstance(v, list):
         return [_lift(x, found, text_only) for x in v]
     if isinstance(v, dict):
-        media = v.get("media_type") if v.get("type") == "base64" and isinstance(v.get("media_type"), str) else None
+        media = _media(v)
         out = {}
         for k, x in v.items():
             p = _picture(x, media, text_only) if media and k == "data" and isinstance(x, str) else None
@@ -162,11 +170,20 @@ def split(req: dict, found: dict, parts: dict, text_only: bool = False) -> dict:
             sent[k] = _lift(v, found, text_only)
         elif isinstance(v, list):
             sent[k] = {"parts": [_part(x, found, parts, text_only) for x in v]}
-        elif isinstance(v, str):
+        elif isinstance(v, (str, dict)):
             sent[k] = {"part": _part(v, found, parts, text_only)}
         else:
             sent[k] = {"as_sent": _lift(v, found, text_only)}
     return sent
+
+
+def part_hashes(v) -> Optional[List[str]]:
+    """The hashes a stored field names when it holds the store's own form (``{"parts": [...]}``, ``{"part": ...}``);
+    None for a value kept as it was. A store written before a field was a part field holds it so: Gemini's
+    ``systemInstruction``, whose own ``parts`` are no hashes."""
+    if isinstance(v, dict) and set(v) == {"parts"} and isinstance(v["parts"], list) and all(isinstance(h, str) for h in v["parts"]):
+        return v["parts"]
+    return [v["part"]] if isinstance(v, dict) and set(v) == {"part"} and isinstance(v["part"], str) else None
 
 
 def _part(x, found: dict, parts: dict, text_only: bool = False) -> str:
@@ -405,10 +422,9 @@ def rebuild(folder: str, line: dict, parts: Optional[Dict[str, dict]] = None) ->
 
     req = {}
     for k, v in line["sent"].items():
-        if k in PART_FIELDS and isinstance(v, dict) and set(v) == {"parts"}:
-            req[k] = [part(h) for h in v["parts"]]
-        elif k in PART_FIELDS and isinstance(v, dict) and set(v) == {"part"}:
-            req[k] = part(v["part"])
+        named = part_hashes(v) if k in PART_FIELDS else None
+        if named is not None:
+            req[k] = [part(h) for h in named] if "parts" in v else part(named[0])
         elif k in PART_FIELDS and isinstance(v, dict) and set(v) == {"as_sent"}:
             req[k] = _drop(v["as_sent"], picture)
         else:
@@ -440,10 +456,6 @@ def new_parts(line: dict, before: Optional[dict] = None) -> List[str]:
     """The parts call ``line`` holds that ``before``, the call before it, did not: their hashes, in the
     request's order."""
     def held(x):
-        out = []
-        for k, v in ((x or {}).get("sent") or {}).items():
-            if k in PART_FIELDS and isinstance(v, dict):
-                out += list(v.get("parts") or []) + ([v["part"]] if isinstance(v.get("part"), str) else [])
-        return out
+        return [h for k, v in ((x or {}).get("sent") or {}).items() if k in PART_FIELDS for h in part_hashes(v) or []]
     seen = set(held(before))
     return [h for h in held(line) if h not in seen]

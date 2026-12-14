@@ -89,9 +89,8 @@ def _collect_requests(
     """The calls to fold into, and the log request spans still to fold.
 
     A request already sitting under a call has been folded — by this function on
-    an earlier read, or by Harbor itself — and must not be folded again: a saved
-    view can be filtered again, which re-reads a document this has already seen,
-    and a second pass would rewrite the provenance of the first.
+    an earlier read, or by Harbor itself — and must not be folded again: a second
+    pass would rewrite the provenance of the first.
     """
     for raw in spans:
         if not isinstance(raw, dict):

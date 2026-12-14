@@ -98,8 +98,11 @@ class Proving(unittest.TestCase):
         d["benchmark"][0]["score"] = dict(d["benchmark"][0]["score"], judge={"model": "gpt-4o", "says": "yes or no"})
         with patch.object(recipe, "_all", lambda: d):
             got = recipe.proving("fakebench", stamp=STAMP, provider="openai", judge_model="gpt-5-mini")
+            unfit = recipe.proving("fakebench", stamp=STAMP, provider="anthropic")
         self.assertFalse(got["keyless"])
         self.assertIn("--provider openai --judge-model gpt-5-mini", got["script"])
+        # the judge speaks chat: a provider that serves none is refused before its run starts, as its command would refuse it
+        self.assertEqual((unfit["errors"], unfit["jobs"]), (["Anthropic does not serve what Fake bench's judge speaks: choose another provider."], []))
 
     def test_bad_choices_are_refused(self):
         self.assertTrue(recipe.proving("nope", stamp=STAMP)["errors"])
@@ -156,15 +159,18 @@ class FailedProof(unittest.TestCase):
 
 
 class AgentPage(unittest.TestCase):
-    def test_each_proof_carries_its_kit_and_an_older_kit_says_so(self):
+    def test_each_score_carries_its_kit_and_an_older_kit_says_so(self):
         a = dict(definitions.load("agent", FIX)[0][0])
-        a["proven"] = dict(a.get("proven") or {}, **{"agent.tools/v1": {"passed": "2/2", "on": "2026-01-02", "model": "m"}})
+        a["proven"] = dict(a.get("proven") or {}, **{"agent.tools/v1": {"passed": "2/2", "on": "2026-01-02", "model": "m"},
+                                                      "failed": {"agent.search/v1": {"passed": "1/3", "kit_version": 1}}})
         current = definitions.kit
         with patch.object(definitions, "kit", side_effect=lambda port:
                           dict(current(port), kit_version=2) if port == "agent.tools/v1" else current(port)):
             page = recipe._other_page(a)
-        self.assertEqual(page["proven"]["agent.tools/v1"]["kit"], 1)
-        self.assertEqual(page["proven"]["agent.tools/v1"]["older"], "proven on kit v1; kit v2 is current")
+        self.assertEqual((page["kits"]["agent.tools/v1"]["kit"], page["kits"]["agent.tools/v1"]["ok"]), (1, True))
+        self.assertEqual(page["kits"]["agent.tools/v1"]["recheck"], "scored on kit v1; kit v2 is current")
+        self.assertEqual((page["kits"]["agent.search/v1"]["passed"], page["kits"]["agent.search/v1"]["ok"]), ("1/3", False))
+        self.assertNotIn("agent.conversation/v1", page["kits"])                         # a kit it has not run: no score
 
 
 class Keyless(unittest.TestCase):

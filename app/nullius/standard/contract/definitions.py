@@ -9,16 +9,16 @@ An agent or a Module may hold several **versions** in its one file:
 ``versions`` maps each version to what differs in it - its ``upstream``
 (package, licence), ``install``, and optionally ``start``, ``model``, ``env``,
 ``options`` (added to the shared ones), ``fidelity``; ``default`` names the
-one offered when none is named. Generated ``proven`` records and flat
-participants' ``offers`` live beside it in ``proofs.json`` (``proofs``).
-Loading combines them before validation and resolution. Embedded evidence
+one offered when none is named. Generated ``proven`` records, each kit's last
+score (a failed one under ``proven.failed``), live beside it in ``proofs.json``
+(``proofs``). Loading combines them before validation and resolution. Embedded evidence
 in older definitions remains readable until a sibling proof file replaces it.
 What every version shares stays at the top. A version is named
 ``<key>@<version>`` (:func:`split`), and :func:`resolve` turns the file into
 one version's definition, as flat as a file without ``versions``: everything
 downstream - the matcher, a run, a kit - sees one version at a time, and a
-version offers exactly the ports it has proven. A file without ``versions``
-is one version, its ``upstream.version``.
+version offers every port it can be given (:func:`offers_of`), whatever its
+kits scored. A file without ``versions`` is one version, its ``upstream.version``.
 
 Each version is official or an experiment (:func:`origin_of`): another
 source, or someone's fixes (``upstream.origin``, ``upstream.fixes``).
@@ -77,8 +77,13 @@ dataset with its sha256. The placeholders a command may hold are named here
 An agent or a Module may have **options** (``options``): what a run may set
 of its own behaviour, each with its allowed values and a default that is the
 vendor's own, filled into its templates as ``{opt_<name>}`` (:func:`options_of`).
-An agent may name its own non-interactive command (``fidelity.command``), which
-``fidelity`` drives beside ACP to show both send the model the same requests.
+An agent's ``start`` is ``acp``, the command that speaks ACP; ``command``, its
+own CLI given ``{prompt}`` (with ``resume``, a later prompt of the same session,
+and ``{mcp}``, the session's MCP servers in a file: :func:`cli_ports`); or both,
+a run then choosing one by the option ``way`` (:func:`by_way`), each way with
+its own kit scores - the CLI's under ``proven.cli``. ``fidelity`` drives its CLI
+(``start.command``, else ``fidelity.command``) beside ACP to show whether both
+send the model the same requests.
 
 A benchmark may bring its **own agents**: ``agents.json`` beside its
 ``standard.json``, keyed JSON whose ``agents`` are agent definitions that start
@@ -149,6 +154,10 @@ KINDS = {
 # {here} is the definition's folder, {install} the folder its packages were
 # installed into, {prompt} the unit's prompt (a command-template agent only).
 SLOTS = {"here", "install", "prompt"}
+# An agent's CLI (start.command, start.resume) may also name {mcp}: a JSON file of its session's MCP servers.
+CLI_SLOTS = SLOTS | {"mcp"}
+# How a run drives an agent whose start names both (the option ``way``, :func:`by_way`): ACP, or its own CLI.
+WAYS = ("acp", "cli")
 _WORD = re.compile(r"^(?:[A-Za-z0-9_./:=@+-]|\{[a-z]+\})+$")
 _SLOT = re.compile(r"\{([a-z]+)\}")
 # An install command may name extras (path[extra,other]) or an archive version containing ~.
@@ -160,12 +169,13 @@ _COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _HTTPS = re.compile(r"^https://[A-Za-z0-9.-]+(?:/[A-Za-z0-9_.%@+-]+)+$")
 _RELATIVE = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*$")
+_WHEEL = re.compile(r"^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.+-]*\.whl\Z")     # relative; + as a local version has one
 _NPM = re.compile(r"^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*@[0-9][A-Za-z0-9.+-]*$")
 _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
 FAMILIES = ("agent", "module")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
-APIS = ("chat", "responses", "messages")
+APIS = ("chat", "responses", "messages", "gemini")
 SCORES = ("pass", "score")
 # What may cut an agent's work on a unit short and still leave it scored, for a benchmark that says so
 # (``limits.scored_cuts``): the agent's time, the run's cap on its model calls, and the benchmark's own loop
@@ -181,8 +191,27 @@ SETUPS = ("original", "model")
 
 
 def setup_label(bench, which):
-    """The catalogue has one upstream procedure; model choice is independent."""
-    return "Original"
+    """What the upstream procedure runs, independently of its model and driver method."""
+    original = (bench.get("setups") or {}).get("original") or {}
+    kind = setup_kind(bench)
+    if kind == "agent":
+        return original.get("reference_agent") or "Benchmark agent"
+    return "Model only" if kind == "model" else "Benchmark pipeline"
+
+
+def setup_kind(bench):
+    """Unclassified custom procedures remain pipelines; a named reference agent is explicit."""
+    original = (bench.get("setups") or {}).get("original") or {}
+    return original.get("answerer") or ("agent" if original.get("reference_agent") else "pipeline")
+
+
+EVALUATES = {"model": "Models", "agent": "Agents", "module": "Modules"}
+
+
+def evaluation_kind(bench):
+    """The catalogue's subject; compatibility still follows the benchmark's port family."""
+    family = bench.get("family") or "agent"
+    return "model" if family == "agent" and setup_kind(bench) == "model" else family
 
 
 # The bound a control is held to unless it says otherwise: the null run reaches nothing, the reference everything.
@@ -197,7 +226,7 @@ _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")
 _VERSION = re.compile(r"^[0-9A-Za-z][0-9A-Za-z.+_-]{0,39}$")
 # What a version may say for itself; the rest of the file is shared.
-VERSIONED = ("upstream", "install", "start", "model", "env", "options", "caches", "fidelity", "proven")
+VERSIONED = ("upstream", "install", "start", "lacks", "model", "env", "options", "caches", "fidelity", "proven", "was")
 MAX_RETRIES = 9                        # the most retries of a failed attempt (runner.retries, cli run --retries)
 # What a benchmark's version may say for itself: its data, its driver, how it scores, who plays its user, its environments.
 BENCH_VERSIONED = ("upstream", "datasets", "files", "driver", "mcp_servers", "score", "simulator", "limits", "controls", "environments",
@@ -249,18 +278,22 @@ def versions(d: dict) -> List[str]:
 def resolve(d: dict, version: Optional[str] = None) -> Optional[dict]:
     """One version of ``d`` as a flat definition: the shared fields, then the
     version's own (its ``upstream`` over the shared one, ``upstream.version``
-    set), ``proven`` its own and ``offers`` the ports it proved. It carries
+    set), ``proven`` its own and ``offers`` the ports it can be given (:func:`offers_of`). It carries
     ``_version``, ``_versions``, ``_default`` and ``_ref`` (what names it).
     None for a version the file does not have."""
     vs = d.get("versions")
     if not isinstance(vs, dict) or not vs:
         v = versions(d)[0]
-        if version not in (None, v):
+        if version not in (None, v) and version not in (d.get("was") or []):
             return None
-        return dict(d, _version=v, _versions=[v], _default=v, _ref=d.get("key"))
+        flat = dict(d, _version=v, _versions=[v], _default=v, _ref=d.get("key"))
+        if d.get("schema") != KINDS["benchmark"]["schema"]:
+            flat["offers"] = offers_of(flat)
+        return _with_way(flat)
     v = version or d.get("default")
-    if v not in vs and version:                         # its name as pages show it (``main``), when one version has it
-        named = [x for x in vs if isinstance(vs[x], dict) and version_name(dict(d, upstream=_version_upstream(d, x), _version=x)) == version]
+    if v not in vs and version:                         # its name as pages show it (``main``), or one it had (``was``), when one version has it
+        named = [x for x in vs if isinstance(vs[x], dict) and (version in (vs[x].get("was") or [])
+                                                               or version_name(dict(d, upstream=_version_upstream(d, x), _version=x)) == version)]
         v = named[0] if len(named) == 1 else v
     if v not in vs or not isinstance(vs[v], dict):
         return None
@@ -275,10 +308,90 @@ def resolve(d: dict, version: Optional[str] = None) -> Optional[dict]:
     out["upstream"] = _version_upstream(d, v)
     out["proven"] = dict(block.get("proven") or {})
     if not bench:                                                     # a benchmark offers nothing: it needs
-        out["offers"] = [p for p in ports.PORTS if p in out["proven"]]
+        out["offers"] = offers_of(out)
     every = {x: dict(d, upstream=_version_upstream(d, x), _version=x) for x in vs if isinstance(vs[x], dict)}
-    return dict(out, _version=v, _versions=list(vs), _default=d.get("default"), _ref=f"{d.get('key')}@{v}",
-                _labels={x: version_label(e) for x, e in every.items()}, _origins={x: origin_of(e) for x, e in every.items()})
+    return _with_way(dict(out, _version=v, _versions=list(vs), _default=d.get("default"), _ref=f"{d.get('key')}@{v}",
+                          _labels={x: version_label(e) for x, e in every.items()}, _origins={x: origin_of(e) for x, e in every.items()}))
+
+
+def both_ways(start) -> bool:
+    return isinstance(start, dict) and "acp" in start and "command" in start
+
+
+def _way_option() -> dict:
+    return {"label": "Interface", "summary": "Over ACP or through its CLI; each way scored apart.", "values": list(WAYS), "names": {"acp": "ACP", "cli": "CLI"}, "default": "acp"}
+
+
+def _with_way(d: dict) -> dict:
+    """An agent whose start names both ACP and its CLI, with the option ``way`` first: how a run drives it."""
+    if not both_ways(d.get("start")):
+        return d
+    rest = {k: v for k, v in d["options"].items() if k != "way"} if isinstance(d.get("options"), dict) else {}
+    return dict(d, options={"way": _way_option(), **rest})
+
+
+def by_way(d: dict, way: Optional[str] = None) -> dict:
+    """An agent whose start names both ACP and its CLI as a run of ``way`` drives it (ACP by default): its start
+    that way alone, the ports that way can be given and that way's kit scores, the CLI's under ``proven.cli``.
+    A CLI is ``_way`` ``cli``. Any other definition, or one already of a way, as it is."""
+    st = d.get("start")
+    if not both_ways(st):
+        return d
+    if (way or "acp") != "cli":
+        return dict(d, start={"acp": st["acp"]})
+    cli = {k: v for k, v in st.items() if k != "acp"}
+    return dict(d, start=cli, proven=dict((d.get("proven") or {}).get("cli") or {}), offers=offers_of(dict(d, start=cli)), _way="cli")
+
+
+def offers_of(d: dict) -> List[str]:
+    """The ports ``d`` can be given, from how Nullius talks to it, whatever its kits scored: over ACP every port of
+    the agent family (a session's directory, its MCP servers and as many prompts as it takes carry them all);
+    through its CLI alone, those :func:`cli_ports` lists; either way, less those its ``lacks`` names for that way,
+    which its own code drops (an adapter that never passes MCP servers on); a benchmark's own agent none, its driver
+    runs it. A Module, the ports of its kind."""
+    if d.get("_kind") == "module" or str(d.get("schema", "")) == KINDS["module"]["schema"]:
+        return [p for p in ports.PORTS if ports.family(p) == "module" and p.split(".", 1)[1].split("/")[0] == d.get("kind")]
+    st = d.get("start") or {}
+    way = "acp" if "acp" in st else "cli" if "command" in st else None
+    if way is None:
+        return []
+    can = [p for p in ports.PORTS if ports.family(p) == "agent"] if way == "acp" else cli_ports(st)
+    lacks = d.get("lacks") if isinstance(d.get("lacks"), dict) else {}
+    gone = lacks.get(way) if isinstance(lacks.get(way), list) else []
+    return [p for p in can if p not in gone]
+
+
+def _lacks(d: dict) -> List[str]:
+    """``lacks``: for a way its start names, the agent ports that way cannot be given, as its own code shows."""
+    lacks, st = d.get("lacks"), d.get("start") or {}
+    if lacks is None:
+        return []
+    has = {"acp": "acp" in st, "cli": "command" in st}
+    ok = isinstance(lacks, dict) and all(                 # {} or an empty list: a version that clears a shared one
+        has.get(w) and isinstance(ps, list) and len(set(map(str, ps))) == len(ps)
+        and all(isinstance(p, str) and ports.known(p) and ports.family(p) == "agent" for p in ps) for w, ps in lacks.items())
+    return [] if ok else ["lacks: {way: the agent ports that way cannot be given, each once}, for a way its start names "
+                          "(acp, cli); {} clears a shared one"]
+
+
+def through(d: dict) -> dict:
+    """What a proof of ``d`` made over ACP records of the adapter it went through (``upstream.adapter``),
+    ``{"adapter": version}``, so a score through another adapter asks to be run again (:func:`recheck`); {} for
+    any other run."""
+    a = (d.get("upstream") or {}).get("adapter")
+    return {"adapter": str(a["version"])} if isinstance(a, dict) and a.get("version") and "acp" in (d.get("start") or {}) else {}
+
+
+def cli_ports(start: dict) -> List[str]:
+    """The ports an agent's CLI (``start.command``) can serve: one prompt and its answer; the session's MCP
+    servers - its tools, a browser's, a desktop's - when each of its commands takes the ``{mcp}`` file; a
+    conversation when it can give a later prompt to the same session (``start.resume``)."""
+    cmds = [start.get(k) or [] for k in ("command", "resume") if k in start]
+    mcp = all(any("{mcp}" in w for w in c if isinstance(w, str)) for c in cmds)
+    can = {"agent.task/v1", "agent.workspace/v1", "agent.search/v1"}
+    can |= {"agent.tools/v1", "agent.browser/v1", "agent.computer/v1"} if mcp else set()
+    can |= {"agent.conversation/v1"} if "resume" in start else set()
+    return [p for p in ports.PORTS if p in can]
 
 
 def _version_upstream(d: dict, v: str) -> dict:
@@ -350,9 +463,9 @@ def version_of(d: dict) -> Optional[str]:
 def find(others: List[dict], ref: str) -> Optional[dict]:
     """Among resolved definitions, the one ``ref`` names: ``key@version``, a
     bare key for its default version, or ``key@name`` for the one version so
-    named (``version_name``)."""
+    named (``version_name``) or once named (``was``)."""
     key, name = split(ref)
-    named = [o for o in others if name and o["key"] == key and version_name(o) == name]
+    named = [o for o in others if name and o["key"] == key and (version_name(o) == name or name in (o.get("was") or []))]
     return next((o for o in others if o.get("_ref") == ref), None) or \
         next((o for o in others if o["key"] == ref and o.get("_version") == o.get("_default")), None) or \
         (named[0] if len(named) == 1 else None)
@@ -360,8 +473,10 @@ def find(others: List[dict], ref: str) -> Optional[dict]:
 
 def job_word(d: dict) -> str:
     """The resolved definition as a word of a job's name: its key, and its
-    version when the file has ``versions`` (``codex-2.2.2``)."""
-    return f"{d['key']}-{d['_version']}" if "@" in str(d.get("_ref") or "") else d["key"]
+    version when the file has ``versions`` (``codex-2.2.2``), and ``cli`` when
+    its CLI runs it (:func:`by_way`)."""
+    word = f"{d['key']}-{d['_version']}" if "@" in str(d.get("_ref") or "") else d["key"]
+    return word + ("-cli" if d.get("_way") == "cli" else "")
 
 
 def _in_home(path) -> bool:
@@ -422,7 +537,9 @@ def _install(d: dict, where: str = "install") -> List[str]:
     upstream as a Python project (``project``, a folder of the repository at
     ``upstream.tested``, with ``extras``), on a ``python`` of its own;
     ``wheels`` for a wheel served by URL only (a model package), each pinned by
-    its sha256 and resolved with ``pip``; ``indexes`` for packages served elsewhere (installed first, so the
+    its sha256, or, an agent's or a Module's, one in the definition's folder (``path``: a candidate built there,
+    the file itself and no link), each resolved with ``pip``;
+    ``indexes`` for packages served elsewhere (installed first, so the
     project's resolution keeps them; each a name, or a name pinned), and ``prefetch``, models fetched from
     the Hugging Face hub at install time so a run needs no network for them;
     ``locked``, the project's own lock file (``uv.lock``) installed as its
@@ -485,10 +602,22 @@ def _install_block(d: dict, inst: dict) -> List[str]:
         if not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not x.get("packages") \
                 or any(not _PKG.match(str(p)) for p in x.get("packages") or []):
             bad.append(f"install.indexes[{i}]: {{url: https, packages: [names]}}")
+    # a wheel of the folder is the candidate an agent or a Module is: its job records it. A driver's is pinned by its sha256
+    own, here = d.get("_kind") != "driver", d.get("_here")
     for i, x in enumerate(inst.get("wheels") or []):
-        if not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not str(x.get("url")).endswith(".whl") \
-                or not _SHA256.match(str(x.get("sha256", ""))):
-            bad.append(f"install.wheels[{i}]: {{url: https, a .whl, sha256: the file's}}")
+        if own and isinstance(x, dict) and set(x) == {"path"} and isinstance(x["path"], str) and _WHEEL.match(x["path"]):
+            parts = x["path"].split("/")
+            if here and not os.path.isfile(os.path.join(here, x["path"])):
+                bad.append(f"install.wheels[{i}]: {x['path']} is not in the definition's folder")
+            elif here and any(os.path.islink(os.path.join(here, *parts[:n + 1])) for n in range(len(parts))):
+                bad.append(f"install.wheels[{i}]: {x['path']} is a link: put the file itself in the definition's folder")
+        elif not isinstance(x, dict) or not _HTTPS.match(str(x.get("url", ""))) or not str(x.get("url")).endswith(".whl") \
+                or not _SHA256.match(str(x.get("sha256", ""))) or "path" in x:
+            bad.append(f"install.wheels[{i}]: {{url: https, a .whl, sha256: the file's}}"
+                       + (", or {path: a .whl in the definition's folder}" if own else ""))
+    named = [str(x.get("path") or x.get("url")).rsplit("/", 1)[-1] for x in inst.get("wheels") or [] if isinstance(x, dict)]
+    for name in sorted({n for n in named if named.count(n) > 1}):
+        bad.append(f"install.wheels: {name} twice: the install keeps one file a name")
     for m in inst.get("prefetch") or []:
         if not _HF.match(str(m)):
             bad.append(f"install.prefetch: {m!r} is not a hub model id (owner/name)")
@@ -798,6 +927,13 @@ def vm_memory_gb(bench: dict, values: dict) -> float:
                 for n, v in values.items() if _when_applies(opts.get(n, {}).get("when") or {}, opts, values)] or [0])
 
 
+def needs_container(bench: dict) -> bool:
+    """Whether every unit an agent or a Module runs needs a container: the benchmark declares environments and
+    none says ``local_ok``. On local processes each would be recorded as not run."""
+    envs = (bench.get("environments") or {}).values()
+    return bool(envs) and not any(e.get("local_ok") for e in envs)
+
+
 def boots_vms(bench: dict) -> bool:
     """Whether each unit boots a VM of its own on the machine its driver runs on: a Where option of the
     benchmark has a value that declares one (``needs.<value>.vm``)."""
@@ -819,22 +955,24 @@ def options_of(d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
     return {n: given.get(n, o.get("default")) for n, o in opts.items()}, bad
 
 
-def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
+def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None, held: Optional[dict] = None) -> Tuple[dict, List[str]]:
     """:func:`options_of` for a run of ``bench``: an agent that has an option the benchmark sets for every
-    agent (``agent_options``, as its rules require) runs with that value; another value given is refused."""
+    agent (``agent_options``, as its rules require) runs with that value; another value given is refused.
+    ``held``: what the run itself sets the same way, by who sets it (``{"--network model": {"web_tools": "off"}}``)."""
     vals, bad = options_of(d, given)
     if d.get("_kind") != "agent":
         return vals, bad
     opts, given = d.get("options") or {}, given or {}
-    for n, v in (bench.get("agent_options") or {}).items():
-        if n not in opts:
-            continue                                     # it has no such setting: nothing of it to set
-        if given.get(n, v) != v:
-            bad.append(f"{bench.get('label') or bench.get('key')} runs every agent with {n}={v}, not {given[n]}")
-        why = option_problem(opts[n], v)
-        if why:
-            bad.append(f"option {n}: {why}, and {bench.get('label') or bench.get('key')} runs every agent with {n}={v}")
-        vals[n] = v
+    for who, fixed in ((bench.get("label") or bench.get("key"), bench.get("agent_options") or {}), *(held or {}).items()):
+        for n, v in fixed.items():
+            if n not in opts:
+                continue                                     # it has no such setting: nothing of it to set
+            if given.get(n, v) != v:
+                bad.append(f"{who} runs every agent with {n}={v}, not {given[n]}")
+            why = option_problem(opts[n], v)
+            if why:
+                bad.append(f"option {n}: {why}, and {who} runs every agent with {n}={v}")
+            vals[n] = v
     return vals, bad
 
 
@@ -931,15 +1069,27 @@ def _upstream(u) -> List[str]:
         bad.append(f"upstream.origin: one of {catalog.ORIGINS}")
     if not u.get("license"):
         bad.append("upstream.license: say it, or 'unknown'")
+    a = u.get("adapter")
+    if a is not None and not (isinstance(a, dict) and set(a) == {"package", "version", "license"} and _PACKAGE.match(str(a["package"]))
+                              and _VERSION.match(str(a["version"])) and isinstance(a["license"], str) and a["license"].strip()):
+        bad.append("upstream.adapter: {package, version, license}, the ACP adapter its ACP side runs through")
     return bad
 
 
+def _was(was, taken) -> List[str]:
+    """``was``: the names a version had before, so a reference under one still finds it; never one it has now."""
+    if was is None:
+        return []
+    if not (isinstance(was, list) and all(isinstance(x, str) and _VERSION.match(x) for x in was)):
+        return ["was: a list of the versions it was named before"]
+    return [f"was: {x} names a version already" for x in was if x in taken]
+
+
 def _proven(d) -> List[str]:
-    offers, proven = d.get("offers") or [], d.get("proven") or {}
-    if not isinstance(proven, dict):
+    proven = d.get("proven") or {}
+    if not isinstance(proven, dict) or not isinstance(proven.get("failed", {}), dict):
         return ["proven: an object, written by the conformance run"]
-    return [f"offers {p}, which has no conformance record (proven): run the kit"
-            for p in offers if p not in proven]
+    return []
 
 
 def _versioned(d: dict, kind: str) -> List[str]:
@@ -958,6 +1108,8 @@ def _versioned(d: dict, kind: str) -> List[str]:
     if d.get("default") not in vs:
         bad.append(f"default: one of the versions ({', '.join(vs)})")
     per = {}
+    former = [x for b in vs.values() if isinstance(b, dict) and isinstance(b.get("was"), list) for x in b["was"]]
+    bad += [f"versions: {x} names a version already, or two (was)" for x in sorted(set(former)) if x in vs or former.count(x) > 1]
     for v, block in vs.items():
         if not _VERSION.match(str(v)):
             bad.append(f"versions: {v!r} is not a version (letters, digits, . + _ -)")
@@ -1227,6 +1379,14 @@ def judge_of(bench: dict, dataset: Optional[dict] = None) -> Optional[dict]:
     return ((dataset or {}).get("judge") or judge) if judge else None
 
 
+def simulator_of(bench: dict, dataset=None) -> Optional[dict]:
+    """The official simulated user of a benchmark whose user a model plays, on one of its datasets (a dataset or its
+    id): None on one its ``simulator.datasets`` leaves out. No dataset: the benchmark's, whichever dataset calls it."""
+    sim = bench.get("simulator")
+    ds = dataset.get("id") if isinstance(dataset, dict) else dataset
+    return sim if sim and (not ds or "datasets" not in sim or ds in sim["datasets"]) else None
+
+
 def environment_of(bench: dict, unit_setup: Optional[dict], dataset: Optional[dict] = None) -> Tuple[Optional[str], Optional[dict]]:
     """The environment a unit runs in: the one its setup names
     (``environment``), else its dataset's default, else none - the base image.
@@ -1381,7 +1541,11 @@ def _setups(s) -> List[str]:
             bad.append(f"{w}.summary: what runs, in a sentence")
         allowed = {"summary"}
         if k == "original":
-            allowed |= {"models", "default", "served_as", "providers", "side_models", "units", "turn_seconds", "paper", "comparable", "reference_agent", "apis"}
+            allowed |= {"models", "default", "served_as", "providers", "side_models", "units", "turn_seconds", "paper", "comparable", "reference_agent", "apis", "answerer"}
+            if "answerer" in x and x["answerer"] not in ("model", "agent", "pipeline"):
+                bad.append(f"{w}.answerer: model, agent or pipeline")
+            if x.get("reference_agent") and x.get("answerer", "agent") != "agent":
+                bad.append(f"{w}.answerer: a reference_agent requires agent")
             if "reference_agent" in x and (not isinstance(x["reference_agent"], str) or not x["reference_agent"].strip()):
                 bad.append(f"{w}.reference_agent: the upstream agent's display name")
             models = x.get("models")
@@ -1406,8 +1570,8 @@ def _setups(s) -> List[str]:
                         for p, n in v.items())) for m, v in sa.items()):
                 bad.append(f"{w}.served_as: {{one of its models: a name, or {{provider: exact served name}}}}")
             pv = x.get("providers")
-            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "custom") and isinstance(v, str) for p, v in pv.items()):
-                bad.append(f"{w}.providers: {{openrouter|openai|anthropic|custom: the prefix its models' names carry there}}")
+            if not isinstance(pv, dict) or not pv or not all(p in ("openrouter", "openai", "anthropic", "google", "custom") and isinstance(v, str) for p, v in pv.items()):
+                bad.append(f"{w}.providers: {{openrouter|openai|anthropic|google|custom: the prefix its models' names carry there}}")
             ap = x.get("apis", ["chat"])
             if not isinstance(ap, list) or not ap or any(a not in APIS for a in ap):
                 bad.append(f"{w}.apis: some of {APIS}, what its code speaks (default chat)")
@@ -1548,7 +1712,8 @@ def setup(bench: dict, which: str, model: str = "", provider: str = "", agent: s
     if family:
         return None, f"{mine['label']}'s code sends what {family} models refuse: {model} is one"
     units = orig.get("units") or bench.get("units") or {"noun": "unit", "nouns": "units"}
-    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": apis_of(bench, mine)}, "key": which, "label": f"{bench['label']} {setup_label(bench, which).lower()}",
+    return {**({"agent": mine["key"]} if mine else {}), "model": {"side_models": side, "apis": apis_of(bench, mine)}, "key": which,
+            "label": mine["label"] if mine else setup_label(bench, which), "answerer": orig.get("answerer") or ("agent" if mine else setup_kind(bench)),
             "summary": x["summary"], "asked": asked, "sent": sent, "units": units, "comparable": which == "original" and comparable(x, model),
             "turn_seconds": orig.get("turn_seconds"), "upstream": {}, "_kind": "upstream", "_ref": which,
             "_here": bench.get("_here", "")}, ""
@@ -1778,6 +1943,7 @@ def problems(d: dict, kind: str) -> List[str]:
     if "company" in d and (kind != "agent" or not isinstance(d["company"], str) or not d["company"].strip()):
         bad.append("company: nonempty text on an agent definition")
     bad += _upstream(d.get("upstream"))
+    bad += _was(d.get("was"), versions(d))
     if kind == "benchmark":
         if d.get("family") not in FAMILIES:
             bad.append(f"family: one of {FAMILIES}")
@@ -1924,6 +2090,11 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("simulator: only a benchmark that needs agent.conversation/v1 or agent.computer/v1 has a user to simulate")
             elif "agent.conversation/v1" not in needs and not (d.get("driver") or {}).get("task_given"):
                 bad.append("simulator: a desktop benchmark needs driver.task_given to receive its route")
+            elif "datasets" in sim and (not isinstance(sim["datasets"], list) or not sim["datasets"]
+                                       or not all(isinstance(x, str) for x in sim["datasets"]) or len(set(sim["datasets"])) < len(sim["datasets"])
+                                       or not set(sim["datasets"]) <= {
+                    x.get("id") for x in (ds if isinstance(ds, list) else []) if isinstance(x, dict)}):
+                bad.append("simulator.datasets: the ids of the datasets whose user it plays, each once; omitted, every dataset's")
             bad += _served_as("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)
@@ -1949,22 +2120,24 @@ def problems(d: dict, kind: str) -> List[str]:
             if isinstance(d["prepare"], dict):
                 bad += _command("prepare.run", d["prepare"].get("run"), {"here", "install"})
         st = d.get("start") or {}
-        if ("acp" in st) == ("command" in st):
-            bad.append("start: acp or command, one of them")
-        elif "acp" in st:
+        if "acp" not in st and "command" not in st:
+            bad.append("start: acp, command (its own CLI), or both")
+        if "acp" in st:
             bad += _command("start.acp", st["acp"], {"here", "install"})
-        else:
-            bad += _command("start.command", st["command"])
-            if not any("{prompt}" in w for w in st.get("command") or []):
-                bad.append("start.command: carries {prompt}")
-            extra = [p for p in d.get("offers") or [] if p not in ("agent.task/v1", "agent.workspace/v1", "agent.search/v1")]
-            if extra:
-                bad.append(f"offers: a command agent can offer only agent.task/v1, agent.workspace/v1 and agent.search/v1, not {extra}")
-        bad += _ports("offers", d.get("offers") or [], "agent")
+        if "resume" in st and "command" not in st:
+            bad.append("start.resume: a later prompt to the session of start.command, which it has not")
+        for k in ("command", "resume") if "command" in st else ():
+            if k in st:
+                bad += _command(f"start.{k}", st[k], CLI_SLOTS)
+                if not any("{prompt}" in w for w in st.get(k) or [] if isinstance(w, str)):
+                    bad.append(f"start.{k}: carries {{prompt}}")
+        if "way" in (d.get("options") or {}) and (not both_ways(st) or d["options"]["way"] != _way_option()):
+            bad.append("options.way: Nullius's own, for an agent whose start names both acp and command")
         only = d.get("only_for")
         if only is not None and (not isinstance(only, list) or not only or len(set(map(str, only))) != len(only)
                                  or not all(isinstance(k, str) and _KEY.match(k) for k in only)):
             bad.append("only_for: the keys of the benchmarks it is the reference agent of, each once")
+        bad += _lacks(d)
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))
@@ -1983,7 +2156,6 @@ def problems(d: dict, kind: str) -> List[str]:
         if not _KEY.match(str(d.get("kind", ""))):
             bad.append("kind: what kind of Module (memory, ...)")
         bad += _command("start.command", (d.get("start") or {}).get("command"), {"here", "install"})
-        bad += _ports("offers", d.get("offers") or [], "module")
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))
@@ -1991,9 +2163,6 @@ def problems(d: dict, kind: str) -> List[str]:
         bad += _caches(d)
         if d.get("model") is not None:                 # a Module that calls a model of its own: the relay, as an agent's
             bad += _model(d["model"], d.get("_here"))
-        for p in d.get("offers") or []:
-            if ports.known(p) and p.split(".", 1)[1].split("/")[0] != d.get("kind"):
-                bad.append(f"offers {p}, which is not a port of its kind ({d.get('kind')})")
     return bad
 
 
@@ -2206,6 +2375,12 @@ def _load(kind: str, root: Optional[str], every: bool) -> Tuple[List[dict], List
     return out, bad
 
 
+def refused(kind: str, ref: str, root: Optional[str] = None) -> List[str]:
+    """Why the entry ``ref`` names is left out: :func:`load`'s errors about it. [] when it is not there, or loads."""
+    start = f"{said(kind)} {split(ref)[0]}: "
+    return [why for why in load(kind, root, every=True)[1] if why.startswith(start)]
+
+
 def get(kind: str, ref: str, root: Optional[str] = None) -> Optional[dict]:
     """One definition by ``key`` (its default version) or ``key@version``, resolved."""
     kind = names.kind(kind)
@@ -2266,10 +2441,33 @@ def on_current_kit(port: str, record: Optional[dict]) -> bool:
 
 
 def older_kit(port: str, record: Optional[dict]) -> Optional[str]:
-    """``proven on kit v1; kit v2 is current`` for a proof on an older kit, else None."""
+    """``scored on kit v1; kit v2 is current`` for a score on an older kit, else None."""
     if not record or on_current_kit(port, record):
         return None
-    return f"proven on kit v{proof_kit(record)}; kit v{kit_version(kit(port))} is current"
+    return f"scored on kit v{proof_kit(record)}; kit v{kit_version(kit(port))} is current"
+
+
+def kit_result(d: dict, port: str) -> Optional[dict]:
+    """``d``'s last score on ``port``'s kit, a record with ``ok``: its ``proven`` one, or the failed one kept under
+    ``proven.failed``; None for a kit it has not run. A score never decides what it can run (``match.fit``)."""
+    proven = d.get("proven") or {}
+    if isinstance(proven.get(port), dict):
+        return dict(proven[port], ok=True)
+    failed = proven.get("failed") if isinstance(proven.get("failed"), dict) else {}
+    return dict(failed[port], ok=False) if isinstance(failed.get(port), dict) else None
+
+
+def recheck(d: dict, port: str, record: Optional[dict]) -> Optional[str]:
+    """Why ``record``, ``d``'s score on ``port``'s kit, is worth running again: made on another version of it,
+    through another ACP adapter, or on an older kit; None when it is current."""
+    if not record:
+        return None
+    version, adapter, on = str((d.get("upstream") or {}).get("version") or ""), through(d).get("adapter"), str(record.get("version") or "")
+    if on and version and on != version:
+        return f"scored on version {on}, not {version}"
+    if adapter and record.get("adapter", adapter) != adapter:
+        return f"scored through its ACP adapter {record['adapter']}, not {adapter}"
+    return older_kit(port, record)
 
 
 # A kit's checks are of two sorts. Its **basic** checks are the port itself:
@@ -2387,11 +2585,13 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
     ``change``: what the run decided, applied to the definition as it is on
     disk now, under a lock - not to the copy loaded when a long run started,
     which would put back what another proof or the user wrote meanwhile. It
-    is given the dict holding ``offers`` and ``proven`` (a version's own, for
-    a version) and changes it in place; ``d`` then holds the result too.
-    Without it, save the caller's evidence for its version. Authored fields
-    are never written, including legacy embedded evidence; the sibling then
-    supersedes that evidence. A deleted or replaced definition is refused."""
+    is given the dict holding ``proven`` (a version's own, for a version) and
+    changes it in place; ``d`` then holds the result too. Without it, save the
+    caller's evidence for its version. Authored fields are never written,
+    including legacy embedded evidence; the sibling then supersedes that
+    evidence, and an ``offers`` stored there before is dropped (:func:`offers_of`
+    says what it offers). A deleted or replaced definition is refused.
+    An agent's CLI (:func:`by_way`) changes and keeps its own, ``proven.cli``."""
     user = _own(d["_here"], d["_kind"])           # explicit fixture roots remain local
     path = path_of(d)
     with _locked(path):
@@ -2405,22 +2605,23 @@ def save(d: dict, change: Optional[Callable[[dict], None]] = None) -> None:
         resolved = resolve(current, version)
         if resolved is None:
             raise ValueError("the definition no longer has the version this proof ran on")
-        work = {"offers": resolved.get("offers") or [], "proven": resolved.get("proven") or {}}
+        way, whole = d.get("_way"), resolved.get("proven") or {}
+        work = {"proven": dict(whole.get(way) or {}) if way else whole}
         if change is not None:
             change(work)
         else:
-            work = {"offers": d.get("offers") or [], "proven": d.get("proven") or {}}
+            work = {"proven": d.get("proven") or {}}
+        stored = work["proven"]
+        if way:
+            rest = {k: v for k, v in whole.items() if k != way}
+            stored = dict(rest, **({way: work["proven"]} if work["proven"] else {}))
         evidence = proofs.document(current, d["_kind"])
         if user:
             evidence["versions"] = dict((proofs.own(current, d["_kind"], user) or {}).get("versions") or {})
-        fields = ("proven",) if d["_kind"] == "benchmark" or "versions" in current else proofs.FIELDS
-        evidence["versions"][version] = {f: work[f] for f in fields}
+        evidence["versions"][version] = {"proven": stored}
         if user:
             proofs.write_own(user, evidence, current, d["_kind"])
         else:
             proofs.validate(evidence, current, d["_kind"])
             proofs.write(d["_here"], evidence)
         d["proven"] = work["proven"]
-        if d["_kind"] != "benchmark":
-            d["offers"] = ([p for p in ports.PORTS if p in d["proven"]]
-                           if "versions" in current else work["offers"])

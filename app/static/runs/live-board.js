@@ -16,7 +16,7 @@
  * Rules the fold already enforces are respected here rather than re-derived:
  * cost, tokens per second and every counter are shown only once reported,
  * never as 0; a column appears only when some trial reported it, and a single
- * missing cell reads "—".
+ * missing cell reads "–".
  * The solve rates are the feed's outcomes so far, and say so: Results reads
  * the job's own files.
  */
@@ -26,27 +26,45 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const NONE = '–';   // no value, as pages print it (NO_VALUE)
   const PHASES = ['env_setup', 'agent_setup', 'agent_run', 'verify'];
-  const PHASE_LABEL = {env_setup: 'env setup', agent_setup: 'agent setup', agent_run: 'agent run', verify: 'verify'};
-  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'timeout', 'budget', 'cancelled'];
-  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Unresolved', scored: 'Scored', agent_error: 'Agent error', infra_error: 'Infra error', cancelled: 'Cancelled', timeout: 'Timeout', budget: 'Spending cap'};
+  const PHASE_LABEL = {env_setup: 'env setup', agent_setup: 'preparation', agent_run: 'execution', verify: 'verify'};
+  const OUTCOMES = ['resolved', 'unresolved', 'scored', 'agent_error', 'infra_error', 'budget', 'cancelled'];
+  const OUTCOME_LABEL = {resolved: 'Resolved', unresolved: 'Failed verification', scored: 'Scored', agent_error: 'Execution error', infra_error: 'Infra error', cancelled: 'Run stopped', timeout: 'Execution error', budget: 'Spending cap'};
+  // A scored trial the snapshot gives a band is drawn by it (scored-full, scored-partial, scored-zero); any other trial by its outcome.
+  const BANDS = ['full', 'partial', 'zero'];
+  const BAND_LABEL = {full: 'Full score', partial: 'Partial score', zero: 'Zero score'};
+  const KINDS = OUTCOMES.flatMap(k => k === 'scored' ? BANDS.map(b => 'scored-' + b).concat(k) : [k]);
+  // Results groups a timeout under Execution error: one chip, one filter
+  const kindOf = t => t.outcome === 'scored' && BANDS.includes(t.band) ? 'scored-' + t.band : t.outcome === 'timeout' ? 'agent_error' : t.outcome;
+  const kindClass = k => k.startsWith('scored-') ? 'lbo-scored sb-' + k.slice(7) : 'lbo-' + k;
+  const kindLabel = k => k && k.startsWith('scored-') ? BAND_LABEL[k.slice(7)] : OUTCOME_LABEL[k];
+  // two decimals, and more for a score between 0 and 1 that two would print as 0.00 or 1.00 (0.996)
+  const scoreText = v => {
+    const x = Number(v);
+    for (let d = 2; d <= 100; d += 1) {
+      const text = x.toFixed(d);
+      if (!(x > 0 && x < 1) || (Number(text) > 0 && Number(text) < 1)) return text;
+    }
+    return String(x); // Beyond toFixed's precision limit, keep the round-trip value in scientific notation.
+  };
   const STATE_LABEL = {preparing: 'Preparing', starting: 'Starting', running: 'Running', finished: 'Finished', unknown: 'Waiting for the feed'};
   const FLIGHT_SHOWN = 12;      // past this many in flight, the nearest their limit come first and the rest wait behind a button
   const MANY_TILES = 60;        // past this many trials, the tiles are drawn smaller
 
+  // A duration as pages and commands print it (parse.took): "49s", "5m 11s", "1h 02m".
   function clock(sec) {
-    if (sec == null || !isFinite(sec)) return '—';
-    sec = Math.max(0, Math.round(sec));
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-    return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
+    if (sec == null || !isFinite(sec)) return NONE;
+    const t = Math.max(0, Math.round(sec)), m = Math.floor((t + 30) / 60), two = n => String(n).padStart(2, '0');
+    return t < 60 ? `${t}s` : t < 3600 ? `${Math.floor(t / 60)}m ${two(t % 60)}s` : `${Math.floor(m / 60)}h ${two(m % 60)}m`;
   }
   function count(n) {
-    if (n == null) return '—';
+    if (n == null) return NONE;
     if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
     if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
     return String(n);
   }
-  const hms = iso => iso ? String(iso).slice(11, 19) : '—';
+  const hms = iso => iso ? String(iso).slice(11, 19) : NONE;
   const secs = iso => Date.parse(iso) / 1000;
   let NOUN = '';                // what the benchmark calls one item ("task", "question"), for a name that is a bare number
   const shortTask = t => { const n = String(t.task || t.trial || '').replace(/^.*?__/, ''); return NOUN && /^\d+$/.test(n) ? NOUN[0].toUpperCase() + NOUN.slice(1) + ' ' + n : n; };
@@ -60,13 +78,13 @@
   const outside = (s, t) => Array.isArray(s.this_run) && t.state === 'queued' && !s.this_run.includes(t.trial);
   // the steps of the limit where the benchmark counts them (a bar while the trial runs), else the bare count
   function stepsCell(t, bar) {
-    if (t.step == null) return '<td class="num lb-stepcell na">—</td>';
+    if (t.step == null) return '<td class="num lb-stepcell na">' + NONE + '</td>';
     if (!(t.step_limit > 0)) return `<td class="num lb-stepcell">${esc(t.step)}</td>`;
     const text = `<b>${esc(t.step)}</b> of ${esc(t.step_limit)}`;
     return bar ? `<td class="num lb-stepcell"><span class="lb-limit lb-steps"><span class="lb-bar"><i style="width:${(100 * Math.min(1, t.step / t.step_limit)).toFixed(1)}%"></i></span><span>${text}</span></span></td>`
       : `<td class="num lb-stepcell">${text}</td>`;
   }
-  const callsCell = t => `<td class="num">${t.calls == null ? '—' : esc(t.calls)}${t.calls_limit ? ' of ' + esc(t.calls_limit) : ''}${t.failed_requests ? `<br><span class="muted" title="${esc(t.request_error || '')}">${esc(t.failed_requests)} failed requests</span>` : ''}</td>`;
+  const callsCell = t => `<td class="num">${t.calls == null ? NONE : esc(t.calls)}${t.calls_limit ? ' of ' + esc(t.calls_limit) : ''}${t.failed_requests ? `<br><span class="muted" title="${esc(t.request_error || '')}">${esc(t.failed_requests)} failed requests</span>` : ''}</td>`;
   const ofLimit = t => `<b>${clock(t.elapsed_sec)}</b>${t.timeout_sec ? ' of ' + clock(t.timeout_sec) : ''}`;
   function stateOf(s) {
     const C = s.counts || {};
@@ -74,10 +92,17 @@
     return s.state || (!s.running ? 'finished' : (C.running === 0 && C.completed === 0 && C.total > 0) ? 'starting' : 'running');
   }
   function outcomeCounts(trials) {
-    const oc = {}; OUTCOMES.forEach(k => { oc[k] = 0; });
-    trials.forEach(t => { if (t.state === 'done' && t.outcome) oc[t.outcome] = (oc[t.outcome] || 0) + 1; });
+    const oc = {}; KINDS.forEach(k => { oc[k] = 0; });
+    // by outcome, and a scored trial with a band by its band too: `scored` stays every scored trial
+    trials.forEach(t => {
+      if (t.state !== 'done' || !t.outcome) return;
+      oc[t.outcome] = (oc[t.outcome] || 0) + 1;
+      if (kindOf(t) !== t.outcome) oc[kindOf(t)] += 1;
+    });
     return oc;
   }
+  // a kind's count: Scored beside the bands counts the scored trials that have none
+  const kindCount = (oc, k) => k === 'scored' ? oc.scored - BANDS.reduce((n, b) => n + oc['scored-' + b], 0) : oc[k];
   function trialHref(t, opts) {
     if (!(opts && opts.trialBase)) return '';
     const [path, query] = opts.trialBase.split('?');                    // the job's link may carry ?workspace=
@@ -129,23 +154,25 @@
     // A benchmark that gives a score and no pass or fail has no solve rate: the mean score, over every part scored, stands there.
     const scored = (s.trials || []).filter(t => t.state === 'done' && t.outcome === 'scored' && t.score != null);
     const weight = scored.reduce((n, t) => n + (t.parts || 1), 0);
+    const banded = BANDS.some(b => oc['scored-' + b]);
     const rates = scored.length && !oc.resolved && !oc.unresolved
       ? stat(`Mean score <small>${when}</small>`, (scored.reduce((x, t) => x + t.score * (t.parts || 1), 0) / weight).toFixed(2), 'rate')
-      : stat(`Raw solve rate <small>${when}</small>`, C.completed ? pct(oc.resolved / C.completed) : '—', 'rate', !C.completed)
-        + stat(`Adjusted <small>${when}</small>`, ran > 0 ? pct(oc.resolved / ran) : '—', 'rate', !(ran > 0));
+        + (banded ? stat(`Full score <small>${when}</small>`, `${oc['scored-full']}<small>/${oc.scored}</small>`, 'rate') : '')
+      : stat(`Raw solve rate <small>${when}</small>`, C.completed ? pct(oc.resolved / C.completed) : NONE, 'rate', !C.completed)
+        + stat(`Adjusted <small>${when}</small>`, ran > 0 ? pct(oc.resolved / ran) : NONE, 'rate', !(ran > 0));
     return stat('Done', `${C.completed}<small>/${C.total == null ? '?' : C.total}</small>`)
       + stat('Running', String(C.running))
-      + (C.not_run ? stat('Not run', String(C.not_run)) : stat('Queued', queued == null ? '—' : String(queued), '', queued == null)
+      + (C.not_run ? stat('Not run', String(C.not_run)) : stat('Queued', queued == null ? NONE : String(queued), '', queued == null)
         + (later ? stat('Not run', String(later)) : ''))
-      + stat('Rate', rate ? `${rate.toFixed(1)}<small>/min</small>` : '—', '', !rate)
+      + stat('Rate', rate ? `${rate.toFixed(1)}<small>/min</small>` : NONE, '', !rate)
       + rates;
   }
   function renderMix(s, oc, filter) {
     const total = (s.counts && s.counts.total) || (s.trials || []).length || 1;
     const graded = oc.scored && !oc.resolved && !oc.unresolved;       // scores alone: no empty Resolved and Unresolved beside them
-    const shown = OUTCOMES.filter(k => oc[k] || (!graded && (k === 'resolved' || k === 'unresolved')));
-    const bar = shown.map(k => `<span class="lbo-${k}" style="flex:0 0 ${(100 * oc[k] / total).toFixed(2)}%${filter && filter !== k ? ';opacity:.3' : ''}"></span>`).join('');
-    const chips = shown.map(k => `<li><button type="button" class="lbo-${k}" data-filter="${k}" aria-pressed="${filter === k}"${oc[k] ? '' : ' disabled'}><i></i>${OUTCOME_LABEL[k]} <b>${oc[k]}</b></button></li>`).join('')
+    const shown = KINDS.filter(k => kindCount(oc, k) || (!graded && (k === 'resolved' || k === 'unresolved')));
+    const bar = shown.map(k => `<span class="${kindClass(k)}" style="flex:0 0 ${(100 * kindCount(oc, k) / total).toFixed(2)}%${filter && filter !== k ? ';opacity:.3' : ''}"></span>`).join('');
+    const chips = shown.map(k => `<li><button type="button" class="${kindClass(k)}" data-filter="${k}" aria-pressed="${filter === k}"${kindCount(oc, k) ? '' : ' disabled'}><i></i>${kindLabel(k)} <b>${kindCount(oc, k)}</b></button></li>`).join('')
       + (filter ? '<li><button type="button" class="lb-clear" data-filter="">Show all</button></li>' : '');
     return {bar, chips};
   }
@@ -157,7 +184,7 @@
       const C = l.counts, T = l.totals || {};
       const facts = [`<b>${C.completed} / ${C.total}</b> completed`,
         C.running ? `<b>${C.running}</b> running` : '',
-        `<b>${l.mean_reward == null ? '—' : l.mean_reward.toFixed(2)}</b> mean reward`,
+        `<b>${l.mean_reward == null ? NONE : l.mean_reward.toFixed(2)}</b> mean reward`,
         T.cost_usd != null ? `<b>$${T.cost_usd.toFixed(2)}</b> spent` : '',
         contested ? `<b>${l.wins}</b> won` : ''].filter(Boolean).join(' · ');
       return `<span class="lb-lane" data-lane="${esc(l.agent == null ? '' : l.agent)}"><span class="agent">${esc(l.agent == null ? 'unnamed agent' : l.agent)}</span> ${facts}</span>`;
@@ -171,7 +198,7 @@
       const cells = agents.map(a => {
         if (!(a in w.rewards)) return '<td class="na">did not run</td>';
         const r = w.rewards[a];
-        return `<td class="num">${r == null ? '<span class="na">—</span>' : esc(Number(r).toFixed(2))}</td>`;
+        return `<td class="num">${r == null ? '<span class="na">' + NONE + '</span>' : esc(Number(r).toFixed(2))}</td>`;
       }).join('');
       const verdict = w.winner != null ? `<b class="lb-win">${esc(w.winner)}</b>` : (w.decided ? '<span class="na">tie</span>' : '<span class="lb-open">undecided</span>');
       return `<tr data-task="${esc(w.task)}"><td class="task" title="${esc(w.task)}">${esc(w.task)}</td>${cells}<td>${verdict}</td></tr>`;
@@ -182,10 +209,13 @@
   function renderTiles(trials, opts, agents, ended, s) {
     return trials.map(t => {
       const st = t.state === 'done' ? 'done' : t.state === 'running' ? 'running' : 'queued';
-      const cls = st === 'done' ? ` lbo-${esc(t.outcome || 'cancelled')}` : st === 'running' ? ` lbp-${esc(t.phase)}` : '';
-      const w = st === 'running' && t.timeout_sec ? ` style="--p:${Math.min(1, pressure(t)).toFixed(3)}"` : '';
-      const dim = opts.filter && t.outcome !== opts.filter ? ' dim' : '';
-      const label = `${shortTask(t)}${agents.length > 1 ? ' · ' + (t.agent || '') : ''}: ${st === 'done' ? (OUTCOME_LABEL[t.outcome] || 'ended') : st === 'running' ? PHASE_LABEL[t.phase] || t.phase : ended || outside(s, t) ? 'not run' : 'queued'}`;
+      const k = kindOf(t) || 'cancelled', part = k === 'scored-partial';
+      const cls = st === 'done' ? ` ${esc(kindClass(k))}` : st === 'running' ? ` lbp-${esc(t.phase)}` : '';
+      // a partial score's tile is cut at its score
+      const w = st === 'running' && t.timeout_sec ? ` style="--p:${Math.min(1, pressure(t)).toFixed(3)}"` : st === 'done' && part ? ` style="--fill:${Math.round(100 * t.score)}%"` : '';
+      const dim = opts.filter && kindOf(t) !== opts.filter ? ' dim' : '';
+      const said = k.startsWith('scored-') ? kindLabel(k) + (part ? ' ' + scoreText(t.score) : '') : OUTCOME_LABEL[t.outcome] || 'ended';
+      const label = `${shortTask(t)}${agents.length > 1 ? ' · ' + (t.agent || '') : ''}: ${st === 'done' ? said : st === 'running' ? PHASE_LABEL[t.phase] || t.phase : ended || outside(s, t) ? 'not run' : 'queued'}`;
       return `<button type="button" class="lb-tile ${st}${cls}${dim}" data-trial="${esc(t.trial)}"${w} aria-current="${opts.selected === t.trial}" aria-label="${esc(label)}" title="${esc(label)}"><i></i></button>`;
     }).join('');
   }
@@ -215,42 +245,44 @@
     const rows = opts.showAll ? order : order.slice(0, FLIGHT_SHOWN);
     const doneRows = opts.showAll ? done : done.slice(-FLIGHT_SHOWN);
     const queuedRows = opts.showAll ? queued : queued.slice(0, FLIGHT_SHOWN);
-    // a column appears once some trial reported it; a single missing cell is "—"
-    const has = {steps: trials.some(t => t.step != null), calls: trials.some(t => t.calls != null || t.failed_requests != null), tokens: trials.some(t => tokensOf(t) != null), line: trials.some(t => t.activity || t.last_line)};
+    // a column appears once some trial reported it; a single missing cell is "–"
+    const has = {steps: trials.some(t => t.step != null), calls: trials.some(t => t.calls != null || t.failed_requests != null), tokens: trials.some(t => tokensOf(t) != null), line: trials.some(t => t.activity || t.last_line),
+      score: trials.some(t => t.score != null)};
+    const scoreCell = t => t.state === 'done' && t.outcome === 'scored' && t.score != null ? `<td class="num">${scoreText(t.score)}</td>` : '<td class="num na">' + NONE + '</td>';
     const body = rows.map(t => {
       const k = PHASES.indexOf(t.phase), p = pressure(t), tok = tokensOf(t), line = t.activity || t.last_line;
-      const dim = opts.filter && t.outcome !== opts.filter ? ' dim' : '';
+      const dim = opts.filter && kindOf(t) !== opts.filter ? ' dim' : '';
       return `<tr class="lb-row lbp-${esc(t.phase)}${dim}" data-trial="${esc(t.trial)}" tabindex="0" aria-current="${opts.selected === t.trial}">
         <td><span class="task" title="${esc(t.task || t.trial)}">${esc(shortTask(t))}</span>${agents.length > 1 ? `<small>${esc(t.agent || '')}</small>` : ''}${t.attempt > 1 ? `<small class="lb-retry" title="Tried again after: ${esc((t.retried || []).join(', '))}">retried ${t.attempt === 2 ? 'once' : (t.attempt - 1) + ' times'}, after ${esc((t.retried || []).slice(-1)[0] || 'an error').replace('_', ' ')}</small>` : ''}</td>
-        <td><span class="lb-phase"><span class="lb-ticks">${PHASES.map((_, j) => `<s class="${j < k ? 'done' : j === k ? 'now' : ''}"></s>`).join('')}</span>${esc(PHASE_LABEL[t.phase] || t.phase || '—')}</span></td>
-        <td><span class="lb-limit"><span class="lb-bar${p > .6 ? ' near' : ''}"><i style="width:${(100 * Math.min(1, p)).toFixed(1)}%"></i></span><span>${ofLimit(t)}</span></span></td>
+        <td><span class="lb-phase"><span class="lb-ticks">${PHASES.map((_, j) => `<s class="${j < k ? 'done' : j === k ? 'now' : ''}"></s>`).join('')}</span>${esc(PHASE_LABEL[t.phase] || t.phase || NONE)}</span></td>
+        ${has.score ? scoreCell(t) : ''}<td><span class="lb-limit"><span class="lb-bar${p > .6 ? ' near' : ''}"><i style="width:${(100 * Math.min(1, p)).toFixed(1)}%"></i></span><span>${ofLimit(t)}</span></span></td>
         ${has.steps ? stepsCell(t, true) : ''}${has.calls ? callsCell(t) : ''}
         ${has.tokens ? `<td class="num${tok == null ? ' na' : ''}">${count(tok)}</td>` : ''}
-        ${has.line ? `<td><span class="lb-line${line ? '' : ' na'}" title="${esc(line || '')}">${line ? redacted(line) : '—'}</span></td>` : ''}<td class="lb-go"></td></tr>`;
+        ${has.line ? `<td><span class="lb-line${line ? '' : ' na'}" title="${esc(line || '')}">${line ? redacted(line) : NONE}</span></td>` : ''}<td class="lb-go"></td></tr>`;
     }).join('') + queuedRows.map(t => {
       // a trial never begun may have no task named yet: its name less the runner's tag (__u0042, __u0042r2)
-      const dim = opts.filter ? ' dim' : '', none = '<td class="num na">—</td>', named = t.task ? t : {trial: String(t.trial).replace(/__u\d{4,}(?:r\d+)?$/, '')};
+      const dim = opts.filter ? ' dim' : '', none = '<td class="num na">' + NONE + '</td>', named = t.task ? t : {trial: String(t.trial).replace(/__u\d{4,}(?:r\d+)?$/, '')};
       return `<tr class="lb-row lb-queued${dim}" data-trial="${esc(t.trial)}" tabindex="0" aria-current="${opts.selected === t.trial}">
         <td><span class="task" title="${esc(t.task || t.trial)}">${esc(shortTask(named))}</span>${agents.length > 1 ? `<small>${esc(t.agent || '')}</small>` : ''}</td>
-        <td><span class="lb-phase">Queued</span></td><td class="na">—</td>
-        ${has.steps ? '<td class="num lb-stepcell na">—</td>' : ''}${has.calls ? none : ''}${has.tokens ? none : ''}${has.line ? '<td class="na">—</td>' : ''}<td class="lb-go"></td></tr>`;
+        <td><span class="lb-phase">Queued</span></td>${has.score ? none : ''}<td class="na">${NONE}</td>
+        ${has.steps ? '<td class="num lb-stepcell na">' + NONE + '</td>' : ''}${has.calls ? none : ''}${has.tokens ? none : ''}${has.line ? '<td class="na">' + NONE + '</td>' : ''}<td class="lb-go"></td></tr>`;
     }).join('') + doneRows.map(t => {
       // an ended trial: its outcome, its time in all, its tokens, and its page
       const tok = tokensOf(t), line = t.activity || t.last_line, href = trialHref(t, opts);
-      const dim = opts.filter && t.outcome !== opts.filter ? ' dim' : '';
+      const dim = opts.filter && kindOf(t) !== opts.filter ? ' dim' : '';
       return `<tr class="lb-row lb-ended${dim}" data-trial="${esc(t.trial)}" tabindex="0" aria-current="${opts.selected === t.trial}">
         <td><span class="task" title="${esc(t.task || t.trial)}">${esc(shortTask(t))}</span>${agents.length > 1 ? `<small>${esc(t.agent || '')}</small>` : ''}</td>
-        <td><span class="lb-outcome lbo-${esc(t.outcome || 'cancelled')}"><i></i>${esc(OUTCOME_LABEL[t.outcome] || 'Ended')}</span></td>
-        <td><span class="lb-took">${t.total_sec != null ? `<b>${clock(t.total_sec)}</b> in all` : '—'}</span></td>
+        <td><span class="lb-outcome ${esc(kindClass(kindOf(t) || 'cancelled'))}"><i></i>${esc(OUTCOME_LABEL[t.outcome] || 'Ended')}</span></td>
+        ${has.score ? scoreCell(t) : ''}<td><span class="lb-took">${t.total_sec != null ? `<b>${clock(t.total_sec)}</b> in all` : NONE}</span></td>
         ${has.steps ? stepsCell(t, false) : ''}${has.calls ? callsCell(t) : ''}
         ${has.tokens ? `<td class="num${tok == null ? ' na' : ''}">${count(tok)}</td>` : ''}
-        ${has.line ? `<td><span class="lb-line${line ? '' : ' na'}" title="${esc(line || '')}">${line ? redacted(line) : '—'}</span></td>` : ''}<td class="lb-go">${href ? `<a class="lb-open-row" href="${esc(href)}">Open <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>` : ''}</td></tr>`;
+        ${has.line ? `<td><span class="lb-line${line ? '' : ' na'}" title="${esc(line || '')}">${line ? redacted(line) : NONE}</span></td>` : ''}<td class="lb-go">${href ? `<a class="lb-open-row" href="${esc(href)}">Open <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>` : ''}</td></tr>`;
     }).join('');
     const said = [busy ? (opts.showAll ? `All ${running.length} in flight` : `${rows.length} of ${running.length} in flight`) + ', nearest their limit first' : '',
       waits ? (opts.showAll ? `all ${queued.length} queued` : `the first ${queuedRows.length} of ${queued.length} queued`) : '',
       many ? (opts.showAll ? `all ${done.length} ended` : `the last ${doneRows.length} of ${done.length} ended`) : ''].filter(Boolean).join(' · ');
     const more = busy || many || waits ? `<div class="lb-more"><span>${said}</span><button type="button" class="btn sm ghost" data-show-all>${opts.showAll ? 'Show fewer' : 'Show all'}</button></div>` : '';
-    return `<div class="lb-scroll"><table class="lb-table"><thead><tr><th>${busy ? 'Trial, the running nearest their limit first' : 'Trial'}</th><th>Phase, or how it ended</th><th>Time in phase, of its limit</th>${has.steps ? '<th>Steps</th>' : ''}${has.calls ? '<th class="num">Model calls</th>' : ''}${has.tokens ? '<th class="num">Tokens</th>' : ''}${has.line ? '<th>Last line, redacted</th>' : ''}<th class="lb-go" aria-label="Trial page"></th></tr></thead><tbody>${body}</tbody></table></div>${more}`;
+    return `<div class="lb-scroll"><table class="lb-table"><thead><tr><th>${busy ? 'Trial, the running nearest their limit first' : 'Trial'}</th><th>Phase, or how it ended</th>${has.score ? '<th class="num">Score</th>' : ''}<th>Time in phase, of its limit</th>${has.steps ? '<th>Steps</th>' : ''}${has.calls ? '<th class="num">Model calls</th>' : ''}${has.tokens ? '<th class="num">Tokens</th>' : ''}${has.line ? '<th>Last line, redacted</th>' : ''}<th class="lb-go" aria-label="Trial page"></th></tr></thead><tbody>${body}</tbody></table></div>${more}`;
   }
   // One trial: its phases on its own clock, from the feed's own phase events
   // (the route carries them as `timeline`), the time left in the phase it is in,
@@ -272,19 +304,19 @@
       segs += `<span class="lb-seg lbp-${p}${isNow ? ' now' : ''}${isNow && pressure(t) > .6 ? ' near' : ''}" style="left:${X(a).toFixed(2)}%;width:${Math.max(.6, X(b) - X(a)).toFixed(2)}%"></span>`;
     });
     if (limEnd) segs += `<span class="lb-left lbp-${cur}" style="left:${X(now).toFixed(2)}%;width:${Math.max(0, X(limEnd) - X(now)).toFixed(2)}%" title="time left in ${esc(PHASE_LABEL[cur])}"></span>`;
-    if (tl.ended && t.outcome) segs += `<span class="lb-cap lbo-${esc(t.outcome)}" style="left:${X(end).toFixed(2)}%"></span>`;
+    if (tl.ended && t.outcome) segs += `<span class="lb-cap ${esc(kindClass(kindOf(t)))}" style="left:${X(end).toFixed(2)}%"></span>`;
     const dur = p => {
       if (t.durations && t.durations[p] != null) return t.durations[p];
       const k = keys.indexOf(p); if (k < 0) return null;
       return (k + 1 < keys.length ? secs(starts[keys[k + 1]]) : end) - secs(starts[p]);
     };
-    const phases = PHASES.map(p => { const d = dur(p); return `<span class="lbp-${p}${d == null ? ' later' : ''}"><i></i>${PHASE_LABEL[p]}<b>${d == null ? '—' : clock(d)}${p === cur ? ' so far' : ''}</b></span>`; }).join('');
+    const phases = PHASES.map(p => { const d = dur(p); return `<span class="lbp-${p}${d == null ? ' later' : ''}"><i></i>${PHASE_LABEL[p]}<b>${d == null ? NONE : clock(d)}${p === cur ? ' so far' : ''}</b></span>`; }).join('');
     const facts = [['Steps', t.step, v => esc(v) + (t.step_limit > 0 ? ' of ' + esc(t.step_limit) : '')],
       ['Failed requests', t.failed_requests, count], ['Last request error', t.request_error, esc],
       ['Model calls', t.calls, v => esc(v) + (t.calls_limit ? ' of ' + esc(t.calls_limit) : '')], ['Input', t.n_input_tokens, count], ['Cached', t.n_cache_tokens, count], ['Output', t.n_output_tokens, count],
-      ['Cost', t.cost_usd, v => '$' + Number(v).toFixed(2)], ['Reward', t.reward, v => Number(v).toFixed(2)], ['Score', t.score, v => Number(v).toFixed(2)]].filter(f => f[1] != null);
+      ['Cost', t.cost_usd, v => '$' + Number(v).toFixed(2)], ['Reward', t.reward, v => Number(v).toFixed(2)], ['Score', t.score, scoreText]].filter(f => f[1] != null);
     const events = (s.tail || []).filter(e => e.trial === t.trial).slice(-6);
-    const state = t.state === 'done' ? `${OUTCOME_LABEL[t.outcome] || 'Ended'}${t.total_sec != null ? ', ' + clock(t.total_sec) + ' in all' : ''}`
+    const state = t.state === 'done' ? `${kindLabel(kindOf(t)) || 'Ended'}${t.total_sec != null ? ', ' + clock(t.total_sec) + ' in all' : ''}`
       : t.state === 'running' ? `${PHASE_LABEL[t.phase] || t.phase}, ${clock(t.elapsed_sec)}${t.timeout_sec ? ' of ' + clock(t.timeout_sec) : ''}`
       : stateOf(s) === 'finished' || outside(s, t) ? 'Not run' : `Queued${t.position != null ? ', position ' + (t.position + 1) : ''}`;
     const href = trialHref(t, opts);
@@ -294,7 +326,7 @@
       ${t.state !== 'running' && (t.activity || t.last_line) ? `<p class="lb-last"><span>Last line, redacted</span>${redacted(t.activity || t.last_line)}</p>` : ''}
       ${facts.length ? `<dl class="lb-facts">${facts.map(([k, v, f]) => `<div><dt>${k}</dt><dd>${f(v)}</dd></div>`).join('')}</dl>` : ''}
       <div class="lb-evl"><span>events.jsonl, latest</span><span>${events.length} in the tail</span></div>
-      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span title="${esc(e.phase || e.outcome || e.activity || e.line || '')}">${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>—</span></div>'}</div>
+      <div class="lb-ev">${events.length ? events.map(e => `<div><span>${hms(e.ts)}</span><span class="e">${esc(e.event)}</span><span title="${esc(e.phase || e.outcome || e.activity || e.line || '')}">${redacted(e.phase || e.outcome || e.activity || e.line || '')}</span></div>`).join('') : '<div><span>' + NONE + '</span></div>'}</div>
       ${href ? `<a class="lb-open-trial" href="${esc(href)}">Open the trial <svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></a>` : ''}`;
   }
 
@@ -413,6 +445,8 @@
     if (initial) { try { snap = JSON.parse(initial.textContent); } catch (e) { /* the first poll paints */ } }
     paint();
     if (!snap || stateOf(snap) !== 'finished') { timer = setInterval(tick, 1000); tick(); }
+    // Copy back brought an ended run's job here (runs/_execution.html): its feed is read again
+    doc.addEventListener('job-copied', () => { if (!timer) { timer = setInterval(tick, 1000); tick(); } });
   }
   // The views of the job page: switched in place, kept in the address as ?view=.
   function mountTabs(doc) {

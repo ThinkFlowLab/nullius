@@ -1,0 +1,16 @@
+{
+  "schema": "nullius.suite/v1",
+  "key": "smoke",
+  "label": "Suite smoke test",
+  "summary": "7 tasks of 6 benchmarks, one for each thing a suite does: two plain members, a judged one, one that takes no agent, one for a desktop agent, and one that needs the sandbox runtime on the machine.",
+  "default": "2026-12",
+  "versions": {
+    "2026-12": {
+      "tasks": "2026-12.json",
+      "settings": {
+        "longmemeval": {"setup": "model"},
+        "tau3-bench": {"bench_options": {"retrieval": "terminal_use"}}
+      }
+    }
+  }
+}

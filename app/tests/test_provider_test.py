@@ -23,7 +23,7 @@ class Fake:
 
     def __call__(self, req, timeout):
         auth = req.get_header("Authorization") or ""
-        self.seen.append((req.get_method(), req.full_url, auth or req.get_header("X-api-key"), req.data))
+        self.seen.append((req.get_method(), req.full_url, auth or req.get_header("X-api-key") or req.get_header("X-goog-api-key"), req.data))
         got = self.answers[req.full_url]
         if "nullius-wrong-" in auth:
             got = self.wrong
@@ -34,9 +34,18 @@ class Fake:
         return io.BytesIO(MODELS if got == 200 else got)
 
 
+NOT_VALID = "API key not valid. Please pass a valid API key."     # Google's words for a key it refuses
+
+
+def google_400(url, message):
+    """Google's error reply: a 400 whose message says why."""
+    body = json.dumps({"error": {"code": 400, "message": message, "status": "INVALID_ARGUMENT"}}).encode()
+    return urllib.error.HTTPError(url, 400, "Bad Request", {}, io.BytesIO(body))
+
+
 class Requests(unittest.TestCase):
     def test_each_provider_sends_only_its_free_gets(self):
-        env = {"OPENROUTER_API_KEY": KEY, "OPENAI_API_KEY": KEY, "ANTHROPIC_API_KEY": KEY, "TYPESAFE_API_KEY": KEY,
+        env = {"OPENROUTER_API_KEY": KEY, "OPENAI_API_KEY": KEY, "ANTHROPIC_API_KEY": KEY, "TYPESAFE_API_KEY": KEY, "GOOGLE_API_KEY": KEY,
                "MODEL_GPU_API_URL": "http://gpu:8000/v1", "MODEL_GPU_API_KEY": KEY}
         expected = {
             "openrouter": [("GET", "https://openrouter.ai/api/v1/models", None, None),
@@ -44,6 +53,7 @@ class Requests(unittest.TestCase):
             "typesafe": [("GET", "https://api.typesafe.ai/v1/models", "Bearer " + KEY, None)],
             "openai": [("GET", "https://api.openai.com/v1/models", "Bearer " + KEY, None)],
             "anthropic": [("GET", "https://api.anthropic.com/v1/models?limit=1000", KEY, None)],
+            "google": [("GET", "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", KEY, None)],
             "custom:GPU": [("GET", "http://gpu:8000/v1/models", "Bearer " + KEY, None), ("GET", "http://gpu:8000/v1/models", "wrong", None)],
         }
         for choice, sent in expected.items():
@@ -121,6 +131,39 @@ class Results(unittest.TestCase):
         got = providers.test("custom:LAB", env, opener=fetch)
         self.assertEqual(got["key"], "accepted")
         self.assertTrue(all("X-api-key" in h and "Authorization" not in h for h in headers))
+        # one that speaks Gemini alone: the wrong key goes in Google's header, and Google's 400 for it is a refusal
+        gem = {"MODEL_GEM": json.dumps({"base": "http://gem:8000/v1beta", "endpoints": {"chat": None, "gemini": "/models"}}),
+               "MODEL_GEM_API_KEY": KEY}
+        headers = []
+        def fetch(req, timeout):
+            headers.append(dict(req.header_items()))
+            if "nullius-wrong-" in req.get_header("X-goog-api-key", ""):
+                raise urllib.error.HTTPError(req.full_url, 400, "no", {}, io.BytesIO())
+            return io.BytesIO(MODELS)
+        got = providers.test("custom:GEM", gem, opener=fetch)
+        self.assertEqual((got["key"], len(headers)), ("accepted", 2))
+        self.assertTrue(all("X-goog-api-key" in h and "Authorization" not in h for h in headers))
+        url = "http://gem:8000/v1beta/models?pageSize=1000"
+        got = providers.test("custom:GEM", gem, opener=Fake({url: google_400(url, NOT_VALID)}))   # its own key refused
+        self.assertEqual((got["ok"], got["key"], got["error"]), (False, "refused", ""))
+
+    def test_a_400_from_google_is_a_refused_key_only_when_it_says_so(self):
+        url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
+        got = providers.test("google", {"GOOGLE_API_KEY": KEY}, opener=Fake({url: google_400(url, NOT_VALID)}))
+        self.assertEqual((got["ok"], got["key"], got["error"], providers.said(got)[:11]), (False, "refused", "", "Key refused"))
+        # a valid key from a region Google does not serve: its own words
+        where = "User location is not supported for the API use."
+        got = providers.test("google", {"GOOGLE_API_KEY": KEY}, opener=Fake({url: google_400(url, where)}))
+        self.assertEqual((got["ok"], got["key"], got["error"]), (False, "not tested", "HTTP 400: " + where))
+        # never a key among them, even one no pattern knows
+        gem = {"MODEL_GEM": json.dumps({"base": "http://gem:8000/v1beta", "endpoints": {"chat": None, "gemini": "/models"}}),
+               "MODEL_GEM_API_KEY": "gem-plain-0123456789"}
+        url = "http://gem:8000/v1beta/models?pageSize=1000"
+        got = providers.test("custom:GEM", gem, opener=Fake({url: google_400(url, "Key gem-plain-0123456789 is not enabled here.")}))
+        self.assertEqual(got["error"], "HTTP 400: Key [REDACTED] is not enabled here.")
+        # quoted across the cut to 300 characters: cut out first
+        got = providers.test("custom:GEM", gem, opener=Fake({url: google_400(url, "x" * 270 + "Key gem-plain-0123456789")}))
+        self.assertNotIn("gem-plain", got["error"])
 
     def test_a_wrong_key_also_accepted_means_the_server_checks_none(self):
         got = self.run_one(200, wrong=200)

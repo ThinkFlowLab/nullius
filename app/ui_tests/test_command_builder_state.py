@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from ui_tests.builder_support import AGENT, PIN, CompilerCase
+from nullius.standard.pages import recipe
 
 
 class StandardBenchmarkSwitch(CompilerCase):
@@ -27,7 +28,7 @@ class StandardBenchmarkSwitch(CompilerCase):
     def test_version_switch_keeps_the_implicit_procedure_and_names_that_version(self):
         out = self.js('const r=C.createStandard("locomo");C.setStandardBenchmark(r,"locomo@full");'
                       'process.stdout.write(JSON.stringify([r.others,C.standardBench(r).procedure,C.standardBench(r).origin]));')
-        self.assertEqual(out, [["original"], "LoCoMo · full", "experiment"])
+        self.assertEqual(out, [["original"], "Benchmark pipeline", "experiment"])
 
     def test_a_benchmarks_own_agents_are_its_agents_and_greyed_elsewhere(self):
         out = self.js('const os=C.standardOthers(C.createStandard("osworld1")),g=C.standardOthers(C.createStandard("gsm8k"));'
@@ -76,12 +77,35 @@ class StandardBenchmarkSwitch(CompilerCase):
                       'C.setStandardBenchmark(picked,"gsm8k");'
                       'process.stdout.write(JSON.stringify([picked.others,[agent.key]]));')
         self.assertEqual(out[0], out[1])
+        out = self.js('const a=C.standardOthers(C.createStandard("gsm8k")).find(o=>!o.setup&&!o.control&&!o.why.length&&(o.options||{}).way);'
+                      'const r=C.prefill({standard:"gsm8k",other:a.key,way:"cli"}),acp=C.prefill({standard:"gsm8k",other:a.key});'
+                      'process.stdout.write(JSON.stringify([a.key,r.others,r.options,acp.options]));')
+        self.assertEqual(out[1:], [[out[0]], {out[0]: {"way": "cli"}}, {}])        # an agent page's CLI side: its CLI drives it
 
     def test_model_choice_and_original_participant_survive_draft_reload(self):
         out = self.js('const r=C.createStandard("locomo","original");r.model_choice="paper";r.model="gpt-4-turbo";'
                       'const d=C.unpackDraft(C.packDraft({recipe:r,step:C.STEP.model,tab:"select"}),{});'
                       'process.stdout.write(JSON.stringify([d.recipe.model_choice,d.recipe.model,C.chosenOf(d.recipe),C.standardOthers(d.recipe).filter(o=>o.setup).map(o=>o.key)]));')
         self.assertEqual(out, ["paper", "gpt-4-turbo", ["original"], ["original"]])
+
+    def test_fresh_interface_uses_compatibility_but_saved_intent_and_single_way_agents_stay(self):
+        out = self.js('const r=C.createStandard("webvoyager","pi"), fresh=JSON.parse(JSON.stringify(r));'
+                      'r.options.pi.way="acp";const saved=C.fromJSON(JSON.stringify(r));C.setStandardBenchmark(saved,"webvoyager");'
+                      'const gsm=C.createStandard("gsm8k");C.toggleParticipant(gsm,"pi");'
+                      'const suite=C.createStandard("coverage");suite.datasets=["swe-bench-verified.verified"];suite.others=[];suite.backend="container";'
+                      'C.toggleParticipant(suite,"mini-swe-agent",["cli"]);'
+                      'process.stdout.write(JSON.stringify({fresh,saved,gsm:gsm.options,suite}));')
+        self.assertEqual(out["fresh"]["options"], {"pi": {"way": "cli"}})
+        self.assertEqual(out["saved"]["options"], {"pi": {"way": "acp"}})
+        self.assertEqual(out["gsm"], {"pi": {"way": "acp"}})
+        self.assertEqual(out["suite"]["options"], {})
+        for key in ("fresh", "saved", "suite"):
+            compiled = recipe.compile(dict(out[key], model="gpt-5-mini", judge_model="gpt-4.1-mini", provider="openai", unsandboxed=True))
+            if key == "saved":
+                self.assertIn("set Interface to CLI", str(compiled["errors"]))
+            else:
+                self.assertEqual(compiled["errors"], [])
+                self.assertEqual("--option way=cli" in compiled["shards"][0]["command"], key == "fresh")
 
     def test_build_a_run_opens_on_the_runner_when_there_are_two_else_on_the_dataset(self):
         out = self.js('const q=[{standard:"tau3-bench"},{standard:"gsm8k"},{dataset:"terminal-bench"},{},{agent:"x"}];'
@@ -123,8 +147,8 @@ class StandardBenchmarkSwitch(CompilerCase):
                       'const back=C.fromJSON(JSON.stringify(r));'
                       'const d=C.unpackDraft(C.packDraft({recipe:r,step:C.STEP.model,tab:"select"}),{});'
                       'process.stdout.write(JSON.stringify([[back.repeat,back.judge_model,back.simulator_model],'
-                      '[d.recipe.repeat,d.recipe.judge_model,d.recipe.simulator_model],C.fromJSON(JSON.stringify(Object.assign(r,{repeat:99}))).repeat]));')
-        self.assertEqual(out, [[3, "openai/gpt-5", "openai/gpt-4.1"], [3, "openai/gpt-5", "openai/gpt-4.1"], None])
+                      '[d.recipe.repeat,d.recipe.judge_model,d.recipe.simulator_model],C.fromJSON(JSON.stringify(Object.assign(r,{repeat:99}))).repeat,C.fromJSON(JSON.stringify(Object.assign(r,{repeat:0}))).repeat]));')
+        self.assertEqual(out, [[3, "openai/gpt-5", "openai/gpt-4.1"], [3, "openai/gpt-5", "openai/gpt-4.1"], 99, None])
         out = self.js('const r=C.createStandard("gsm8k");r.retries=2;'
                       'process.stdout.write(JSON.stringify([C.fromJSON(JSON.stringify(r)).retries,'
                       'C.fromJSON(JSON.stringify(Object.assign(r,{retries:10}))).retries,"retries" in C.createStandard("gsm8k")]));')

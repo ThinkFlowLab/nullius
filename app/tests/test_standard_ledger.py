@@ -58,7 +58,7 @@ class LedgerTest(unittest.TestCase):
         again, state = led.reserve(0.001, "u1")                                    # a small one after it: refused too
         self.assertEqual((again, state["by"]), (None, "unit"))
         self.assertIn("an earlier call of this unit did not fit its spending cap of 0.10 USD", ledger.refusal(state, 0.001))
-        self.assertFalse(led.closed())                                             # the run is not stopped
+        self.assertFalse(led.closed())
         self.assertTrue(led.reserve(0.06, "u2")[0])                                # another unit has its own
         self.assertTrue(led.reserve(5.0)[0])                                       # a call that is no unit's (its judge's) has none
         led.settle(a, 0.02)
@@ -139,7 +139,7 @@ class LedgerTest(unittest.TestCase):
         again, state = led.reserve(0.5, wait=True)                                 # 0.5 fits a cap of 1.0 once the 0.7 in flight settles
         self.assertEqual((again, state["by"], led.closed()), (None, "wait", False))
         led.settle(a, 0.1)
-        self.assertTrue(led.reserve(0.5, wait=True)[0])                            # and it does
+        self.assertTrue(led.reserve(0.5, wait=True)[0])
         never, state = led.reserve(0.5, wait=True)                                 # 0.1 spent and 0.5 in flight: 0.5 more fits alone, so it waits
         self.assertEqual((never, state["by"]), (None, "wait"))
         big, state = led.reserve(0.95, wait=True)                                  # with nothing in flight it would still not fit: refused, for good
@@ -269,6 +269,9 @@ class BoundTest(unittest.TestCase):
         for name in ("max_completion_tokens", "max_output_tokens"):
             other = {"model": "m", "input": "hi", name: 50}
             self.assertAlmostEqual(self.bound(other), (-(-len(json.dumps(other)) // 3) * 1.0 + 50 * 10.0) / 1e6)
+        for config, name in (("generationConfig", "maxOutputTokens"), ("generation_config", "max_output_tokens")):   # Gemini's, either spelling
+            gemini = {"model": "m", "contents": [{"role": "user", "parts": [{"text": "hi"}]}], config: {name: 50}}
+            self.assertAlmostEqual(self.bound(gemini, path="/models/m:generateContent"), (-(-len(json.dumps(gemini)) // 3) * 1.0 + 50 * 10.0) / 1e6)
 
     def test_a_call_in_flight_is_booked_what_the_runs_replies_have_been_never_past_a_limit(self):
         """Its cost is known only when its reply comes back: until then it counts as the average reply the run

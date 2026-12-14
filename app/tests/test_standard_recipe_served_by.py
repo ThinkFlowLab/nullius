@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import unittest
 import urllib.error
 
@@ -112,6 +113,19 @@ class TheRecipe(unittest.TestCase):
         self.assertTrue(said(recipe.compile(r)))
         self.assertEqual(said(recipe.compile(dict(r, simulator_provider="openrouter"))), [])
 
+    def test_a_simulator_scoped_to_one_dataset_is_asked_and_provided_on_that_dataset_alone(self):
+        """Claw-Eval's simulated user plays its Multi-turn tasks alone: General's job names no simulator, nor its provider."""
+        r = a_recipe(benchmark="claw-eval", other="codex", provider="openai", model="gpt-5.6-luna", judge_model="gpt-5.6-luna",
+                     simulator_provider="openrouter")
+        runs = lambda out: {re.search(r"--dataset (\S+)", l).group(1): l for l in out["script"].splitlines() if "standard run" in l}
+        for datasets, roles in ((["general"], {}), (["general", "multi_turn"], {"simulator": "openrouter"})):
+            with self.subTest(datasets=datasets):
+                out = recipe.compile(dict(r, datasets=datasets))
+                self.assertEqual((out["errors"], out["roles"]), ([], roles))
+                self.assertNotIn("simulator", runs(out)["general"])
+                self.assertEqual("user simulator" in next(row[2] for row in out["review"] if row[1] == "Model"), bool(roles))
+        self.assertIn("--simulator-provider openrouter", runs(out)["multi_turn"])
+
     def test_controls_alone_run_on_their_judges_own_provider_and_a_named_endpoint_is_named(self):
         d = defs(judged())
         alone = recipe.compile(a_recipe(provider="openai", model="", other="", others=["nop"], judge_provider="openrouter"), d)
@@ -162,6 +176,16 @@ class TheRecipe(unittest.TestCase):
         self.assertEqual(sent, "openai/gpt-4o-2024-08-06")
         self.assertIn(f"--served-by {sent}=openai", out["script"])
         self.assertEqual(recipe.compile(a_recipe(), defs())["served_models"]["model"], "openai/gpt-5-mini")
+
+    def test_a_bare_name_is_sent_with_its_maker_on_openrouter_and_one_without_a_known_maker_is_refused(self):
+        r = a_recipe(benchmark="gsm8k", dataset="test", other="opencode", model="gpt-4.1-mini")
+        self.assertIn(" --model openai/gpt-4.1-mini ", recipe.compile(r)["script"])
+        r = a_recipe(benchmark="simpleqa", dataset="simpleqa", other="opencode", judge_model="gpt-4.1-mini")
+        self.assertIn(" --judge-model openai/gpt-4.1-mini ", recipe.compile(r)["script"])
+        refused = "OpenRouter lists no model mystery-1: enter it as OpenRouter lists it, maker/model."
+        for field in ("model", "judge_model"):
+            with self.subTest(field=field):
+                self.assertIn(refused, [e["message"] for e in recipe.compile(dict(r, **{field: "mystery-1"}))["errors"]])
 
     def test_a_level_compiles_for_each_job_whose_agent_sets_none_of_its_own(self):
         d = defs(judged())

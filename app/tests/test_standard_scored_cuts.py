@@ -83,12 +83,12 @@ class ScoredCutsTest(unittest.TestCase):
             self.assertFalse([p for p in definitions.problems(b, "benchmark") if "scored_cuts" in p])
         return b
 
-    def go(self, b, **kw):
+    def go(self, b, other=None, **kw):
         # a name of its own: two runs begun in the same second would otherwise share one job folder
         self.runs = getattr(self, "runs", 0) + 1
         kw = dict({"timeouts": {"agent": 3}, "retries": 0, "name": f"cuts-{self.runs}"}, **kw)
-        job_dir = run.run(b, definitions.get("agent", "fake", ROOT), model="m-1", provider="custom", jobs_root=self.tmp,
-                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, proving=True, **kw)
+        job_dir = run.run(b, other or definitions.get("agent", "fake", ROOT), model="m-1", provider="custom", jobs_root=self.tmp,
+                          concurrency=1, env=self.env, say=lambda s: None, unsandboxed=True, **kw)
         trials = {t.trial_name.split("__")[0]: t for t in parse.parse_job(job_dir).trials}
         records = {}
         for name in os.listdir(job_dir):
@@ -116,6 +116,11 @@ class ScoredCutsTest(unittest.TestCase):
             self.assertEqual((trials[u].exception_type, trials[u].reward), ("AgentTimeoutError", None), u)
             self.assertNotIn("cut", records[u]["standard"])
             self.assertEqual(trials[u].ended_by, "")
+        # an agent through its CLI is never cut: its timeout stays, the declaration or not
+        cli = dict(definitions.get("agent", "fake", ROOT), start={"command": [sys.executable, "-c", "import time; time.sleep(30)", "{prompt}"]})
+        trials, records = self.go(b, other=cli)
+        self.assertEqual((trials["stuck"].exception_type, trials["stuck"].reward), ("AgentTimeoutError", None))
+        self.assertNotIn("cut", records["stuck"]["standard"])
 
     def test_a_time_run_out_under_refused_calls_and_a_unit_where_nothing_moved_stay_errors(self):
         """Every call refused by the provider: its rate limit, tried again as before. No call answered and no
@@ -144,6 +149,16 @@ class ScoredCutsTest(unittest.TestCase):
             trials, records = self.go(b)
         self.assertEqual((trials["quick"].exception_type, trials["quick"].reward), ("RateLimitError", None))
         self.assertEqual(trials["quick"].ended_tag, "")
+
+    def test_a_call_the_relay_cut_off_as_it_stopped_is_not_the_providers(self):
+        """Still unanswered when the relay stops, after the unit: its cut is the relay's, not the provider's. A missed
+        unit stays the agent's timeout, or its score where the benchmark scores the cut."""
+        driver = CUT_DRIVER.replace('"reward": 1.0, "passed": True', '"reward": 0.0, "passed": False')
+        for cuts, want in ((None, ("AgentTimeoutError", None)), (["time"], ("", 0.0))):
+            with self.subTest(cuts=cuts), mock.patch.object(Echo, "do_POST", lambda handler: time.sleep(10)), \
+                    mock.patch.object(relay, "STOP_WAIT", 0.5):
+                trials, _ = self.go(self.bench(["quick"], cuts=cuts, driver=driver))
+                self.assertEqual((trials["quick"].exception_type, trials["quick"].reward), want)
 
     def test_a_unit_whose_agent_reached_the_cap_on_model_calls_is_scored_once_the_next_call_is_refused(self):
         """An agent that goes on calling: its turn is cut once the cap refused its next call, long before its time,
@@ -192,6 +207,8 @@ class ScoredCutsTest(unittest.TestCase):
                 if isinstance(out.get(block), dict):
                     out[block] = sorted(out[block])
             out["standard"].pop("job")
+            for timed in (out["agent_result"]["latency"], out["standard"]["roles"]["agent"]["latency"]):
+                timed["duration"] = sorted(timed["duration"])       # how long its one call took is a time too
             return out
         trials, cut_records = self.go(self.bench(["quick"], cuts=["time", "calls", "end"]), max_calls=5)
         _, base_records = self.go(self.bench(["quick"]), max_calls=5)
@@ -267,7 +284,7 @@ class EndedByTest(unittest.TestCase):
         it, before a cut after the benchmark's end, a tag up to ENDED_CHARS and a stop reason past it; a value that is
         not text is none."""
         long = "x" * (parse.ENDED_CHARS + 1)
-        cases = [((None, "turn"), "agent", "Agent"), ((None, "done"), "done", "Done"), ((None, "fail"), "fail", "Fail"),
+        cases = [((None, "turn"), "agent", "Answerer"), ((None, "done"), "done", "Done"), ((None, "fail"), "fail", "Fail"),
                  ((None, "steps"), "steps", "Step limit"), (("time", "turn"), "time", "Time limit"),
                  (("calls", "turn"), "calls", "Call limit"), (("end", "steps"), "steps", "Step limit"),
                  (("end", None), "end", "Task end"), ((None, None), "", ""),
@@ -290,8 +307,8 @@ class EndedByTest(unittest.TestCase):
         trial = self.trial(ended=secret)
         self.assertEqual(trial.ended_by, "[REDACTED]")
         job = parse.Job("j", trial.dir, "model", "example", 1, None, None, [trial])
-        ws = workspace.Workspace("test", "Test", [], "", "", os.path.join(trial.dir, "workspace"))
-        os.mkdir(ws.dir)
+        ws = workspace.Workspace("test", "Test", [], "", "", os.path.join(trial.dir, "workspace"), uid="u1")
+        workspace.save(ws)                                  # a workspace whose record says who it is: its cache is kept
         path = os.path.join(ws.jobs_dir, "cached.json")
         workspace._write_cache(ws, path, "sig", "head", job)
         with open(path) as handle:
@@ -320,6 +337,30 @@ class EndedByTest(unittest.TestCase):
                                  "assert parse.parse_trial('j', sys.argv[1]).ended_by == ''", t.dir],
                                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=3)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_pipe_in_place_of_a_job_s_file_does_not_wait_for_a_writer(self):
+        """A job's config.json and a trial's gateway log are read for every list of its folder; its result.json for
+        what its page says it spent; a trial's call record, a pipe or a link to a device that never ends, for its own page."""
+        zero = lambda path: os.symlink("/dev/zero", path)
+        for name, put in (("config.json", os.mkfifo), ("result.json", os.mkfifo), ("u__0001/agent/gateway.log", os.mkfifo),
+                          ("u__0001/agent/calls.jsonl", os.mkfifo), ("u__0001/agent/calls.jsonl", zero)):
+            with self.subTest(name=name, put=put):
+                folder = tempfile.mkdtemp()
+                self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+                job = os.path.join(folder, "j")
+                os.makedirs(os.path.join(job, "u__0001", "agent"))
+                for path, doc in (("config.json", {"job_name": "j"}), ("result.json", {}),
+                                  ("u__0001/result.json", {"task_name": "b/u", "trial_name": "u__0001"})):
+                    with open(os.path.join(job, path), "w") as f:
+                        json.dump(doc, f)
+                if os.path.lexists(os.path.join(job, name)):
+                    os.unlink(os.path.join(job, name))
+                put(os.path.join(job, name))
+                result = subprocess.run([sys.executable, "-c", "from nullius.runs import parse; from nullius.traces import calls; import sys; "
+                                         "from nullius.standard.runner import rerun; parse.load_all([sys.argv[1]]); "
+                                         "rerun.budget(sys.argv[1] + '/j'); calls.view(sys.argv[2])", folder, os.path.join(job, "u__0001")],
+                                        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_score_size_is_bounded(self):
         t = self.trial(ended="done")

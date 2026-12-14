@@ -128,6 +128,7 @@ Labels cover the tasks `units` lists for each dataset with every option at its d
 value lists (`--bench-option NAME=VALUE`, a split) go through the steps when the user asks; else the report names
 those values. Two datasets with one task file (the same `path` and `sha256`) and the same assembled `policy` text, compared exactly (step 2): take one
 through the steps and write its `tasks` rules for both. Either differs (a workflow variant's policy): both go through.
+Every reuse, this one and those below, also needs the same `benchmark` and `setup` (step 2), compared exactly: either differs, both go through.
 Datasets with the same task ids, questions and expected answers, differing only in the context around them (a longer
 history), are the same tasks at another size: take the smallest through the steps and write its `tasks` rules for each.
 The same tasks in another language: take every language through the steps; a label stands where all agree, for each.
@@ -155,6 +156,14 @@ but those in `skip`: the axes step 1 gave it, `[]` or left out for none. A line 
 ```
 
 - `request`: the task's input as the agent or the simulated person gets it, an object or a text. Required.
+- `benchmark`, `setup`: never written by hand, the same for every task of a dataset `D` at `REF`:
+  ```bash
+  PYTHONPATH=REPO/app python3 SKILL/scripts/catalogue_fields.py REF D
+  ```
+  `benchmark` is what a task is, the summary's first clause, never how it is scored. `setup` holds `required`, every
+  port the benchmark declares, and `available`, what the agent may consult: `web` (`on`, `off` or `unknown`, always
+  there), the search port, the benchmark's MCP servers, the dataset's environment. Available is not needed: no label
+  follows from it alone.
 - `checks`: what the benchmark grades, and nothing else: where a task names the checks that count (a `reward_basis`,
   a weight of zero), leave the others out. An empty value is evidence and stays: no action expected, an empty list.
 - `policy`: the rules the agent actually receives for this dataset, whole, as the benchmark's driver assembles

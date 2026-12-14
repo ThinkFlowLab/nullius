@@ -160,6 +160,37 @@ class LiveBoard(unittest.TestCase):
         # without the record: running
         self.assertTrue(self.client.get("/job/running-run/live").get_json()["running"])
 
+    def test_a_standard_run_killed_before_its_end_reads_stopped_once_no_process_holds_it(self):
+        """A standard runner killed mid-trial leaves its feed open and no record of this application's. The board
+        runs while a process holds the job's lock and settles at the feed's last event, stopped, once none does: the
+        page opens on Results. A run of this application's keeps its record's word: its runner may be on another
+        machine, whose lock this one cannot see."""
+        from nullius import execution
+        from nullius.harbor import feed
+        from nullius.standard.runner import run
+        from ui_tests.test_rerun_page import standard_job, trial_name
+        d = self.root / "killed-run"
+        standard_job(d, "killed-run")
+        w = feed.Writer(str(d / "events.jsonl"), "killed-run")
+        w.emit("job.start", n_total=1, tasks=["t-2"])
+        w.emit("trial.queued", trial_name(2), agent="fake", position=0)
+        w.emit("trial.phase", trial_name(2), phase="agent_run")
+        killed = parse.parse_job(str(d))
+        with patch.object(workspace, "load_jobs", side_effect=lambda ws, roots, runs=None: [killed]):
+            with run.hold_job(str(d)):
+                s = self.client.get("/job/killed-run/live").get_json()
+                self.assertEqual((s["state"], s["running"]), ("running", True))
+            s = self.client.get("/job/killed-run/live").get_json()
+            self.assertEqual((s["state"], s["running"], s["ended_by"], s["finished_at"]), ("finished", False, "stopped", s["tail"][-1]["ts"]))
+            self.assertEqual([t["outcome"] for t in s["trials"]], ["cancelled"])
+            page = self.client.get("/job/killed-run"); self.addCleanup(page.close)
+            self.assertIn('aria-controls="view-results" aria-selected="true"', page.get_data(as_text=True))
+            plan = execution.Plan(name="killed-run", script="true", jobs=[{"name": "killed-run"}])
+            ex = execution.Execution(plan, root=str(self.root / "runs"), run=lambda *a, **k: (0, ""))
+            ex.jobs, ex.state = str(self.root), "running"
+            with patch.dict(execution.EXECUTIONS, {ex.id: ex}, clear=True):
+                self.assertTrue(self.client.get("/job/killed-run/live").get_json()["running"])
+
     def test_live_route_is_404_without_a_feed_or_a_job(self):
         for path in ("/job/old-run/live", "/job/nope/live"):
             r = self.client.get(path); self.addCleanup(r.close)
@@ -206,7 +237,6 @@ class LiveBoard(unittest.TestCase):
             self.assertIn('aria-controls="view-results" aria-selected="true"', html)
             self.assertIn('id="view-live" aria-labelledby="tab-live" hidden', html)
 
-    # -- launched, not started ------------------------------------------------
     def test_a_launched_job_is_listed_as_preparing_and_its_page_waits_for_the_feed(self):
         launched = self.root / "launched-run"
         write_json(launched / "config.json", {"agents": [{"name": "my-agent", "model_name": "m"}],
@@ -284,7 +314,7 @@ class LiveBoard(unittest.TestCase):
             r3 = self.client.get("/runs/pulse"); self.addCleanup(r3.close)
             self.assertNotEqual(after_launch, r3.get_json()["signature"])     # the feed grew
             r4 = self.client.get("/runs/pulse"); self.addCleanup(r4.close)
-            self.assertEqual(r3.get_json()["signature"], r4.get_json()["signature"])   # nothing changed: same signature
+            self.assertEqual(r3.get_json()["signature"], r4.get_json()["signature"])   # nothing changed
 
     def test_a_feed_with_only_job_prepare_puts_the_preparation_window_on_the_board(self):
         """Harbor's launcher writes job.prepare at Run: the page shows the board
@@ -397,6 +427,7 @@ class LiveBoard(unittest.TestCase):
             board = live.get_json()
             self.assertEqual((board["state"], board["counts"]["scored"], board["counts"]["resolved"]), ("finished", 2, 0))
             self.assertEqual([(t["trial"], t["outcome"], t["score"], t["parts"]) for t in board["trials"]], [("t1", "scored", 0.5, 2), ("t2", "scored", 1.0, 1)])
+            self.assertEqual([t["band"] for t in board["trials"]], ["partial", "full"])           # the classifier's band, beside the score
 
     def test_job_page_opens_on_live_while_running_and_on_results_after(self):
         running = self.client.get("/job/running-run"); self.addCleanup(running.close)
@@ -477,7 +508,6 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         subprocess.run([self.node, "-e", script, str(APP_DIR / "static/runs/live-board.js")],
                        capture_output=True, text=True, check=True)
 
-    # -- the renderer, executed --------------------------------------------
     def render(self, snapshot, **opts):
         if not self.node:
             self.skipTest("node not available")
@@ -512,6 +542,77 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         opened = self.render(s, selected=running[0]["trial"])
         self.assertIn('href="/trial/demo-x3/', opened["drawer"])                          # the drawer links to its trial
         self.assertIn(escape(running[0]["task"].split("__")[-1]), opened["drawer"])
+
+    def test_renderer_names_a_timeout_as_results_does(self):
+        """A timeout and an agent error end as Execution error on Results: one chip, counting both, and one filter."""
+        at = lambda n: f"2026-09-12T18:00:{n:02d}Z"
+        line = lambda n, event, trial=None, **d: json.dumps({"ts": at(n), "seq": n, "job": "j", "trial": trial, "event": event, **d})
+        feed = [line(1, "job.start", n_total=2, n_concurrent=2)] + [line(2 + i, "trial.phase", f"u{i}", phase="agent_run") for i in range(2)]
+        feed += [line(10, "trial.end", "u0", outcome="timeout"), line(11, "trial.end", "u1", outcome="agent_error")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "events.jsonl")
+            path.write_text("\n".join(feed) + "\n")
+            s = live.load(path).snapshot()
+        out = self.render(s)
+        self.assertEqual(re.sub(r"\s+", " ", visible(out["legend"])), "Resolved 0 Failed verification 0 Execution error 2")
+        self.assertEqual(out["legend"].count('data-filter="agent_error"'), 1)
+        self.assertNotIn("data-filter=\"timeout\"", out["legend"])
+
+    def test_renderer_draws_a_scored_trial_by_its_band(self):
+        """A full, two partial and a zero score, a score missing, an infra error and one trial running, folded from a
+        feed, then drawn: a chip, a colour and a form per band, the full count beside the mean, and a Score column."""
+        at = lambda n: f"2026-09-12T18:00:{n:02d}Z"
+        line = lambda n, event, trial=None, **d: json.dumps({"ts": at(n), "seq": n, "job": "j", "trial": trial, "event": event, **d})
+        feed = [line(1, "job.start", n_total=7, n_concurrent=7)] + [line(2 + i, "trial.phase", f"u{i}", phase="agent_run") for i in range(7)]
+        feed += [line(10, "trial.end", "u0", outcome="scored", score=1.0), line(11, "trial.end", "u1", outcome="scored", score=0.94),
+                 line(12, "trial.end", "u2", outcome="scored", score=0.0), line(13, "trial.end", "u3", outcome="infra_error"),
+                 line(14, "trial.end", "u5", outcome="scored", score=0.996), line(15, "trial.end", "u6", outcome="scored")]
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d, "events.jsonl")
+            path.write_text("\n".join(feed) + "\n")
+            s = live.load(path).snapshot()
+        out = self.render(s)
+        self.assertEqual(visible(out["legend"]), "Full score 1 Partial score 2 Zero score 1 Scored 1 Infra error 1")   # the score missing keeps its outcome
+        self.assertEqual(re.findall(r'<span class="([^"]+)" style="flex', out["mixbar"]),
+                         ["lbo-scored sb-full", "lbo-scored sb-partial", "lbo-scored sb-zero", "lbo-scored", "lbo-infra_error"])
+        self.assertIn('class="lb-tile done lbo-scored sb-full" data-trial="u0"', out["tiles"])
+        self.assertIn('class="lb-tile done lbo-scored sb-partial" data-trial="u1" style="--fill:94%"', out["tiles"])
+        self.assertIn('class="lb-tile done lbo-scored sb-zero" data-trial="u2"', out["tiles"])
+        self.assertIn('class="lb-tile done lbo-scored" data-trial="u6"', out["tiles"])
+        self.assertIn('title="u1: Partial score 0.94"', out["tiles"]); self.assertIn('title="u2: Zero score"', out["tiles"])
+        self.assertIn('title="u5: Partial score 0.996"', out["tiles"])                              # never 1.00 below the full score
+        self.assertIn("Mean score so far 0.73 Full score so far 1 /5", visible(out["stats"]))
+        self.assertIn('<th class="num">Score</th>', out["flight"])
+        self.assertIn('<td class="num">1.00</td>', out["flight"]); self.assertIn('<td class="num">0.94</td>', out["flight"])
+        self.assertIn('<td class="num">0.996</td>', out["flight"])
+        self.assertIn('<span class="lb-outcome lbo-scored sb-zero"><i></i>Scored</span>', out["flight"])   # the word stays, the dot is the band's
+        self.assertIn("Score 0.996", visible(self.render(s, selected="u5")["drawer"]))
+        zero = self.render(s, filter="scored-zero")
+        lit = re.findall(r'class="lb-tile [^"]*?(?<! dim)" data-trial="([^"]+)"', zero["tiles"])
+        self.assertEqual(lit, ["u2"])                                                            # the filter keeps the zeros alone
+        self.assertEqual(re.findall(r'<tr class="lb-row (?:lb-ended)?" data-trial="([^"]+)"', zero["flight"]), ["u2"])
+        # a scored snapshot without bands (one score off the scale, or an older server): one chip
+        plain = self.render(dict(s, trials=[{k: v for k, v in t.items() if k != "band"} for t in s["trials"]]))
+        self.assertEqual(visible(plain["legend"]), "Scored 5 Infra error 1")
+        self.assertNotIn("Full score", visible(plain["stats"])); self.assertNotIn("sb-", plain["tiles"] + plain["flight"])
+
+    def test_renderer_score_text_agrees_with_the_template_filter_at_the_endpoints(self):
+        s = json.loads((FIXTURE / "expected.json").read_text())
+        score = web.app.jinja_env.filters["score"]
+        for value, expected in ((0, "0.00"), (-0.0, "0.00"), (1, "1.00"), (.5, "0.50"),
+                                (.996, "0.996"), (.9999999, "0.9999999"),
+                                (.9999999999999999, "0.9999999999999999"),
+                                (.004, "0.004"), (1e-9, "0.000000001"),
+                                (1e-100, "0." + "0" * 99 + "1"), (1e-101, "1e-101"), (5e-324, "5e-324")):
+            with self.subTest(value=value):
+                trial = dict(s["trials"][0], state="done", outcome="scored", score=value,
+                             band="zero" if value == 0 else "full" if value == 1 else "partial")
+                out = self.render(dict(s, trials=[trial]), selected=trial["trial"])
+                self.assertIn(f'<td class="num">{expected}</td>', out["flight"])
+                self.assertIn(f"Score {expected}", visible(out["drawer"]))
+                if 0 < value < 1:
+                    self.assertIn(f"Partial score {expected}", out["tiles"])
+                self.assertEqual(score(value), expected)
 
     def test_renderer_says_a_spending_cap_as_the_job_page_does(self):
         """One amount, one reading: the cap on the board is what ledger.usd gives, under a cent too."""
@@ -555,7 +656,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         out = self.render(dict(s, trials=[dict(quiet, timeout_sec=None)]), selected=quiet["trial"])
         self.assertNotIn(">Steps<", out["flight"]); self.assertNotIn(">Tokens<", out["flight"])   # nothing reported them: no column
         self.assertNotRegex(visible(out["flight"]), r"\d:\d\d of ")                             # no limit: the time alone
-        self.assertNotIn("of —", visible(out["flight"])); self.assertNotIn("no limit", out["drawer"])
+        self.assertNotIn("of –", visible(out["flight"])); self.assertNotIn("no limit", out["drawer"])
         text = self.board(out)
         self.assertNotIn("step 0", text); self.assertNotIn("tokens 0", text); self.assertNotIn("$0", text)
         self.assertNotIn("Steps", out["drawer"]); self.assertNotIn("Cost", out["drawer"])        # the drawer lists only what was reported
@@ -570,7 +671,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         """Both numbers when both are known: a bar and "37 of 100", then the calls of the cap."""
         out = self.running_with(step=37, step_limit=100, calls=41, calls_limit=100)
         flight = visible(out["flight"])
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 37 of 100 41 of 100 182.4k", flight)
+        self.assertIn("telecom-0 execution 2m 40s of 1h 00m 37 of 100 41 of 100 182.4k", flight)
         self.assertIn("width:37.0%", out["flight"])
         self.assertIn(">Steps<", out["flight"]); self.assertIn(">Model calls<", out["flight"])
         drawer = visible(out["drawer"])
@@ -590,16 +691,16 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
                              ({"calls": 41, "calls_limit": 100}, "41 of 100"), ({"calls": 1, "calls_limit": 100}, "1 of 100")):
             with self.subTest(fields):
                 out = self.running_with(**fields)
-                self.assertRegex(visible(out["flight"]), rf"2:40 of 1:00:00 8 {said} 182\.4k")   # no step limit: the bare step, as before
+                self.assertRegex(visible(out["flight"]), rf"2m 40s of 1h 00m 8 {said} 182\.4k")   # no step limit: the bare step
                 self.assertNotIn(" steps", visible(out["flight"]))
         none = self.running_with(calls=None)
         self.assertNotIn("calls", visible(none["flight"])); self.assertNotIn("Model calls", none["drawer"])
 
     def test_renderer_says_the_limits_time_only_where_the_phase_has_one(self):
         timed, open_ended = self.running_with(), self.running_with(timeout_sec=None)
-        self.assertIn("agent run 2:40 of 1:00:00", visible(timed["flight"])); self.assertIn("agent run, 2:40 of 1:00:00", visible(timed["drawer"]))
-        self.assertIn("agent run 2:40 8", visible(open_ended["flight"])); self.assertIn("agent run, 2:40 · my-agent", visible(open_ended["drawer"]))
-        self.assertNotIn("of —", visible(open_ended["flight"])); self.assertNotIn("no limit", open_ended["drawer"])
+        self.assertIn("execution 2m 40s of 1h 00m", visible(timed["flight"])); self.assertIn("execution, 2m 40s of 1h 00m", visible(timed["drawer"]))
+        self.assertIn("execution 2m 40s 8", visible(open_ended["flight"])); self.assertIn("execution, 2m 40s · my-agent", visible(open_ended["drawer"]))
+        self.assertNotIn("of –", visible(open_ended["flight"])); self.assertNotIn("no limit", open_ended["drawer"])
 
     def test_renderer_draws_a_feed_without_the_runners_counts_as_before(self):
         """No step limit and no calls on any trial: no calls column, the bare step, the columns as they were."""
@@ -612,7 +713,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
                 self.assertNotRegex(visible(out["flight"]), r"\d+ (of \d+ )?(calls?|steps)\b")
                 self.assertNotIn("Model calls", out["flight"] + out["drawer"]); self.assertNotIn("lb-steps", out["flight"])
                 self.assertNotRegex(visible(out["drawer"]), r"Steps \d+ of")
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 8 182.4k", visible(self.running_with()["flight"]))   # the base's words
+        self.assertIn("telecom-0 execution 2m 40s of 1h 00m 8 182.4k", visible(self.running_with()["flight"]))   # the base's words
 
     def test_renderer_reads_harbors_recorded_run(self):
         s = json.loads((FIXTURE / "harbor-oracle-x4" / "expected.json").read_text())
@@ -631,7 +732,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
 
     def test_renderer_reads_harbors_recorded_progress_run(self):
         # The P3 recording: four reporting trials carry step, tokens and a
-        # redacted activity line; four silent ones read "—" in those cells; the header has a measured rate.
+        # redacted activity line; four silent ones read "–" in those cells; the header has a measured rate.
         s = json.loads((FIXTURE / "harbor-progress-x8" / "expected.json").read_text())
         self.assertGreater(s["tokens_per_sec"], 0)
         live = dict(s, state="running", running=True, finished_at=None,
@@ -640,7 +741,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertEqual(out["flight"].count('<tr class="lb-row'), 8)
         self.assertIn(">Steps<", out["flight"]); self.assertIn(">Tokens<", out["flight"])   # some trial reported them: the columns show
         self.assertEqual(out["flight"].count('class="lb-line"'), 4)          # one activity line per reporting trial
-        self.assertEqual(out["flight"].count('class="lb-line na"'), 4)       # and "—" for the silent ones
+        self.assertEqual(out["flight"].count('class="lb-line na"'), 4)       # and "–" for the silent ones
         self.assertIn("[REDACTED]", out["flight"])
         meta = visible(out["meta"])
         self.assertNotIn("cached", meta); self.assertIn("2.7k out", meta)      # no cache count was reported: absent, not 0
@@ -654,11 +755,10 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         out = self.render(s)
         self.assertTrue(out["status"].startswith("preparing: tasks"))
         self.assertIn("0<small>/?</small>", out["stats"]); self.assertNotIn("/0", out["stats"]); self.assertNotIn("null", out["stats"])
-        self.assertIn('class="v na">—</span>', out["stats"])                  # queued: not yet known
+        self.assertIn('class="v na">–</span>', out["stats"])                  # queued: not yet known
         after = self.render(json.loads((FIXTURE / "harbor-prepare-x4" / "expected.json").read_text()))
         self.assertIn("4<small>/4</small>", after["stats"]); self.assertTrue(after["finished"])
 
-    # -- rate, ETA and the leader states, as the text a user reads -----------
     def test_renderer_shows_rate_and_eta_as_text_beside_phase_counters_outcome_and_activity(self):
         # rate-eta: hand-written so that one snapshot carries everything the
         # board can say — a measured rate (126100 tokens over the 30 s window →
@@ -670,9 +770,9 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertEqual((s["tokens_per_sec"], s["eta_sec"]), (126100 / 30, 92.0))
         out = self.render(s)
         self.assertIn("4.2k tokens / s, last 30 s", visible(out["meta"]))
-        self.assertIn("wall 20:00 per trial", visible(out["meta"]))
+        self.assertIn("wall 20m 00s per trial", visible(out["meta"]))
         self.assertIn("795.5k tokens (590.0k cached, 10.5k out)", visible(out["meta"]))
-        self.assertEqual(out["head"], "started 10:00:00, 6:00 elapsed")
+        self.assertEqual(out["head"], "started 10:00:00, 6m 00s elapsed")
         stats = visible(out["stats"])
         self.assertIn("Done 2 /5 Running 2 Queued 1 Rate 0.3 /min", stats)
         self.assertNotIn("ETA", stats)                                          # no ETA card: a guess, not a count
@@ -680,8 +780,8 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertNotIn("spent", out["meta"]); self.assertNotIn("$0", self.board(out))   # cost not reported: left out
         # phase and time in phase against its limit, counters, the outcomes as chips
         flight = visible(out["flight"])
-        self.assertIn("telecom-0 agent run 2:40 of 1:00:00 8 182.4k", flight)
-        self.assertIn("Resolved 1", visible(out["legend"])); self.assertIn("Unresolved 1", visible(out["legend"]))
+        self.assertIn("telecom-0 execution 2m 40s of 1h 00m 8 182.4k", flight)
+        self.assertIn("Resolved 1", visible(out["legend"])); self.assertIn("Failed verification 1", visible(out["legend"]))
         self.assertIn('aria-label="tau3-banking_knowledge-task-002: queued"', out["tiles"])
         # the activity line, redacted on read: the key is on the feed, not on the board
         self.assertIn('tool call tau3-runtime_send_message_to_user token=<span class="lb-red">[REDACTED]</span>', out["flight"])
@@ -718,15 +818,15 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
 
         early = self.render(json.loads((FIXTURE / "two-agents-undecided" / "expected.json").read_text()))
         self.assertEqual(early["lanes"], 2); self.assertIn('data-winners="2"', early["winners"])
-        self.assertIn('<td class="num">1.00</td><td class="num"><span class="na">—</span></td><td><span class="lb-open">undecided</span></td></tr>', early["winners"])
-        self.assertIn('<td class="num"><span class="na">—</span></td><td class="num"><span class="na">—</span></td><td><span class="lb-open">undecided</span></td></tr>', early["winners"])
+        self.assertIn('<td class="num">1.00</td><td class="num"><span class="na">–</span></td><td><span class="lb-open">undecided</span></td></tr>', early["winners"])
+        self.assertIn('<td class="num"><span class="na">–</span></td><td class="num"><span class="na">–</span></td><td><span class="lb-open">undecided</span></td></tr>', early["winners"])
         text = visible(early["winners"])
-        self.assertIn("tau3-bench__tau3-airline-0 1.00 — undecided tau3-bench__tau3-retail-0 — — undecided", text)
+        self.assertIn("tau3-bench__tau3-airline-0 1.00 – undecided tau3-bench__tau3-retail-0 – – undecided", text)
         self.assertEqual(text.count("undecided"), 2)
         self.assertNotIn("tie", text.replace("A tie names nobody", "")); self.assertNotIn('class="lb-win"', early["winners"])
         self.assertEqual(visible(early["lanesLine"]).count("0 won"), 2)
         self.assertNotIn("tokens / s", early["meta"])                                  # nothing in the window: no rate, not 0
-        self.assertIn("wall 20:00 per trial", visible(early["meta"]))
+        self.assertIn("wall 20m 00s per trial", visible(early["meta"]))
 
     def test_renderer_marks_a_finished_job(self):
         s = json.loads((FIXTURE / "expected.json").read_text())

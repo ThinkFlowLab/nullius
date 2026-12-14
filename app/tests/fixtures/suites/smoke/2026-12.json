@@ -1,0 +1,11 @@
+{
+  "tasks": [
+    {"benchmark": "gsm8k", "version": "3101c7d5072418e28b9008a6636bde82a006892c", "dataset": "test", "task": "0012"},
+    {"benchmark": "gsm8k", "version": "3101c7d5072418e28b9008a6636bde82a006892c", "dataset": "test", "task": "0110"},
+    {"benchmark": "humaneval", "version": "6d43fb980f9fee3c892a914eda09951f772ad10d", "dataset": "humaneval", "task": "HumanEval/17"},
+    {"benchmark": "simpleqa", "version": "652c89d0ca9df547706735883097e9537d40dc47", "dataset": "simpleqa", "task": "0173"},
+    {"benchmark": "longmemeval", "version": "9e0b455f4ef0e2ab8f2e582289761153549043fc", "dataset": "longmemeval_oracle", "task": "4c36ccef"},
+    {"benchmark": "osworld1", "version": "desktop-env-v1.0.3", "dataset": "test_all", "task": "os__4783cc41-c03c-4e1b-89b4-50658f642bd5"},
+    {"benchmark": "tau3-bench", "version": "fc0055dc4e0a316c3f83133267fbd6faaa770992", "dataset": "banking_knowledge", "task": "task_024"}
+  ]
+}

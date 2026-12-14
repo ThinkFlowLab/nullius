@@ -2,7 +2,7 @@
 {% from '_page.html' import page_head %}
 {% from "catalogue/use_bundle.html" import use_bundle %}
 {% block title %}{{ b.title }} · Nullius{% endblock %}
-{% block crumb %}/ <a href="{{ url_for('benchmarks_page') }}">benchmarks</a> / {{ b.key }}{% endblock %}
+{% block crumb %}/ <a href="{{ url_for('benchmarks_page') }}">Benchmarks</a> / {{ b.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{% endblock %}
 {% block body %}
 {% set ds = cat.datasets_of(b) %}{% set files = cat.files(b.key) %}
@@ -73,13 +73,8 @@
       {% macro check(name, says, rec, failed) -%}
         <span class="std-ctl std-checkchip"><b>{{ name }}</b>{% if rec %}<span class="std-proof std-proof-ok" title="{{ says }} · {{ rec.passed }}"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% else %}{{ proof(rec, failed) }}{% endif %}</span>
       {%- endmacro %}
-      {#- One version's proofs: its pin, each dataset's checks, and the form that runs them on it. -#}
-      {% macro proofs(s) -%}
-        {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
-
-        <table class="std-prooftable">
-          <tbody>
-          {% for d in s.datasets %}
+      {#- One dataset's rows: its checks, then the selected units recorded under it. -#}
+      {% macro proofrows(s, d) -%}
             <tr>
               <th scope="row">{{ d.label }}{% if d.units %}<small>{{ d.units }} {{ s.units.nouns }}</small>{% endif %}</th>
               <td><div class="std-ctls">
@@ -97,6 +92,24 @@
               {% endfor %}
             </div></td></tr>
             {% endfor %}
+      {%- endmacro %}
+      {#- One version's proofs: its pin, each dataset's checks, and the form that runs them on it. -#}
+      {% macro proofs(s) -%}
+        {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
+
+        {#- a list cut from another (subset_of) is checked over units the whole already holds, so it waits under its whole,
+            open where a cut was checked and its whole was not, or failed a check: then the detail is the only evidence -#}
+        <table class="std-prooftable">
+          <tbody>
+          {% for d in s.datasets if not d.subset_of %}
+            {{ proofrows(s, d) }}
+            {% set cuts = s.datasets|selectattr('subset_of', 'equalto', d.id)|list %}
+            {% if cuts %}
+            <tr class="std-proofcuts"><td colspan="2"><details{% if cuts|selectattr('beyond_whole')|list %} open{% endif %}>
+              <summary>Detail ({{ cuts|length }} cut{{ '' if cuts|length == 1 else 's' }})</summary>
+              <table class="std-prooftable"><tbody>{% for c in cuts %}{{ proofrows(s, c) }}{% endfor %}</tbody></table>
+            </details></td></tr>
+            {% endif %}
           {% endfor %}
           </tbody>
         </table>
@@ -122,7 +135,7 @@
               <label>Judge model<input name="judge_model" data-model-picker="[name=provider]" placeholder="its own" autocomplete="off" spellcheck="false"></label>
               {% endif %}
             </div>
-            {% if s.judged and not providers %}<p>The judge needs a model key first: set one in <a href="{{ url_for('settings_page') }}">Settings</a>.</p>
+            {% if s.judged and not providers %}<p>The judge needs a key for {{ fit[:-1]|join(', ') }}{{ ' or ' if fit|length > 1 else '' }}{{ fit|last }} first: set one in <a href="{{ url_for('settings_page') }}">Settings</a>.</p>
             {% else %}<button class="btn" type="submit">Run checks</button>{% endif %}
           </form>
         </details>
@@ -184,7 +197,7 @@
         <section class="cat-dataset" id="{{ d.key }}" aria-label="Dataset: {{ d.title }}"{% if ds|length > 1 %} role="tabpanel" aria-labelledby="tab-{{ d.key }}"{% endif %}>
           <h3 class="bench-ds-title">{{ d.title }}</h3>
           <div class="bench-facts">
-            <div><span>Tasks</span>{% for y in views %}{% set e = y.ds|selectattr('key', 'equalto', d.key)|first %}<b{{ vattr(y) }}>{{ '{:,}'.format(e.tasks) if e.tasks else '—' }}</b>{% endfor %}</div>
+            <div><span>Tasks</span>{% for y in views %}{% set e = y.ds|selectattr('key', 'equalto', d.key)|first %}<b{{ vattr(y) }}>{{ e.tasks|count if e.tasks else NO_VALUE }}</b>{% endfor %}</div>
             {% if not data[d.key] %}<div><span>Source</span><b>{{ d.source }}</b></div>{% endif %}
             {% if d.official %}<div><span>Official</span><a href="{{ d.official }}">{{ d.official|replace('https://', '') }}</a></div>{% endif %}
           </div>
@@ -225,7 +238,7 @@
           <tbody>{% for s in task_sets %}
             <tr><td><a href="{{ url_for('benchmark_tasks', key=b.key, dataset=s.dataset, set=s.name) }}">{{ s.label }}</a>{% if s.description %}<small class="muted small">{{ s.description }}</small>{% endif %}</td>
               <td>{% for d, n in s.parts.items() %}{{ (std.datasets|selectattr('id', 'equalto', d)|map(attribute='label')|first) or d }}{% if s.parts|length > 1 %} {{ n }}{{ ', ' if not loop.last }}{% endif %}{% endfor %}</td>
-              <td class="num">{{ s.units }}</td>{% if made %}<td class="bench-made nowrap">{{ s.version_label }}</td>{% endif %}<td class="nowrap">{{ s.date[:10] }}</td></tr>
+              <td class="num">{{ s.units }}</td>{% if made %}<td class="bench-made nowrap">{{ s.version_label }}</td>{% endif %}<td class="nowrap">{{ s.date|day }}</td></tr>
           {% endfor %}</tbody>
         </table></div>
       </section>

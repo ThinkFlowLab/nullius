@@ -54,6 +54,11 @@ class Snapshot(unittest.TestCase):
         _, here = self.build()
         self.assertTrue((Path(here) / "app/nullius/catalogue/benchmarks/sample/standard.json").is_file())
         self.assertFalse((Path(here) / "app/nullius/catalogue/agents/wip").exists())
+        # nor does an entry naming a file its folder lacks: it travels without it, so its own run says so there as here
+        self.write(self.catalogue / "agents/half/agent.json", {"key": "half", "start": {"command": ["python3", "{here}/run.py", "{here}/lib/x.py"]}})
+        self.write(self.catalogue / "agents/half/lib", "a file where a folder is named\n")
+        _, here = self.build()
+        self.assertEqual(sorted(p.name for p in (Path(here) / "app/nullius/catalogue/agents/half").iterdir()), ["agent.json"])
 
     def test_gitless_package_is_content_addressed_and_importable_elsewhere(self):
         self.bench(self.package / "catalogue")
@@ -180,11 +185,12 @@ class Snapshot(unittest.TestCase):
 
     def test_declared_templates_images_and_locally_imported_helpers_travel(self):
         entry = self.bench(self.catalogue)
-        self.write(entry / "standard.json", {"driver": {"command": ["python3", "{here}/driver.py"]},
+        self.write(entry / "standard.json", {"driver": {"command": ["python3", "{here}/driver.py"],
+                                                        "install": {"wheels": [{"path": "dist/lib-1-py3-none-any.whl"}]}},
                   "versions": {"one": {"model": {"files": {"{home}/config": "templates/config.txt"}}}},
                   "environments": {"sandbox": {"dockerfile": "Dockerfile", "files": ["setup.sh"]}},
                   "mcp_servers": {"tools": {"command": ["python3", "{here}/tools.py"]}}})
-        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py"):
+        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py", "dist/lib-1-py3-none-any.whl"):
             self.write(entry / name, "# resource\n")
         self.write(entry / "driver.py", "from helpers import value\n")
         self.write(entry / "helpers/__init__.py", "from .value import value\n")
@@ -192,9 +198,27 @@ class Snapshot(unittest.TestCase):
         self.write(entry / "helpers/unused.py", "# unrelated\n")
         _, here = self.build()
         copied = Path(here) / "app/nullius/catalogue/benchmarks/sample"
-        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py", "helpers/__init__.py", "helpers/value.py"):
+        for name in ("templates/config.txt", "Dockerfile", "setup.sh", "tools.py", "helpers/__init__.py", "helpers/value.py",
+                     "dist/lib-1-py3-none-any.whl"):
             self.assertTrue((copied / name).is_file(), name)
         self.assertFalse((copied / "helpers/unused.py").exists())
+        # a wheel not built yet stops no snapshot: its entry travels without it, and is refused where it is read
+        (entry / "dist/lib-1-py3-none-any.whl").unlink()
+        _, here = self.build()
+        copied = Path(here) / "app/nullius/catalogue/benchmarks/sample"
+        self.assertEqual(((copied / "dist").exists(), (copied / "tools.py").is_file()), (False, True))
+        # nor does one no snapshot takes: a link, a folder of that name, a name that never travels
+        wheel, outside = entry / "dist/lib-1-py3-none-any.whl", self.tmp / "outside.whl"
+        self.write(outside, "# elsewhere\n")
+        for put, clear in ((lambda: wheel.symlink_to(outside), wheel.unlink), (wheel.mkdir, wheel.rmdir)):
+            put()
+            self.assertFalse((Path(self.build()[1]) / "app/nullius/catalogue/benchmarks/sample/dist").exists())
+            clear()
+        document = json.loads((entry / "standard.json").read_text())
+        document["driver"]["install"]["wheels"] = [{"path": "secrets/lib-1-py3-none-any.whl"}]
+        self.write(entry / "standard.json", document)
+        self.write(entry / "secrets/lib-1-py3-none-any.whl", "# resource\n")
+        self.assertFalse((Path(self.build()[1]) / "app/nullius/catalogue/benchmarks/sample/secrets").exists())
 
     def test_local_dataset_survives_snapshot_and_its_bytes_change_the_content_id(self):
         entry = self.bench(self.catalogue)
@@ -274,6 +298,18 @@ class Snapshot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "symlinks"):
             self.build()
         (entry / "driver.py").unlink(); self.write(entry / "driver.py", "# safe\n")
+        suite, elsewhere = self.catalogue / "suites/mine", self.tmp / "suite"
+        self.write(elsewhere / "suite.json", {"versions": {"1": {"tasks": "tasks.json"}}}); self.write(elsewhere / "tasks.json", {})
+        for linked in ("folder", "suite.json", "tasks.json"):   # a suite's folder, document or task file
+            with self.subTest(suite=linked):
+                shutil.rmtree(suite, ignore_errors=True); suite.parent.mkdir(parents=True, exist_ok=True)
+                if linked == "folder":
+                    suite.symlink_to(elsewhere, target_is_directory=True)
+                else:
+                    shutil.copytree(elsewhere, suite); (suite / linked).unlink(); (suite / linked).symlink_to(elsewhere / linked)
+                with self.assertRaisesRegex(ValueError, "symlinks"):
+                    self.build()
+                suite.unlink() if suite.is_symlink() else shutil.rmtree(suite)
         for resource in ("../outside", ".env", "credentials.json", "secrets/key", "key.pem"):
             with self.subTest(resource=resource):
                 self.write(entry / "standard.json", {"driver": {"command": ["python3", "{here}/" + resource]}})
@@ -294,6 +330,18 @@ class Snapshot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cache has changed"):
             self.build()
 
+    def test_a_snapshot_a_script_ran_from_is_reused_without_its_bytecode(self):
+        folder = self.bench(self.package / "catalogue")
+        self.write(folder / "driver.py", "import helper\n")
+        self.write(folder / "helper.py", "print('sample')\n")
+        key, here = self.build()
+        driver = Path(here) / "app/nullius/catalogue/benchmarks/sample/driver.py"
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONDONTWRITEBYTECODE"}
+        subprocess.run([sys.executable, str(driver)], env=env, check=True, capture_output=True)
+        self.assertTrue((driver.parent / "__pycache__").is_dir())
+        self.assertEqual(self.build(), (key, here))
+        self.assertFalse((driver.parent / "__pycache__").exists())
+
     def test_real_runtime_snapshot_loads_user_definition_from_an_unrelated_directory(self):
         source = payload.PACKAGE / "catalogue/agents/goose"
         entry = self.catalogue / "agents/goose"
@@ -306,7 +354,7 @@ class Snapshot(unittest.TestCase):
         key, here = payload.build(str(self.cache))
         self.assertFalse((Path(here) / "app/.env").exists())
         other = self.tmp / "elsewhere"; other.mkdir()
-        ran = subprocess.run([sys.executable, "-c", "import json; from nullius.standard.contract import definitions; "
+        ran = subprocess.run([sys.executable, "-c", "import json; import nullius.standard.cli; from nullius.standard.contract import definitions; "
                              "d = definitions.get('agent', 'goose'); "
                              "print(json.dumps({k: d[k] for k in ('label', 'offers', 'proven')}))"],
                              cwd=other, env=dict(os.environ, PYTHONPATH=str(Path(here) / "app"),
@@ -314,6 +362,20 @@ class Snapshot(unittest.TestCase):
                              capture_output=True, text=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual(json.loads(ran.stdout), {k: expected[k] for k in ("label", "offers", "proven")})
+        # a suite travels with its task files: its members, pins and tasks are the source's, and --member selects them
+        from nullius.standard.runner import suites
+        ids = ["gsm8k.test", "vitabench.ota-en"]
+        expected = [(m["id"], m["version"], m["units"]) for m in suites.select(suites.find("coverage@2026-12"), ids)["members"]]
+        env = dict(os.environ, PYTHONPATH=str(Path(here) / "app"), NULLIUS_CATALOGUE=str(Path(here) / "app/nullius/catalogue"))
+        ran = subprocess.run([sys.executable, "-c", "import json, sys; from nullius.standard.runner import suites; "
+                             "s = suites.select(suites.find('coverage@2026-12'), sys.argv[1:]); "
+                             "print(json.dumps([(m['id'], m['version'], m['units']) for m in s['members']]))", *ids],
+                             cwd=other, env=env, capture_output=True, text=True)
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual([tuple(m) for m in json.loads(ran.stdout)], expected)
+        ran = subprocess.run([sys.executable, "-m", "nullius.standard.cli", "run", "coverage@2026-12", "nop", "--member", "nope.x"],
+                             cwd=other, env=env, capture_output=True, text=True)
+        self.assertEqual((ran.returncode, ran.stdout.strip()), (2, "refused: Unknown suite members: nope.x"), ran.stderr)
 
     def test_proof_metadata_saves_to_the_selected_catalogue_without_mutating_the_snapshot(self):
         source = payload.PACKAGE / "catalogue/agents/goose"

@@ -4,7 +4,8 @@ One benchmark and one agent, Module, control or setup, into a job.
 
 ```bash title="Run"
 nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [--start-with N|FILE|set:NAME|ids:ID,ID...] [-j N] \
-    [--unsandboxed | --backend container|boat] [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
+    [--unsandboxed | --backend container|boat] [--network offline|model|allowlist [--allow HOST[:PORT]]...] \
+    [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
     [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
     [--constraint KEY=VALUE]... \
     [--served-by [MODEL=]SLUG[,SLUG...]]... [--reasoning [MODEL=]LEVEL]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
@@ -18,6 +19,7 @@ nullius standard run humaneval oracle --limit 6
 nullius standard run humaneval oracle --units tasks.txt
 nullius standard run humaneval oracle --set first-ten
 nullius standard run humaneval oracle --start-with 10
+nullius standard run open-telco original --model gpt-4.1 --dataset teleqna-lite
 nullius standard run locomo original --model gpt-3.5-turbo-4k
 nullius standard run locomo model --model gpt-4o-mini
 ```
@@ -27,7 +29,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `<benchmark>` | `KEY` or `KEY@VERSION`; a fork is a version |
 | `<other>` | `KEY` or `KEY@VERSION`; `nop` or `oracle`; `original` or `model` |
 | `--model` | None for a control; `original` defaults to the paper's first |
-| `--provider` | `anthropic`, `custom`, `openai` or `openrouter` |
+| `--provider` | `anthropic`, `custom`, `google`, `openai` or `openrouter` |
 | `--judge-provider`, `--simulator-provider` | The judge's, the simulated user's own provider and key; default `--provider`; `custom:ID` for a named endpoint. It must serve chat. A pin (`--served-by`) on a model both providers are asked is refused |
 | `--dataset`, `--limit`, `-j` | One dataset, the first N units, N at a time |
 | `--units FILE` | Only the units the file lists: [below](#a-list-of-units) |
@@ -36,7 +38,8 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--unsandboxed` | An agent runs as you; else `--backend container` |
 | `--backend` | `local` (default); `container`, each unit in a container with its relay; or [`boat`](../standard.md#the-boat-backend), a VM per unit |
 | `--boat-size` | Boat's VM size: `small` (default), `default`, `large`, `xlarge` |
-| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value |
+| `--network TIER`, `--allow HOST[:PORT]` | On `container`, narrow the network the benchmark grants a unit: [below](#a-network-tier) |
+| `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value; `way=cli` drives an agent through its CLI; by default ACP, or the CLI when only it fits; refused for a conversation on `boat` |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
 | `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |
@@ -60,6 +63,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | --- | --- |
 | The pair must fit | Else refused, naming the missing port |
 | The model | Refused when its provider's model list lacks it |
+| A key its provider refuses | Said before the first unit, the agent's or a role's own; the run goes on, since a key may call models and not list them |
 | Keys | Environment, then user `settings.json`; the agent never gets one |
 | A data provider's token | `HF_TOKEN` from the environment, then Settings → Data providers, for a benchmark that declares Hugging Face; only its driver gets it. Not with `--from-run` |
 | A control | No `--model`, no `--unsandboxed`; only a judge is called |
@@ -75,11 +79,41 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 | --- | --- | --- |
 | `setup` | The benchmark's `limits.setup_seconds`, else 600 s; an own image's `prepare` step its `seconds` | Environment setup error |
 | `image` | 3600 s: an own image's pull or build | Environment setup error |
-| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the agent's whole work on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a Module (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Agent timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
+| `agent` | The task's `agent_seconds`, else the Original setup's `turn_seconds`, else `limits.turn_seconds`, else 900 s: the setup's whole execution on the unit, every turn of a conversation and the simulated user's between them; each add and each recall of a Module (its reader has `limits.turn_seconds`); an Original setup's answerer; the oracle | Execution timeout; scored where the benchmark [scores the cut](#a-unit-cut-at-a-limit) |
 | `verify` | The verify step's `seconds`, else the agent's default | Verifier error |
 | `score` | The benchmark's `limits.score_seconds`, else 600 s: the driver's `score` | Verifier error |
 
 `--max-turns N` caps a conversation's agent turns over `limits.turns` (default 20); the conversation is scored as it stands. `config.json` records what was forced under `standard.timeouts` and `standard.max_turns`.
+
+## A network tier
+
+A benchmark grants a unit's containers a network beyond the model route. `--network` narrows it for one run, on `--backend container`. It grants nothing more.
+
+| `--network` | A unit reaches |
+| --- | --- |
+| `offline` | The relay. Each provider's endpoint must be on this machine or a private network |
+| `model` | The relay |
+| `allowlist` | The relay, and what `--allow` lists where the benchmark grants a way out |
+
+| `--allow` (repeatable) | Lets through |
+| --- | --- |
+| `HOST`, `HOST:PORT` | A host by name, on ports 80 and 443 or the one given. Still a public address only |
+| `*.DOMAIN` | A domain's subdomains |
+| `registries` | PyPI, npm, Yarn, crates.io, Go, Maven Central, RubyGems, Debian, Ubuntu, Alpine, Anaconda |
+| `licences` | The licence servers the benchmark declares |
+
+| Rule | Detail |
+| --- | --- |
+| What it narrows | A licence server, a preparation's network, an agent's public web, a task's internet, the check's network |
+| What it leaves | The benchmark's driver and its servers on the machine, installs, image pulls |
+| An agent's web tools | Off (`web_tools=off`) where the agent has the option; another value is refused. A search its provider runs is on no network of the unit's |
+| Refused before any unit | Local processes, Boat, an Original setup, a benchmark's own agent, a benchmark whose units boot VMs: their network is not held |
+| A listed host | Stands for its address: over HTTPS, another site the same address serves (a shared CDN) is reached too |
+| `offline` with a public endpoint | Refused, naming the provider |
+| Public web | The benchmark's probe is not asked |
+| The record | The job's `standard.network`; each trial's `standard.network.narrowed`. Each request a proxy let through or refused is in the trial's `egress.log` files; its page and `runs show` count them by destination, 100 destinations at most; a proxy says its first 2000 refusals |
+| A direct connection | Has no route, and leaves no line |
+| A task run again | Keeps the job's tier |
 
 ## A cap on model calls
 
@@ -88,14 +122,14 @@ Each phase of a unit has a time limit. `--timeout PHASE=SECONDS` (repeatable) fo
 | Rule | Detail |
 | --- | --- |
 | What is counted | Each call the provider answered on the unit's agent route. A refused call (a 429, an error) is not one; the judge's and the simulated user's never are |
-| Past it | The unit ends as `UnitCallCapError`, an Agent error, and is not checked, unless the benchmark [scores the cut](#a-unit-cut-at-a-limit). The run goes on |
+| Past it | The unit ends as `UnitCallCapError`, an execution error, and is not checked, unless the benchmark [scores the cut](#a-unit-cut-at-a-limit). The run goes on |
 | Not exact | Calls in flight together may pass it by the few already sent |
 | The upstream's own | A step limit of the benchmark's (τ³-bench's `--max-steps`, an OSWorld agent's `--max_steps`) still holds; this cap is on top |
 | The result | `config.json` records it under `standard.max_calls` |
 
 ## A unit cut at a limit
 
-A benchmark that names a cut in `limits.scored_cuts` still scores an agent's unit that cut ends; elsewhere the cut stays an error. A unit where nothing moved, or whose last call the provider refused, stays an error.
+A benchmark that names a cut in `limits.scored_cuts` still scores an agent's unit that cut ends; elsewhere, and through an agent's CLI, the cut stays an error. A unit where nothing moved, or whose last call the provider refused, stays an error.
 
 | Cut | When |
 | --- | --- |
@@ -126,7 +160,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | What is counted | Each reply's cost, and an estimate for each call in flight |
 | At the run's cap | The call that does not fit is refused by the relay (HTTP 402), and every call after it |
 | Its units | One cut off is the outcome Spending cap, outside the adjusted rate; those not begun are not run |
-| At a unit's cap | Its own calls and its simulated user's count, over all its tries; its judge's do not. A unit that reaches its cap is an Agent error; the run goes on |
+| At a unit's cap | Its own calls and its simulated user's count, over all its tries; its judge's do not. A unit that reaches its cap is an execution error; the run goes on |
 | Not exact | A call that costs more than its estimate can take the spend past a cap by up to the difference |
 | Cached input | Estimated as if not cached, so a unit can be cut off short of its cap |
 | The result | `result.json` carries `budget` |
@@ -223,9 +257,32 @@ nullius standard run humaneval goose --provider openrouter --model meta-llama/ll
 | A level | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `off`, `on` for a model that has no levels. A level the model does not offer is the provider's to refuse |
 | What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two |
 | An agent's own | An agent option or a benchmark option that sets reasoning wins: the builder compiles no `--reasoning` for that model |
-| Refused before any unit | A model the run does not call; a model named twice; an unknown level |
+| Refused before any unit | A model the run does not call; a model named twice; an unknown level; the agent's model in [Gemini's own API](../settings/model-providers.md#gemini), whose calls go as the agent sends them |
 | The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |
 | The builder | *Model* step, a select on each model field's line, with the levels that model offers: OpenRouter's public model list, asked with no key. Greyed when the agent or the benchmark sets it, or the model has none (No reasoning). The recipe's `reasoning`, by field |
+
+## A suite
+
+A [suite](../concepts.md) runs as an ordinary run of each member, one after the other, in one process: `nullius standard list` names the suites.
+
+```bash title="Run a suite"
+nullius standard run <suite>[@version] <other> [--member BENCHMARK.DATASET]... [--model M] [--max-usd USD] [--launch ID] [--shard I/N] ...
+```
+
+| Rule | Detail |
+| --- | --- |
+| Members | All by default; `--member BENCHMARK.DATASET`, repeatable, runs only those, at the suite's pins and task lists. An unknown one is refused before any run. Run again with the same `--member` |
+| Who runs | The agent or Module named, or `nop` or `oracle`, on each member it fits. A member the suite gives its own procedure (`setup`) runs it with `--model`, whoever the agent or Module, an original's paper model named as the paper or the provider does; a check runs its control there |
+| Unsupported | A member whose pin or dataset its benchmark no longer has, one the participant does not fit, one whose own procedure cannot run with `--model`, and on `--backend boat` one whose tasks each boot a VM. Each is said first with why, and recorded in each job's config (`standard.suite`), as is a member run by its own procedure, which still runs |
+| A task its benchmark no longer has | Said, recorded in the job's config (`standard.suite.missing`), and shown on its job page and by `nullius runs show`. The member's other tasks run |
+| Refused before any member | `--dataset`, `--set`, `--units`, `--bench-option`; `original` or `model`; a participant that runs no member |
+| Every other option | Each member's, as typed: `--limit` and `--start-with` count within each member's tasks. A value a run refuses (`--max-usd 0`) is refused by each member's run |
+| The launch | One id for every member: `--launch`, else `--name`, else the day, the suite and its version, the participant and the model. Jobs are `<launch>__<member>` |
+| Spending cap | `--max-usd` is each member's cap, and each shard's: a suite spends up to members x `--max-usd`, on each machine |
+| Judge and simulator | `--judge-*` and `--simulator-*`, and the `--reasoning` and `--served-by` of their models, reach only the members that call that model |
+| A member that fails | The next still starts. Exit 3, the failed jobs named last; 2 when refused before any member; else 0 |
+| Running it again | With the same `--launch` or `--name`: a member whose job's `config.json` is there is skipped and said, the rest start. One whose job folder has none (its start failed before writing one) starts again into that folder, as a plain run does. Finish one with [`nullius standard rerun JOB --unfinished`](rerun.md). A folder that holds another run, or this suite by another participant or model, fails its member |
+| Several machines | Each runs the same command with `--shard I/N`, every member's benchmark on every machine. Merge each member's shards ([Shard and merge](shard-and-merge.md)) |
 
 <div class="grid cards" markdown>
 

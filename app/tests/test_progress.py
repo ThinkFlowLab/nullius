@@ -102,6 +102,15 @@ class Fold(unittest.TestCase):
         self.assertEqual(got["stages"][0]["seconds"], 2.5)
         self.assertEqual(got["stages"][2]["t"], 9.0)
 
+    def test_a_stage_that_warned_keeps_its_line_once_done_until_it_starts_again(self):
+        said = [ev("models", "start"), ev("models", detail="A refused its key"), ev("models", detail="A refused its key; B too", warning=True),
+                ev("models", "done", seconds=0.1)]
+        row = progress.fold(said)["stages"][0]
+        self.assertEqual((row["state"], row["detail"], row["warning"]), ("done", "A refused its key; B too", True))
+        self.assertNotIn("warning", progress.fold(said[:2] + said[3:])["stages"][0])          # a detail alone is no warning
+        again = progress.fold(said + [ev("models", "start"), ev("models", "done", seconds=0.1)])["stages"][0]
+        self.assertEqual(("warning" in again, "detail" in again), (False, False))
+
     def test_a_planned_stage_said_with_what_it_is_of_takes_its_place(self):
         got = progress.fold([ev("plan", stages="install,units"), ev("install", "start", agent="codex@2.2.2")])
         self.assertEqual([(s["key"], s["label"]) for s in got["stages"]], [("install:codex@2.2.2", "Install codex@2.2.2"), ("units", "Units")])

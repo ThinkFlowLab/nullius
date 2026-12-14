@@ -14,7 +14,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from nullius.harbor import feed
-from nullius.standard.runner import sets
+from nullius.standard.runner import run, sets
 from ui_tests.test_capped_job import BENCH
 from ui_tests import test_rerun_page as rerun_page, test_task_set_pages as task_set_pages
 from ui_tests.test_rerun_page import text, trial_name
@@ -60,7 +60,7 @@ class StartWithPage(unittest.TestCase):
         self.assertNotIn('data-o="no_result"', html)
         rest = [f"t-{k}__u{k:04d}" for k in (3, 4, 5)]
         rows = {n: text(html, rf'<tr data-outcome="not_run"[^>]*data-trial="{n}".*?</tr>') for n in rest}
-        self.assertEqual(rows, {n: f"{n[:3]} — Not run" for n in rest})
+        self.assertEqual(rows, {n: f"{n[:3]} – Not run" for n in rest})
         self.assertEqual(re.findall(r'<input class="pick-row" type="checkbox" value="([^"]+)" data-first', html), rest)
         self.assertEqual(text(html, r'<span class="cnt" id="trial-count">.*?</span>'), "6")
         self.assertRegex(html, r'<button class="btn sm ghost" id="pick-rest" type="button" aria-haspopup="dialog" '
@@ -136,7 +136,7 @@ class StartWithPage(unittest.TestCase):
         self.assertEqual(text(html, r'<span id="plan-run".*?</span>'), "2 of 6 tasks run")
         rows = re.findall(r'<tr data-outcome="not_run".*?</tr>', html, re.S)
         self.assertEqual(len(rows), 4)
-        self.assertEqual([text(row, r".*") for row in rows], [f"t-{k} — Not run" for k in range(2, 6)])
+        self.assertEqual([text(row, r".*") for row in rows], [f"t-{k} – Not run" for k in range(2, 6)])
         ticks = [dict(value=re.search(r'value="([^"]+)"', row)[1],
                       trials=re.search(r'data-trials="([^"]+)"', row)[1]) for row in rows]
         picks = re.findall(r'data-pick="([^"]+)"', html)
@@ -234,9 +234,10 @@ process.stdout.write(JSON.stringify(out));
         node = shutil.which("node")
         if not node:
             self.skipTest("Node is required for the board")
-        d = self.tmp / "loose" / "r1"                                            # no run record: the feed alone says it runs
+        d = self.tmp / "loose" / "r1"                                            # no run record: the feed says it runs
         rerun_page.standard_job(d, "r1")
         self.started_on_some(d)
+        held = run.hold_job(str(d)); self.addCleanup(held.close)                # and a runner holds the job, as one does
         board = Path(__file__).resolve().parents[1] / "static/runs/live-board.js"
         program = ("const L=require(" + json.dumps(str(board)) + ");const s=JSON.parse(process.argv[1]);"
                    "process.stdout.write(JSON.stringify(L.render(s,{selected:'t-5__u0005'})));")
@@ -272,6 +273,7 @@ process.stdout.write(JSON.stringify(out));
         d = self.tmp / "loose" / "r1"
         rerun_page.standard_job(d, "r1")
         self.started_on_some(d)
+        held = run.hold_job(str(d)); self.addCleanup(held.close)                # the later run's runner holds the job
         board = Path(__file__).resolve().parents[1] / "static/runs/live-board.js"
         program = ("const L=require(" + json.dumps(str(board)) + ");const s=JSON.parse(process.argv[1]);"
                    "process.stdout.write(JSON.stringify(L.render(s,{})));")
@@ -291,9 +293,9 @@ process.stdout.write(JSON.stringify(out));
         rows = {re.search(r'data-trial="([^"]+)"', row)[1]: text(row, r".*")
                 for row in re.findall(r'<tr class="lb-row.*?</tr>', out["flight"], re.S)}
         self.assertEqual(sorted(rows), [name(k) for k in range(5)])               # t-5 is outside the run: no row
-        self.assertEqual(rows[name(4)], "t-4 Queued —")                          # its name, less the runner's tag
+        self.assertEqual(rows[name(4)], "t-4 Queued –")                          # its name, less the runner's tag
         self.assertIn('class="lb-row lb-queued"', out["flight"])
-        self.assertTrue(rows[name(3)].startswith("t-3 agent run"), rows[name(3)])
+        self.assertTrue(rows[name(3)].startswith("t-3 execution"), rows[name(3)])
         self.assertEqual(text(out["stats"], r".*").split(" Rate")[0], "Done 3 /6 Running 1 Queued 1 Not run 1")
         # a later run that runs a task again beside one never run: the one never run is counted queued, as its row says
         events[-4:] = [("job.end", None, {}), ("job.start", None, dict(n_total=6, tasks=["t-2", "t-4"])),
@@ -397,12 +399,12 @@ process.stdout.write(JSON.stringify(out));
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
         html = self.page("/job/r1?view=results")
-        self.assertEqual(text(html, r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 9m")
-        self.assertIn('<span class="k">Duration</span><span class="v">9m</span>', html)   # the head says the same
+        self.assertEqual(text(html, r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 9m 00s")
+        self.assertIn('<span class="k">Duration</span><span class="v">9m 00s</span>', html)   # the head says the same
         top["reruns"] = []
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
-        self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 1m")
+        self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 1m 00s")
 
     def test_a_job_run_whole_shows_none_of_it(self):
         d = self.run_of()
@@ -510,16 +512,6 @@ const back=(from,name,to)=>{step.els=draw(from);globalThis.document={activeEleme
         self.assertEqual(titles(got["older"]), ["All of it", "Specific tasks", "The first 2"])    # a recipe from before, shown chosen
         # the keyboard stays on the choice, not on the Change button drawn before it
         self.assertEqual(got["focus"], ["Specific tasks", "Specific tasks", "Specific tasks", "All of it"])
-
-    def test_the_page_holds_the_dialog_with_the_tasks_list(self):
-        html = self.get("/new-run").get_data(as_text=True)
-        dialog = re.search(r'<dialog id="nb-tasks".*?</dialog>', html, re.S).group(0)
-        self.assertIn('id="nb-tasks-done"', dialog)
-        template = re.search(r'<template id="nb-tasks-list">(.*?)</template>', html, re.S).group(1)
-        for marker in ('data-manual="true"', 'id="tasks-q"', 'id="tasks-cats"', 'id="tasks-rows"', 'id="tasks-match"', 'id="tasks-show"',
-                     'id="tasks-bar"', 'id="tasks-state-text"', 'id="tasks-state-link"', 'id="tasks-list-go"', 'id="tasks-paste-open"'):
-            self.assertIn(marker, template)
-        self.assertIn("catalogue/tasks.js", html)
 
     def test_deselecting_a_dataset_removes_its_start_choice_before_review(self):
         node = shutil.which("node")

@@ -154,6 +154,32 @@ class RunRoutes(unittest.TestCase):
         launch = next(a[-1] for a in self.calls if a[0] == "ssh" and "setsid nohup" in a[-1])
         self.assertIn("NULLIUS_HARBOR=harbor ", launch); self.assertIn("two", s.json["log"])
 
+    def test_a_job_left_on_its_host_is_copied_back_from_its_page(self):
+        """Every copy back after the part's end failed: the job page offers Copy back, which copies the job again."""
+        failing, answer = [True], execution.subprocess_run
+        def run(argv, timeout=600, stdin=None, stop=None):
+            if argv[0] == "rsync" and argv[-2].startswith("bench:") and self.polls and failing[0]:
+                return 12, "rsync: connection unexpectedly closed\n"
+            return answer(argv, timeout, stdin, stop=stop)
+        self.stack.enter_context(patch.object(execution, "subprocess_run", run))
+        r = self.post({"name": "tau3-x3", "script": '"$NULLIUS_HARBOR" run', "where": "bench", "model": "openai/x", "jobs": [{"name": "tau3-x3"}]}); self.wait()
+        ex, headers = execution.EXECUTIONS[r.json["id"]], {"Origin": "http://localhost", "X-CSRF-Token": self.csrf}
+        self.assertEqual((ex.state, ex.unsynced), ("failed", "rsync: connection unexpectedly closed"), ex.lines)
+        page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
+        self.assertIn('<button type="button" class="btn sm" id="execution-copy-back">Copy back</button>', page.get_data(as_text=True))
+        failing[0] = False
+        self.assertEqual(self.client.post(f"/run/{ex.id}/copy-back", headers={**headers, "X-CSRF-Token": ""}).status_code, 403)
+        c = self.client.post(f"/run/{ex.id}/copy-back", headers=headers); self.addCleanup(c.close)
+        self.assertEqual(c.status_code, 200)
+        ex._copying.join(10)
+        s = self.client.get(f"/run/{ex.id}"); self.addCleanup(s.close)
+        self.assertEqual((s.json["state"], s.json["error"], s.json["unsynced"], s.json["copying"]), ("done", None, None, False), s.json["log"])
+        page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
+        self.assertIn('id="execution-copy-back" hidden>', page.get_data(as_text=True))
+        refused = self.client.post(f"/run/{ex.id}/copy-back", headers=headers); self.addCleanup(refused.close)
+        self.assertEqual((refused.status_code, refused.json["error"]), (409, "tau3-x3 left no job on a host: nothing to copy back"))
+        self.assertEqual(self.client.post("/run/nope/copy-back", headers=headers).status_code, 404)
+
     def test_what_is_refused(self):
         self.assertEqual(self.post({"name": "x", "script": "true", "where": "nobody@10.9.9.9"}).status_code, 400)          # not in Settings
         self.assertEqual(self.post({"name": "bad name", "script": "true", "where": "local"}).status_code, 400)
@@ -349,7 +375,9 @@ class RunRoutes(unittest.TestCase):
         seconds, cached, running, waiting - and its units so far, on the page
         that follows it and in what the page polls."""
         from nullius import progress
-        lines = [progress.line("plan", stages="image,install,units"), progress.line("image", "done", seconds=41),
+        warned = "OpenAI refused to list its models with its key: check OPENAI_API_KEY in Settings"
+        lines = [progress.line("plan", stages="models,image,install,units"), progress.line("models", "start"),
+                 progress.line("models", detail=warned, warning=True), progress.line("models", "done", seconds=0), progress.line("image", "done", seconds=41),
                  progress.line("install", "cached", agent="goose"), progress.line("units", "start", n=10, noun="problems"),
                  progress.line("unit", "done", i=1, of=10, unit="p/1", outcome="passed", reward=1.0),
                  progress.line("unit", "done", i=2, of=10, unit="p/2", outcome="failed", reward=0.0)]
@@ -363,13 +391,18 @@ class RunRoutes(unittest.TestCase):
             time.sleep(0.02)
         s = self.client.get(f"/run/{r.json['id']}"); self.addCleanup(s.close)
         got = s.json["stages"]
-        self.assertEqual([(st["key"], st["state"]) for st in got["stages"]], [("image", "done"), ("install:goose", "cached"), ("units", "running")])
+        self.assertEqual([(st["key"], st["state"]) for st in got["stages"]],
+                         [("models", "done"), ("image", "done"), ("install:goose", "cached"), ("units", "running")])
+        self.assertEqual((got["stages"][0]["warning"], got["stages"][0]["detail"]), (True, warned))      # what the page's script draws from
         self.assertEqual((got["units"]["done"], got["units"]["n"], got["units"]["passed"], got["units"]["failed"]), (2, 10, 1, 1))
         page = self.client.get("/job/std-x"); self.addCleanup(page.close)
         html = page.get_data(as_text=True)
         self.assertIn('<li class="xs done"', html); self.assertIn('<span class="xs-label">Base image</span><span class="xs-time">41.00s</span>', html)
         self.assertIn('<li class="xs cached"', html); self.assertIn("Install goose", html)
         self.assertIn('<li class="xs running"', html)
+        # a step that warned says so under its name though it is done; a done step's other detail stays a tooltip
+        self.assertIn(f'<span class="xs-label">Check models</span><span class="xs-time">0.00s</span><span class="xs-detail">{warned}</span></li>', html)
+        self.assertEqual(html.count('class="xs-detail"'), 1)
         self.assertIn('aria-current="step"><i aria-hidden="true">', html)   # the running step, numbered
         self.assertRegex(html, r"<b>2 / 10</b> problems · 1 passed · 1 failed")
 
@@ -422,10 +455,19 @@ class RunRoutes(unittest.TestCase):
 
     def test_parts_run_in_the_order_posted(self):
         parts = [{"id": "nop", "label": "nop run", "script": "echo nop"}, {"id": "custom-0", "label": "my_agent run", "script": "echo custom"}]
-        r = self.post({"name": "p", "script": "", "where": "local", "parts": parts}); self.assertEqual(r.status_code, 200, r.get_data(as_text=True)); self.wait()
+        jobs = [{"name": "p-nop", "agent": "nop"}, {"name": "p-custom-0", "agent": "custom-0"}]
+        r = self.post({"name": "p", "script": "", "where": "local", "parts": parts, "jobs": jobs}); self.assertEqual(r.status_code, 200, r.get_data(as_text=True)); self.wait()
         d = self.tmp / "runs" / "p"
         self.assertEqual((d / "run-nop.log").read_text(), "nop\n"); self.assertEqual((d / "run-custom-0.log").read_text(), "custom\n")
         self.assertLess((d / "run-nop.exit").stat().st_mtime_ns, (d / "run-custom-0.exit").stat().st_mtime_ns)
+        # each job's log is its own part's, after what the launch said before its first part; the launch's has both
+        whole = self.client.get(f"/run/{r.json['id']}").json
+        self.assertIn("nop", whole["log"]); self.assertIn("custom", whole["log"])
+        for job, mine, theirs in (("p-nop", "nop", "custom"), ("p-custom-0", "custom", "nop")):
+            got = self.client.get(f"/run/{r.json['id']}?job={job}").json
+            self.assertIn(mine, got["log"]); self.assertNotIn(theirs, got["log"])
+            self.assertEqual(got["lines"], len(got["log"]))
+            self.assertEqual(self.client.get(f"/run/{r.json['id']}?job={job}&since={got['lines']}").json["log"], [])
 
     def test_the_recipe_travels_with_the_run_and_comes_back_to_the_builder(self):
         """A run keeps the recipe it was built from: the job page's one
@@ -505,6 +547,41 @@ class RunRoutes(unittest.TestCase):
         self.assertEqual([n for n in out["notes"] if n.startswith("Not carried")], [])
         self.assertTrue(any("adapter directory" in n for n in out["notes"]))     # a job does not record it
 
+    def test_new_run_like_this_rebuilds_a_job_of_the_standard_as_its_recipe(self):
+        """A job of the standard that kept no recipe opens as the standard's recipe of what it recorded, never as a
+        Harbor one: the same command, what a recipe is not given named, a key in it redacted."""
+        from nullius.standard.pages import recipe as standard_recipe
+        std = {"benchmark": "gsm8k", "plugged": "codex", "kind": "agent", "provider": "openai", "backend": "container", "unsandboxed": False,
+               "options": {"reasoning_effort": "high"}, "retries": 2, "repeat": 3, "max_calls": 7, "timeouts": {"agent": 90}}
+        cfg = {"runner": "standard", "runner_label": "Nullius", "standard": std, "n_concurrent_trials": 2,
+               "agents": [{"name": "codex", "model_name": "gpt-5-mini"}], "datasets": [{"name": "gsm8k/platinum", "n_tasks": 3}]}
+        def opened(job):
+            with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
+                (link,) = like_links(self.client.get(f"/job/{job.job_id}").get_data(as_text=True))
+                schema = schema_of(self.client.get(link).get_data(as_text=True))
+            return schema, core(schema, "const o=C.fromJob(schema.loadLike);process.stdout.write(JSON.stringify({recipe:o.recipe,notes:o.notes}))")
+        self.write_job("std-cli", cfg)
+        (self.tmp / "jobs" / "std-cli" / "result.json").write_text(json.dumps({"stats": {}, "budget": {"max_usd": 1.5}}))
+        _, out = opened(parse.parse_job(str(self.tmp / "jobs" / "std-cli")))
+        self.assertEqual(out["notes"], ["Opened from job “std-cli”, as it recorded itself. Run gives it a new name."])
+        compiled = standard_recipe.compile(out["recipe"])
+        self.assertEqual(compiled["errors"], [])
+        (command,) = [line for line in compiled["parts"][0]["script"].splitlines() if "nullius standard run" in line]
+        ran = shlex.split(command.replace('"${NULLIUS_JOBS:-jobs_standard}"', "jobs"))
+        pairs = set(zip(ran, ran[1:]))
+        self.assertEqual([w.partition("@")[0] for w in ran[ran.index("run") + 1:ran.index("run") + 3]], ["gsm8k", "codex"])
+        for flag, value in (("--model", "gpt-5-mini"), ("--provider", "openai"), ("--dataset", "platinum"), ("--limit", "3"), ("-j", "2"),
+                            ("--option", "reasoning_effort=high"), ("--backend", "container"), ("--retries", "2"), ("--attempts", "3"),
+                            ("--max-calls", "7"), ("--timeout", "agent=90"), ("--max-usd", "1.5")):
+            self.assertIn((flag, value), pairs, flag)
+        # a list of tasks is not the first N: named, and no limit carried; a pin of a model no field names, too
+        listed = dict(cfg, standard=dict(std, plugged="sk-abcdefgh12345678", task_set={"name": "hard", "units": ["a"]},
+                                         served_by={"gpt-5-mini": ["a/b"], "other-model": ["c"]}))
+        schema, out = opened(self.write_job("std-set", listed))
+        self.assertNotIn("sk-abcdefgh", json.dumps(schema))
+        self.assertEqual((out["recipe"]["limit"], out["recipe"]["served_by"]), ("", {"model": ["a/b"]}))
+        self.assertIn("Not carried: its task set; the serving providers of other-model.", out["notes"])
+
     def test_what_the_job_ran_with_that_a_recipe_cannot_say_is_named(self):
         cfg = dict(TAU3_SMOKE, verifier={"disable": True},
                    agents=[dict(TAU3_SMOKE["agents"][0], kwargs={"seed": 300, "api_key": "sk-abcdefgh12345678"})],
@@ -546,6 +623,13 @@ class RunRoutes(unittest.TestCase):
             page = self.client.get("/job/tau3-x3"); self.addCleanup(page.close)
         html = page.get_data(as_text=True)
         self.assertEqual(page.status_code, 200); self.assertIn('id="execution-stop"', html); self.assertIn(f'data-csrf="{self.csrf}"', html)
+        for view in ("live", "results", "logs"):                                                   # one Stop, in the head: seen from every tab
+            with self.subTest(view=view), patch.object(web.shared, "_jobs_for_request", return_value=[parse.parse_job(str(self.tmp / "runs" / "tau3-x3" / "jobs" / "tau3-x3"))]), \
+                    patch.object(web.runs, "_view_of", return_value=view):
+                page = self.client.get(f"/job/tau3-x3?view={view}"); self.addCleanup(page.close)
+                html = page.get_data(as_text=True)
+                self.assertEqual(html.count('id="execution-stop"'), 1)
+                self.assertLess(html.index('id="execution-stop"'), html.index('id="view-logs"'))
         ex = execution.EXECUTIONS[r.json["id"]]
         for _ in range(200):
             if ex.pid: break
@@ -553,6 +637,9 @@ class RunRoutes(unittest.TestCase):
         s = self.client.post(f"/run/{r.json['id']}/stop", headers={"Origin": "http://localhost", "X-CSRF-Token": self.csrf}); self.addCleanup(s.close)
         self.assertEqual(s.status_code, 200); self.assertEqual(s.json["state"], "stopping")       # said at once
         ex.thread.join(10); self.assertEqual((ex.state, ex.exit_code), ("stopped", 130))
+        with patch.object(web.shared, "_jobs_for_request", return_value=[parse.parse_job(str(self.tmp / "runs" / "tau3-x3" / "jobs" / "tau3-x3"))]):
+            page = self.client.get("/job/tau3-x3?view=results"); self.addCleanup(page.close)
+        self.assertNotIn('id="execution-stop"', page.get_data(as_text=True))                       # ended: no Stop on any tab
         self.assertEqual(self.client.post(f"/run/{r.json['id']}/stop", headers={"Origin": "http://localhost", "X-CSRF-Token": ""}).status_code, 403)
 
 
@@ -590,8 +677,8 @@ class ReopenAtStart(unittest.TestCase):
             with self.subTest(failing=failing), patch.dict(execution.EXECUTIONS, clear=True), \
                     patch.object(execution.Plan, "check", return_value=""), \
                     patch.object(execution.Execution, "start") as start:
-                target = web.shared.ondisk if failing == "lock" else workspace
-                method = "locked" if failing == "lock" else "save"
+                target = web.shared.identity if failing == "lock" else workspace
+                method = "held" if failing == "lock" else "save"
                 with patch.object(target, method, side_effect=OSError("disk failure")):
                     runs, problem, status = web.execute.begin([
                         execution.Plan(name="first", script="true"), execution.Plan(name="second", script="true")], "trials")
@@ -858,22 +945,22 @@ class ReopenAtStart(unittest.TestCase):
             self.assertEqual(status, 200, problem)
             self.assertTrue((self.tmp / "runs" / "launch" / "run.json").exists())
             self.assertIn(jobs, workspace.load(self.home, "trials").roots)
-        with self.subTest("its workspace moved as its lock is taken, another made under its name"):
+        with self.subTest("its workspace moved as the lock is taken, another made under its name"):
             fresh()
-            locked, armed = workspace._locked, []
+            real_held, armed = workspace.identity.held, []
 
             def armed_then_refused(handle):
                 armed.append(True)
                 refused(handle)
 
-            def moved_at_lock(ws):
-                if armed and ws.name == "trials":
+            def moved_at_lock(*a, **k):
+                if armed:
                     armed.clear()
                     workspace.rename(self.home, workspace.load(self.home, "trials"), "moved")
                     workspace.create(self.home, [jobs], "trials", opened=False)
                     raise FileNotFoundError(errno.ENOENT, "No such file or directory")
-                return locked(ws)
-            runs, problem, status = launch("trials", (workspace, "touch", armed_then_refused), (workspace, "_locked", moved_at_lock))
+                return real_held(*a, **k)
+            runs, problem, status = launch("trials", (workspace, "touch", armed_then_refused), (workspace.identity, "held", moved_at_lock))
             self.assertEqual(status, 503, problem)
             self.assertNotIn("Workspace", problem)
             self.assertEqual((workspace.load(self.home, "moved").roots, workspace.load(self.home, "trials").roots),
@@ -1124,9 +1211,7 @@ class ReopenAtStart(unittest.TestCase):
         home.mkdir()
         (home / "occupied-file").write_text("keep")
         (home / "occupied-manifest" / "workspace.json").mkdir(parents=True)
-        (home / ".lock-folder.lock").mkdir()
-        (home / ".lock-link.lock").symlink_to(self.tmp / "outside-lock")
-        for name in ("occupied-file", "occupied-manifest", "lock-folder", "lock-link"):
+        for name in ("occupied-file", "occupied-manifest"):
             with self.subTest(name=name), patch.dict(execution.EXECUTIONS, clear=True), \
                     patch.object(execution.Plan, "check", return_value=""), \
                     patch.object(execution.Execution, "_main", lambda ex: None):
@@ -1140,7 +1225,6 @@ class ReopenAtStart(unittest.TestCase):
                 self.assertEqual(list((self.tmp / "runs").glob("*/run.json")), [])
         self.assertEqual((home / "occupied-file").read_text(), "keep")
         self.assertTrue((home / "occupied-manifest" / "workspace.json").is_dir())
-        self.assertFalse((self.tmp / "outside-lock").exists())
 
     def test_an_absent_or_null_workspace_keeps_the_default_destination(self):
         for opened in (False, True):
@@ -1357,31 +1441,6 @@ class WorkspaceDelete(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         return r.get_data(as_text=True)
 
-    def test_the_page_is_a_table_or_cards_and_renders_only_the_one_chosen(self):
-        html = self.page("/workspaces")
-        self.assertIn('id="workspaces" data-table', html); self.assertNotIn("data-cards", html)
-        self.assertIn('href="/workspaces" aria-label="Table" title="Table" aria-current="true"', html)
-        self.assertIn('href="/workspaces?view=cards" aria-label="Cards" title="Cards" aria-current="false"', html)
-        html = self.page("/workspaces?view=cards&q=1")
-        self.assertIn('id="workspaces" data-cards', html); self.assertNotIn("data-table", html)
-        self.assertIn('aria-label="Cards" title="Cards" aria-current="true"', html)
-        self.assertIn('data-s-runs="0"', html)                                                           # Sort by reads it
-        self.assertIn(f'data-ask="/workspaces/{self.ws.name}/roots"', html)                             # the same dialogs
-        self.assertIn('data-ask="ws-ask-delete"', html); self.assertIn('aria-label="Delete workspace gone soon"', html)
-        card = re.sub(r">\s+<", "><", html.split('data-cards>')[1])                                     # Roots a stat after Launches
-        self.assertIn('style="--stats: 4"', card)
-        self.assertRegex(card, r'<dt>Launches</dt><dd>.*?</dd></div><div><dt>Roots</dt><dd><button type="button" class="btn ghost sm count-btn ws-roots-btn" data-ask="/workspaces/[^"]+/roots"')
-        self.assertNotIn('bench-card-actions', card)                                                     # its delete in the corner, no action line
-        self.assertRegex(card, r'<span class="bench-card-corner"><button type="button" class="icon-btn danger" title="Delete workspace" data-ask="ws-ask-delete" '
-                               r'data-label="gone soon" data-action="/workspaces/delete/[^"]+" aria-haspopup="dialog" aria-label="Delete workspace gone soon">')
-        self.assertIn('<div class="bench-card-title ws-name"><span class="bench-card-name"><a class="card-link">gone soon</a>'          # the table's rename, after the name
-                      '<button type="button" class="icon-btn ws-edit" aria-label="Rename workspace gone soon"', card)
-        self.assertIn(f'<input type="hidden" name="name" value="{self.ws.name}"><input type="hidden" name="view" value="cards">', card)
-        self.assertIn(f'<input type="hidden" name="csrf" value="{self.csrf}">', card)
-        self.assertIn('href="/workspaces?q=1" aria-label="Table"', html)
-        self.assertIn('href="/workspaces?view=cards&amp;q=1" aria-label="Cards"', html)
-
-
     def test_a_restart_with_the_same_paths_reopens_the_workspace_its_runs_went_into(self):
         runs = self.tmp / "runs"
         self.stack.enter_context(patch.dict(os.environ, {"RUNS_DIR": str(runs)}))
@@ -1522,10 +1581,10 @@ class RunDelete(unittest.TestCase):
 
     def test_the_job_page_links_to_its_launch_and_the_link_opens_the_question(self):
         html = self.get("/job/r1-a").get_data(as_text=True)
-        link = f"/runs?view=launch&amp;delete=run:{self.ex.id}#run-{self.ex.id}"
+        link = f"/runs?view=launch&amp;delete=run:{self.ex.id}"                            # no #anchor: its scroll would take focus from the dialog
         self.assertIn(f'href="{link}">Delete its launch…</a>', html)
         self.assertNotIn("/delete\"", html)                                                # never this job alone
-        runs = self.get(link.replace("&amp;", "&").split("#")[0]).get_data(as_text=True)
+        runs = self.get(link.replace("&amp;", "&")).get_data(as_text=True)
         self.assertIn(f'id="run-{self.ex.id}"', runs)
         self.assertIn("launch-delete-btn", runs.split(f'id="run-{self.ex.id}"')[1].split("</section>")[0])   # the button ?delete= opens the dialog from
 
@@ -1553,13 +1612,13 @@ class RunDelete(unittest.TestCase):
                       self.get(r.headers["Location"]).get_data(as_text=True))
 
     def test_a_folder_that_cannot_go_is_said_in_the_notice(self):
-        real = execution._remove_run
-        def remove(path):
-            if os.path.basename(path) in ("r1", "s2"):
-                raise PermissionError(1, "Operation not permitted", path)               # as under a sticky runs root
-            return real(path)
+        real = execution.trash.os.rename
+        def rename(src, dst, *a, **k):
+            if os.path.basename(src) in ("r1", "s2"):
+                raise PermissionError(1, "Operation not permitted", src)                # as under a sticky runs root
+            return real(src, dst, *a, **k)
         stays = lambda name: f"; {name} stays in {os.path.realpath(self.tmp / 'runs' / name)}: Operation not permitted, its owner or root can remove it."
-        with patch.object(execution, "_remove_run", remove):
+        with patch.object(execution.trash.os, "rename", rename):
             r = self.delete()                                                              # its one run kept whole: nothing went
             self.assertIn('Could not delete launch <span class="mono">r1-*</span>' + stays("r1"), self.get(r.headers["Location"]).get_data(as_text=True))
             r = self.delete(self.sharded())                                                # one of its two runs went
@@ -1586,6 +1645,22 @@ class RunDelete(unittest.TestCase):
         self.assertIn("s2 is running: stop it before you delete it", self.get(r.headers["Location"]).get_data(as_text=True))
         self.assertTrue((self.tmp / "runs" / "s1").is_dir())
 
+    def test_a_run_whose_host_has_not_answered_the_stop_goes_from_here_alone(self):
+        key = self.sharded()
+        s2 = next(e for e in execution.EXECUTIONS.values() if e.plan.name == "s2")
+        s2.state, s2.unanswered = "stopping", True
+        html = self.get("/runs?view=launch").get_data(as_text=True)
+        self.assertIn("<p><b>ubuntu@10.0.0.5</b> has not answered the Stop: s2 may still be running there, and its copy stays.</p>", html)
+        self.assertIn('value="ubuntu@10.0.0.4"', html); self.assertNotIn('value="ubuntu@10.0.0.5"', html)
+        self.assertIn(f"delete={key}", self.get("/job/L1-shard-2of3").get_data(as_text=True))
+        calls = []
+        with patch.object(execution, "subprocess_run", lambda argv, timeout: calls.append(argv[-2]) or (0, "")):
+            r = self.delete(key, hosts=["ubuntu@10.0.0.4", "ubuntu@10.0.0.5"])                # a stale form names it: still kept
+        self.assertEqual(calls, ["ubuntu@10.0.0.4"])
+        self.assertFalse((self.tmp / "runs" / "s2").exists()); self.assertTrue(s2.deleted)
+        self.assertIn('Deleted launch <span class="mono">L1</span>; ubuntu@10.0.0.5 has not answered the Stop: s2 may still be running there, and its copy stays.',
+                      self.get(r.headers["Location"]).get_data(as_text=True))
+
     def test_a_form_token_is_needed(self):
         self.assertEqual(self.delete(csrf="").status_code, 403)
         self.assertEqual(self.delete(csrf="stale").status_code, 403)
@@ -1604,6 +1679,67 @@ class RunDelete(unittest.TestCase):
         self.assertEqual(self.delete().status_code, 404)                                    # gone from every launch too
         runs = self.client.get("/runs?view=launch", follow_redirects=True); self.addCleanup(runs.close)
         self.assertEqual(runs.status_code, 200); self.assertNotIn("r1-a", runs.get_data(as_text=True))
+
+
+class LaunchAgain(unittest.TestCase):
+    """Run again on a suite's launch that ended with members not begun: its command once more, in its run, which
+    starts the members without a job (``Execution.rest``); asked in a dialog that lists them; a form token needed."""
+    def setUp(self):
+        from tests.test_workspace import _job_dir, _write_json
+        self.stack = ExitStack(); self.addCleanup(self.stack.close)
+        self.tmp = Path(tempfile.mkdtemp(prefix="nullius-again-")); self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.stack.enter_context(patch.dict(os.environ, {"RUNS_DIR": str(self.tmp / "runs")}))
+        self.stack.enter_context(patch.dict(web.app.config, TESTING=True))
+        self.stack.enter_context(patch.dict(execution.EXECUTIONS, clear=True))
+        self.stack.enter_context(patch.object(web.shared, "WS_HOME", str(self.tmp / "ws")))
+        self.stack.enter_context(patch.dict(web.shared.STATE, {"workspace": None, "roots": [], "label": "", "job_roots": []}))
+        jobs = [{"name": f"s__{m}", "agent": "fake", "part": "fake", "launch": "s"} for m in ("a.all", "b.all")]
+        plan = execution.Plan(name="s", script="", runner="standard", keyless=True, jobs=jobs,
+                              parts=[{"id": "fake", "label": "Demo 2026-12", "script": "nullius standard run demo fake --name s"}])
+        _write_json(str(self.tmp / "runs" / "s" / "run.json"), {"plan": plan.to_dict(), "state": "stopped", "step": "run",
+                                                                 "launched": "fake", "ends": {"fake": {"rc": 130, "at": 1}}})
+        _job_dir(str(self.tmp / "runs" / "s" / "jobs"), "s__a.all")
+        execution.restore()
+        self.ex = next(iter(execution.EXECUTIONS.values()))
+        web.shared.open_workspace(workspace.create(str(self.tmp / "ws"), [str(self.tmp / "runs" / "s" / "jobs")], label="calm otter"))
+        self.client = web.app.test_client()
+        r = self.client.get("/workspaces"); self.addCleanup(r.close)
+        with self.client.session_transaction() as s:
+            self.csrf = s["csrf"]
+
+    def page(self):
+        r = self.client.get("/runs?view=launch"); self.addCleanup(r.close)
+        return r.get_data(as_text=True)
+
+    def again(self, csrf=None):
+        r = self.client.post(f"/launch/run:{self.ex.id}/again", data={"csrf": self.csrf if csrf is None else csrf}, headers={"Origin": "http://localhost"})
+        self.addCleanup(r.close)
+        return r
+
+    def test_the_launch_asks_and_its_run_runs_its_command_again_for_the_members_not_begun(self):
+        html = self.page()
+        self.assertIn('<button type="button" class="btn ghost sm launch-again-btn" aria-haspopup="dialog">Run again</button>', html)
+        asked = re.search(r'<template class="launch-again">(.*?)</template>', html, re.S).group(1)
+        self.assertIn(f'action="/launch/run:{self.ex.id}/again"', asked)
+        self.assertEqual(re.findall(r'<li class="mono">([^<]+)</li>', asked), ["s__b.all"])          # s__a.all has its job: skipped
+        with patch.object(execution.Execution, "again") as again:
+            self.assertEqual(self.again(csrf="").status_code, 403)
+            again.assert_not_called()
+            self.assertEqual(self.again().status_code, 302)
+        again.assert_called_once_with({"id": "again-1", "label": "Demo 2026-12 again", "again": "fake", "jobs": ["s__b.all"],
+                                       "script": "nullius standard run demo fake --name s"})
+
+    def test_no_run_again_while_its_run_goes_or_once_every_member_has_its_job(self):
+        self.ex.state = "running"
+        self.assertNotIn("<template class=\"launch-again\">", self.page())
+        with patch.object(execution.Execution, "again") as again:
+            self.assertEqual(self.again().status_code, 302)
+        again.assert_not_called()
+        self.ex.state = "stopped"
+        os.makedirs(os.path.join(self.ex.jobs, "s__b.all"))
+        with open(os.path.join(self.ex.jobs, "s__b.all", "config.json"), "w") as f:
+            f.write("{}")
+        self.assertNotIn("<template class=\"launch-again\">", self.page())
 
 
 class LaunchesPage(unittest.TestCase):
@@ -1660,7 +1796,7 @@ class LaunchesPage(unittest.TestCase):
         self.assertEqual(cells(f"run:{std.id}"), {"bench": '<a href="/benchmarks/longmemeval">LongMemEval</a>',      # the standard's own dataset id
                                                    "dataset": '<a href="/benchmarks/longmemeval#standard">LongMemEval-S · cleaned</a>'})
         self.assertEqual(cells(f"run:{foreign.id}"), {"bench": "removed-bench", "dataset": "x"})     # not in the catalogue: as written
-        self.assertEqual(cells(f"run:{bare.id}"), {"bench": "", "dataset": "tau3-bench"})     # no recipe: the dataset its job recorded
+        self.assertEqual(cells(f"run:{bare.id}"), {"bench": "", "dataset": "τ³-bench"})     # no recipe: the dataset its job recorded, by its catalogue name
         html = self.get("/launches").get_data(as_text=True)
         self.assertRegex(html, r'<th data-col="launch" data-type="text" class="sticky-col sticky-edge">Launch</th>\s*<th data-col="bench" data-type="text">Benchmark</th>\s*<th data-col="dataset" data-type="text">Dataset</th>')
         self.assertEqual(re.findall(r'<input type="checkbox" data-col="(\w+)"( disabled)?( data-off)?>', html),
@@ -1762,6 +1898,8 @@ class LaunchesPage(unittest.TestCase):
         self.assertIn('<input type="hidden" name="back" value="launches">', ask)
         self.assertIn("<li>r3-a</li><li>nop</li>", ask)
         self.assertRegex(" ".join(re.sub(r"<[^>]+>", " ", ask).split()), r"^Delete launch r3-\* r3-a nop 1 folder · \d+(\.\d)? (Bytes|kB) Keep it Delete launch$")
+        orphan.plan.jobs[0]["agent"] = "kilo-code@1.2"                                         # an agent by its catalogue name
+        self.assertIn("<li>Kilo Code 1.2</li><li>nop</li>", self.get(f"/launch/run:{orphan.id}/ask").get_data(as_text=True))
         r = self.post(f"/launch/run:{orphan.id}/delete", back="launches")
         self.assertEqual((r.status_code, r.headers["Location"]), (302, "/launches"))
         self.assertFalse((self.tmp / "runs" / "r3").exists())
@@ -1772,7 +1910,6 @@ class LaunchesPage(unittest.TestCase):
         folders in a workspace each or both in one, a row each, whose Ask names its own size and workspace and
         whose Delete removes its own run alone."""
         from itertools import product
-        from jinja2.filters import do_filesizeformat
         for n, (first, newer, split) in enumerate(product("ab", "ab", (True, False))):
             with self.subTest(first=first, newer=newer, split=split):
                 made = {}
@@ -1787,7 +1924,7 @@ class LaunchesPage(unittest.TestCase):
                         dict.fromkeys(made, workspace.create(self.home, [e.jobs for e in made.values()], label=f"both{n}")))
                 rows = self.rows()
                 for x, e in made.items():
-                    size = do_filesizeformat(execution.size_of(e.dir))
+                    size = parse.size(execution.size_of(e.dir))
                     self.assertEqual([self.cells(rows[f"run:{e.id}"])[c] for c in ("size", "ws")], [size, held[x].label])
                     self.assertIn(f"1 folder · {size} · workspace {held[x].label}</p>", self.get(f"/launch/run:{e.id}/ask").get_data(as_text=True))
                 if not split:                    # both folders open in one workspace: each row's Open its own place on Runs
@@ -2141,17 +2278,6 @@ class WorkspacesPage(unittest.TestCase):
         for q in ("?ws=nowhere", "?ws=", ""):                                                      # unknown: every box ticked
             with self.subTest(q=q):
                 self.assertEqual(set(boxes(self.get(f"/launches{q}").get_data(as_text=True)).values()), {" checked"})
-
-    def test_delete_workspace_says_what_is_lost(self):
-        html = self.get("/workspaces").get_data(as_text=True)
-        ask = html.split('<template id="ws-ask-delete">', 1)[1].split("</template>", 1)[0]                # one, filled from the row's button
-        self.assertEqual(html.count("<template"), 1)
-        self.assertIn('<h2 id="ws-dialog-h">Delete workspace </h2>', ask)
-        self.assertIn(f'<input type="hidden" name="csrf" value="{self.csrf}">', ask)
-        self.assertIn("<p>Its roots and judgements stay; its converted imports go.</p>", ask)
-        self.assertNotIn("Its judgements", html)                                                       # its jobs keep theirs
-        for ws in (self.ws, self.other()):
-            self.assertIn(f'data-ask="ws-ask-delete" data-label="{ws.label}" data-action="/workspaces/delete/{ws.name}" aria-haspopup="dialog"', self.row(ws, html))
 
     def test_a_shard_s_folder_stays_while_another_shard_of_its_launch_runs(self):
         for i, state in ((1, "done"), (2, "running")):

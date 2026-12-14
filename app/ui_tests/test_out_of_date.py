@@ -3,6 +3,7 @@ upgrade replaced. The server says which, and every request of a page goes
 through the one helper that reads it."""
 from __future__ import annotations
 
+import gzip
 import os
 import re
 import unittest
@@ -88,6 +89,15 @@ class OutOfDate(unittest.TestCase):
         with patch.object(web.shared, "INTERFACE", "upgraded"):
             later = self.client.get("/settings?embedded=1"); self.addCleanup(later.close)
         self.assertEqual(later.headers["X-Nullius-Interface"], "upgraded")
+
+    def test_a_page_is_gzipped_only_for_a_browser_that_takes_it(self):
+        plain = self.client.get("/settings?embedded=1"); self.addCleanup(plain.close)
+        packed = self.client.get("/settings?embedded=1", headers={"Accept-Encoding": "gzip, br"})
+        self.addCleanup(packed.close)
+        self.assertNotIn("Content-Encoding", plain.headers)
+        self.assertEqual(packed.headers["Content-Encoding"], "gzip")
+        self.assertIn("Accept-Encoding", packed.headers["Vary"])
+        self.assertEqual(gzip.decompress(packed.get_data()), plain.get_data())
 
     def test_the_digest_covers_templates_static_files_and_web_routes(self):
         walked, walk = [], os.walk

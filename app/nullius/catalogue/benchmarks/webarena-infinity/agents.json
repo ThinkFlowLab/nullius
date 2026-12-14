@@ -1,0 +1,106 @@
+{
+  "about": "The upstream's agents the driver runs, each an agent of the catalogue (nullius.agent/v1, start.driver), its upstream value the agent option's: evaluation/run_eval_parallel.py at the tested commit with that --model, as published, on one task. argv is what the README's invocation passes, less what Nullius sets for every unit (the task, the app, one worker on a free port, the unit's results folder); env points the agent's model client at the unit's relay, through the variables its client reads: {base_url} the relay (ending /v1), {base} the same without /v1, {key} the relay's placeholder.",
+  "agents": {
+    "gemini-flash": {
+      "key": "gemini-flash",
+      "label": "Browser Use with Gemini 3 Flash",
+      "summary": "Browser Use's agent with Gemini 3 Flash, over Google's Gemini API. It reads each page as text.",
+      "models": [
+        "gemini-3-flash-preview"
+      ],
+      "model": {
+        "apis": [
+          "gemini"
+        ]
+      },
+      "start": {
+        "driver": {
+          "agent": "gemini-flash",
+          "script": "evaluation/run_eval_parallel.py",
+          "argv": [
+            "--model",
+            "gemini-flash"
+          ],
+          "env": {
+            "GOOGLE_GEMINI_BASE_URL": "{base}",
+            "GOOGLE_API_KEY": "{key}"
+          }
+        }
+      }
+    },
+    "gpt": {
+      "key": "gpt",
+      "label": "Browser Use with GPT-4o",
+      "summary": "Browser Use's agent with GPT-4o. It reads each page as text.",
+      "models": [
+        "gpt-4o"
+      ],
+      "start": {
+        "driver": {
+          "agent": "gpt",
+          "script": "evaluation/run_eval_parallel.py",
+          "argv": [
+            "--model",
+            "gpt"
+          ],
+          "env": {
+            "OPENAI_BASE_URL": "{base_url}",
+            "OPENAI_API_KEY": "{key}"
+          }
+        }
+      }
+    },
+    "claude": {
+      "key": "claude",
+      "label": "Browser Use with Claude",
+      "summary": "Browser Use's agent with Claude Sonnet 4.6, over Anthropic Messages. It reads each page as text.",
+      "models": [
+        "claude-sonnet-4-6-20250514"
+      ],
+      "start": {
+        "driver": {
+          "agent": "claude",
+          "script": "evaluation/run_eval_parallel.py",
+          "argv": [
+            "--model",
+            "claude"
+          ],
+          "env": {
+            "ANTHROPIC_BASE_URL": "{base}",
+            "ANTHROPIC_API_KEY": "{key}"
+          }
+        }
+      }
+    },
+    "claude-cu": {
+      "key": "claude-cu",
+      "label": "Claude computer use",
+      "summary": "Anthropic's computer-use tool with Claude Sonnet 4.6, over Anthropic Messages. It sees screenshots of the page and clicks and types by position, up to 50 steps.",
+      "vendors": [
+        "anthropic"
+      ],
+      "models": [
+        "claude-sonnet-4-6"
+      ],
+      "model": {
+        "apis": [
+          "messages"
+        ]
+      },
+      "start": {
+        "driver": {
+          "agent": "claude-cu",
+          "script": "evaluation/run_eval_parallel.py",
+          "argv": [
+            "--model",
+            "claude-cu"
+          ],
+          "env": {
+            "ANTHROPIC_BASE_URL": "{base}",
+            "ANTHROPIC_API_KEY": "{key}"
+          }
+        }
+      }
+    }
+  }
+}

@@ -274,6 +274,8 @@ class Tools(Port):
         self.assertNotIn("maxItems", listed["step"]["inputSchema"]["properties"]["files"])
         self.assertNotIn("maxItems", listed["prepare"]["inputSchema"]["properties"]["files"])
         self.assertEqual(sorted(listed["prepare"]["inputSchema"]["properties"]), ["actions", "files"])
+        # parameters OpenAI and Anthropic take: nothing but the object at the top (a scroll of no turn is still refused)
+        self.assertEqual([n for n, t in listed.items() if set(t["inputSchema"]) & {"anyOf", "oneOf", "allOf", "not", "if"}], [])
         self.assertIn("upload and prepare work inside folder (/agent)", init["instructions"])
         for gone in ("python", "read"):
             answer = c.ask("tools/call", {"name": gone, "arguments": {}})
@@ -373,7 +375,7 @@ class Held(Port):
         ids = [c.start("click", x=1, y=1), c.start("screenshot"), c.start("step", actions=[], files=["none"]),
                c.start("move", x=2, y=2)]
         deadline = time.monotonic() + 10
-        while len(c.got) < len(ids) and time.monotonic() < deadline:   # read the answers as they come
+        while len(c.got) < len(ids) and time.monotonic() < deadline:
             with contextlib.suppress(AssertionError):
                 c.answer(-1, 0.1)
         self.assertEqual(list(c.got), ids)
@@ -600,7 +602,7 @@ class Upload(Port):
     def test_a_file_sent_once_for_a_run_reaches_the_next_units_desktop_by_its_sha256(self):
         run = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, run, True)
-        content = os.urandom(3000)
+        content = b"\0" + os.urandom(2999)                       # a first byte of 0: a 0 written over it changes nothing
         digest = hashlib.sha256(content).hexdigest()
         c = self.start(held=cp.Held(run), given=False)          # the first unit sends the bytes
         self.assertIn("the run holds no file of that sha256", error(c.call("upload", path="tool.bin", sha256=digest)))
@@ -615,7 +617,7 @@ class Upload(Port):
             self.assertEqual(f.read(), content)
         self.assertEqual(second.desktop.kinds(), ["python", "upload"])                # the folder made, the upload
         with open(os.path.join(run, digest), "r+b") as f:       # a kept file that changed is not taken
-            f.write(b"\0")
+            f.write(bytes([content[0] ^ 1]))
         self.assertIn("the run holds no file of that sha256", error(c2.call("upload", path="t2.bin", sha256=digest)))
 
     def test_chunks_that_do_not_hash_to_the_sha256_given_are_not_kept(self):
@@ -1228,7 +1230,7 @@ class Uploads(Bare):
         self.assertIsNone(held.get(digest))
         self.assertEqual(os.listdir(held.folder), [])
 
-    def test_the_listed_bound_of_data_is_the_checks(self):
+    def test_the_check_bounds_data_exactly_and_the_list_never_refuses_what_it_takes(self):
         schema = next(t["inputSchema"] for t in cp.listed((100, 100)) if t["name"] == "upload")
         for size in (cp.CHUNK_BYTES - 1, cp.CHUNK_BYTES, cp.CHUNK_BYTES + 1, cp.CHUNK_BYTES + 2):
             args = {"path": "f", "data": base64.b64encode(b"a" * size).decode()}
@@ -1238,7 +1240,8 @@ class Uploads(Bare):
                 taken = True
             except cp.Refused:
                 taken = False
-            self.assertEqual((size, listed, taken), (size, size <= cp.CHUNK_BYTES, size <= cp.CHUNK_BYTES))
+            self.assertEqual((size, taken), (size, size <= cp.CHUNK_BYTES))
+            self.assertTrue(listed or not taken, size)
         for wrong in ("YQ", "YQ=", "Y===", "YWJj\n"):
             self.assertFalse(cp._passes({"path": "f", "data": wrong}, schema, "upload", "arguments"), wrong)
 

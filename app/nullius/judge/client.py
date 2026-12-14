@@ -475,7 +475,7 @@ def ask(state: str, ids, key: str, truncated: bool = False, post: Optional[Calla
 
 # --- the LLM judge: any chat model, asked for the same answers in one JSON object ----------
 
-SYSTEM = ("You judge a record of an AI agent's attempt at a task. Answer each question about the state you are given, "
+SYSTEM = ("You judge a recorded attempt by a model, agent or pipeline at a task. The evaluated system is the setup answering the task; a transcript role named agent does not imply an agent loop. Answer each question about the state you are given, "
           "from what the state shows and nothing else. Reply with one JSON object and no other text: "
           '{"answers": {"<question id>": <answer>, ...}}, one entry for every question, in the shape its type asks for.')
 SHAPES = {"noul": 'a yes/no question, answered {"noul": p}: p is your probability, 0 to 1, that the statement is true',

@@ -45,6 +45,48 @@ class PlanValidation(unittest.TestCase):
                 self.assertEqual((list(root.iterdir()), [e for e in execution.EXECUTIONS.values() if e.root == str(root)]), ([], []))
 
 
+class RunCatalogue(unittest.TestCase):
+    """A host run's own catalogue, prepared by the shell it is sent (execution.run_catalogue_sh), run here."""
+
+    def test_run_again_takes_the_current_definitions_and_keeps_the_runs_proofs(self):
+        tmp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
+        snap, run = tmp / "app with space/catalogue", tmp / "run/catalogue"
+        write = lambda p, text: (p.parent.mkdir(parents=True, exist_ok=True), p.write_text(text))
+        write(snap / "benchmarks/b/standard.json", "old"); write(snap / "benchmarks/gone/standard.json", "x")
+        run.parent.mkdir()                                                            # the run's folder, made first
+        sh = lambda refresh: subprocess.run(["sh", "-c", execution.run_catalogue_sh(str(snap), str(run), refresh)],
+                                            capture_output=True, text=True, timeout=30)
+        self.assertEqual(sh(False).returncode, 0)                                     # the first start copies it
+        write(run / "benchmarks/b/proofs.json", "this run's"); write(run / "benchmarks/gone/proofs.json", "kept?")
+        shutil.rmtree(snap / "benchmarks/gone"); write(snap / "benchmarks/b/standard.json", "new")
+        write(snap / "benchmarks/b/proofs.json", "the snapshot's")
+        self.assertEqual(sh(False).returncode, 0)                                     # a restart keeps it as it is
+        self.assertEqual((run / "benchmarks/b/standard.json").read_text(), "old")
+        ran = sh(True)                                                                # Run again
+        self.assertEqual(ran.returncode, 0, ran.stderr)
+        self.assertEqual([(run / f"benchmarks/b/{n}").read_text() for n in ("standard.json", "proofs.json")], ["new", "this run's"])
+        self.assertEqual(sorted(p.name for p in (run / "benchmarks").iterdir()), ["b"])     # no entry raised from its proofs
+        self.assertEqual(sorted(p.name for p in run.parent.iterdir()), ["catalogue"])     # nothing staged is left
+        bad_bin = tmp / "bin"; bad_bin.mkdir()
+        bad_find = bad_bin / "find"; bad_find.write_text("#!/bin/sh\nexit 1\n"); bad_find.chmod(0o755)
+        write(run / "benchmarks/b/standard.json", "before")
+        failed = subprocess.run(["sh", "-c", execution.run_catalogue_sh(str(snap), str(run), True)],
+                                capture_output=True, text=True, timeout=30,
+                                env=dict(os.environ, PATH=str(bad_bin) + os.pathsep + os.environ.get("PATH", "")))
+        self.assertNotEqual(failed.returncode, 0)                                      # a failed proof scan must not swap
+        self.assertEqual([(run / f"benchmarks/b/{n}").read_text() for n in ("standard.json", "proofs.json")], ["before", "this run's"])
+        for refresh in (False, True):                                                 # interrupted after the first rename
+            write(run / "benchmarks/b/standard.json", "before")
+            run.rename(run.with_name("catalogue.old"))
+            write(run.with_name("catalogue.part") / "benchmarks/b/standard.json", "partial")
+            ran = sh(refresh)
+            self.assertEqual(ran.returncode, 0, ran.stderr)
+            self.assertEqual((run / "benchmarks/b/proofs.json").read_text(), "this run's")
+            self.assertEqual((run / "benchmarks/b/standard.json").read_text(), "new" if refresh else "before")
+            self.assertFalse(run.with_name("catalogue.old").exists())
+        self.assertEqual(sorted(p.name for p in run.parent.iterdir()), ["catalogue"])
+
+
 class Here(Base):
     """Local runs are real: bash, setsid, the exit file, the log."""
 
@@ -161,7 +203,7 @@ class Here(Base):
         ex.log("uv: ~/.local/bin/uv")
         self.assertEqual(ex.lines[-1], "uv: ~/.local/bin/uv")
         keyed = execution.Execution(execution.Plan(name="k", script="true"), root=str(self.tmp), env={"MODEL_API_KEY": "sk-local-0123456789"})
-        self.assertEqual(keyed._key, "sk-local-0123456789")                                  # a key set is the key sent
+        self.assertEqual(keyed._key, "sk-local-0123456789")
 
     def test_a_relative_task_folder_is_the_one_the_check_found(self):
         """The check reads a relative folder from where the server runs; the
@@ -215,16 +257,39 @@ class Here(Base):
     def test_a_launch_of_the_name_while_delete_ends_keeps_its_run_and_record(self):
         root = self.tmp / "runs"
         old = self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])
-        real, new = execution._remove_run, []
-        def then_launched(path):
-            real(path)                                                         # the old folder went; its entry not yet
-            new.append(self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0]))
-        with mock.patch.object(execution, "_remove_run", then_launched):
+        real, new = execution.trash.move, []
+        launch = threading.Thread(target=lambda: new.append(self.wait(execution.start_all(
+            [execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])))
+        def then_launched(*a, **kw):
+            moved = real(*a, **kw)                                             # the old folder went; its entry not yet
+            launch.start(); launch.join(0.3)                                   # a launch of the name meanwhile waits for the hold
+            self.assertEqual(new, [])
+            return moved
+        with mock.patch.object(execution.trash, "move", then_launched):
             execution.delete(["r"], str(self.tmp / "ws"), str(root))
+        launch.join(10)
         self.assertEqual((old.deleted, new[0].deleted, execution.EXECUTIONS.get(new[0].id)), (True, False, new[0]))
         self.assertEqual(execution.recorded(new[0].dir)[0]["state"], "done")
         new[0]._save()
         self.assertTrue(os.path.isfile(os.path.join(new[0].dir, "run.json")))
+
+    def test_a_delete_that_read_a_run_never_takes_a_new_run_of_its_name(self):
+        root = self.tmp / "runs"
+        self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0])
+        real, new = execution.deletion, []
+        def replaced_meanwhile(*a, **kw):                                      # Delete A read r; Delete B and a new launch of r meanwhile
+            found = real(*a, **kw)
+            if new:
+                return found
+            new.append(None)
+            execution.delete(["r"], str(self.tmp / "ws"), str(root))
+            time.sleep(1.1)                                                    # another id, whatever the clock
+            new.append(self.wait(execution.start_all([execution.Execution(execution.Plan(name="r", script="true"), root=str(root))])[0]))
+            return found
+        with mock.patch.object(execution, "deletion", replaced_meanwhile), \
+                self.assertRaisesRegex(ValueError, "^r is another run since Delete read it: nothing was deleted$"):
+            execution.delete(["r"], str(self.tmp / "ws"), str(root))
+        self.assertEqual((execution.recorded(new[1].dir)[0]["id"], execution.EXECUTIONS.get(new[1].id)), (new[1].id, new[1]))
 
 
 class FirstSave(Base):
@@ -610,7 +675,7 @@ class Parts(Base):
         (job / "events.jsonl").write_text('{"event":"job.start","job":"r-nop"}\n{"event":"trial.end","trial":"t1__abc","task":"tau3-bench__tau3-airline-0","agent":"nop","outcome":"unresolved","reward":0.0,"durations":{"env_setup":7.8,"agent_run":3.3,"verify":80.5}}\n{"event":"trial.end","trial":"t2__def","task":"tau3-bench__tau3-retail-0","agent":"nop","outcome":"resolved","reward":1.0,"durations":{"agent_run":3}}\n')
         ex = self.wait(execution.Execution(execution.Plan(name="r", script="true"), root=str(self.tmp)).start())
         said = [l for l in ex.lines if "tau3-bench__" in l]
-        self.assertEqual(said, ["  ✕ r-nop · tau3-bench__tau3-airline-0 · unresolved · reward 0.0 · 1:31", "  ✓ r-nop · tau3-bench__tau3-retail-0 · resolved · reward 1.0 · 0:03"])
+        self.assertEqual(said, ["  ✕ r-nop · tau3-bench__tau3-airline-0 · unresolved · reward 0.0 · 1m 32s", "  ✓ r-nop · tau3-bench__tau3-retail-0 · resolved · reward 1.0 · 3s"])
         ex._trial_lines(); self.assertEqual(len([l for l in ex.lines if "tau3-bench__" in l]), 2)                 # said once
 
 
@@ -754,7 +819,7 @@ class KeyCutShort(LocalHost):
                         ex = self.wait(execution.Execution(plan, root=str(root), key=self.KEY, url=self.URL).start())
                     self.assertEqual(ex.state, "done", ex.lines)
                     self.assertEqual(marker.read_text().strip(), f"cursor={secret}" if runner == "harbor" else "cursor=none")
-                    self.assertNotIn(secret, "\n".join(ex.lines))                                      # redacted from the log
+                    self.assertNotIn(secret, "\n".join(ex.lines))
 
     def test_only_a_standard_run_on_boat_is_handed_the_boat_key(self):
         # the Boat key starts VMs: over stdin to the standard run that uses it, never inherited by any other
@@ -1150,6 +1215,57 @@ class OnHost(HostBase):
         launch = next(c for c, _ in self.calls if c[0] == "ssh" and "setsid nohup" in c[-1])
         self.assertIn("HF_ENDPOINT=https://hf-mirror.com;", launch[-1])
 
+    def test_the_copy_back_after_the_part_ended_is_made_again_and_a_job_left_on_the_host_is_said(self):
+        """The look that reads the part's exit code (the host's second) also copies the job back. One that fails is
+        made again at the next look; three in a row fail the run, and a Stop said meanwhile keeps it stopped: each
+        run says the job did not come back."""
+        said = "rsync: connection unexpectedly closed (0 bytes received so far) [Receiver]"
+        gone = f"the job did not come back from bench: {said}"
+        for fails, stop, made, end in ((2, False, [12, 12, 0], ("done", 0, None)), (9, False, [12, 12, 12], ("failed", 0, gone)),
+                                       (9, True, [12, 12], ("stopped", 130, gone))):
+            with self.subTest(fails=fails, stop=stop):
+                self.polls, after = 0, []
+                def answer(argv, timeout=0, stdin=None, fails=fails, stop=stop, after=after):
+                    if argv[0] == "rsync" and argv[-2].startswith("bench:") and self.polls >= 2:     # a copy back, the part ended
+                        after.append(12 if len(after) < fails else 0)
+                        if stop and len(after) == 1:
+                            ex.stop()
+                        if after[-1]:
+                            return 12, said + "\n"
+                    return self.answer(argv, timeout, stdin)
+                ex = execution.Execution(self.plan, root=str(self.tmp / f"runs-{fails}-{stop}"), run=answer, key="k" * 20)
+                self.wait(ex.start())
+                self.assertEqual(after, made, ex.lines)
+                self.assertEqual((ex.state, ex.exit_code, ex.error), end, ex.lines)
+                self.assertEqual(ex.lines[-1][0], "✓" if end[0] == "done" else "✕", ex.lines)
+                if end[2]:                  # Copy back, after a restart: its record keeps why the job is still on the host
+                    rec, plan = execution.recorded(ex.dir)
+                    back = execution.Execution(execution.Plan.from_dict(plan), root=ex.root, run=self.answer, key="k" * 20, record=rec)
+                    back.copy_back()._copying.join(10)
+                    self.assertEqual((back.state, back.exit_code, back.error, back.unsynced), (end[0] if stop else "done", end[1], None, None), back.lines)
+                    self.assertEqual((back.lines[-1], "unsynced" in execution.recorded(ex.dir)[0]), ("✓ the job came back from bench", False))
+                    self.assertRaisesRegex(ValueError, "left no job on a host", back.copy_back)
+
+    def test_while_copy_back_copies_nothing_else_runs_in_its_folder(self):
+        """A second Copy back, one more part and a Delete wait for the copy to be over: each is refused meanwhile."""
+        failing, go = [True], threading.Event()
+        def answer(argv, timeout=0, stdin=None):
+            if argv[0] == "rsync" and argv[-2].startswith("bench:") and self.polls >= 2:
+                if failing[0]:
+                    return 12, "rsync: connection unexpectedly closed (0 bytes received so far) [Receiver]\n"
+                go.wait(10)
+            return self.answer(argv, timeout, stdin)
+        ex = self.wait(execution.Execution(self.plan, root=str(self.tmp / "runs"), run=answer, key="k" * 20).start())
+        execution.EXECUTIONS[ex.id] = ex
+        self.assertEqual((ex.state, ex.exit_code), ("failed", 0), ex.lines)
+        failing[0] = False
+        ex.copy_back()
+        for refused in (ex.copy_back, lambda: ex.again({"id": "again-1", "label": "again", "script": "true"}),
+                        lambda: execution.deletable([ex.plan.name], ex.root), lambda: execution.delete([ex.plan.name], str(self.tmp / "ws"), ex.root)):
+            self.assertRaisesRegex(ValueError, "copying its job back", refused)
+        go.set(); ex._copying.join(10)
+        self.assertEqual((ex.state, ex.error, ex.copying), ("done", None, False), ex.lines)
+
     def test_no_tasks_nothing_sent(self):
         self.plan.tasks = ""
         ex = self.wait(execution.Execution(self.plan, root=str(self.tmp / "runs"), run=self.answer, key="k" * 20).start())
@@ -1235,6 +1351,14 @@ class StandardOnHost(HostBase):
         ex = self.run_it()
         self.assertEqual((ex.state, ex.exit_code), ("done", 0), ex.lines)
         self.assertEqual(execution.standard_payload.build.call_args.kwargs["sets"], [("fakebench", "dev"), ("fakebench", "other")])
+        # tasks of its job run again name their own units: a set deleted or renamed since never stops them
+        self.polls = 0
+        first = len(self.ssh_commands())
+        self.wait(ex.again({"id": "again-1", "label": "1 task again", "again": "std-shard-2of2", "trials": ["t1"],
+                            "script": "echo rerun"}, env={"OPENAI_API_KEY": "sk-again-key-00003"}))
+        self.assertEqual((ex.state, execution.standard_payload.build.call_args.kwargs["sets"]), ("done", []), ex.lines)
+        self.assertEqual([("proofs.json" in c) for c in self.ssh_commands() if "catalogue.part" in c],
+                         [False] * sum("catalogue.part" in c for c in self.ssh_commands()[:first]) + [True])   # again refreshes it
         self.plan.recipe = {}
         self.plan.name = "std-plain"
         self.run_it()
@@ -1260,6 +1384,34 @@ class StandardOnHost(HostBase):
         line = next(l for l in stdin.splitlines() if l.startswith(secrets.HANDED + "="))
         self.assertEqual(secrets.unpack(line.split("=", 1)[1]), {"HF_TOKEN": b"hf-synthetic-not-real"})
         self.assertNotIn("hf-synthetic-not-real", "\n".join(ex.lines))
+
+    def test_a_suite_on_a_host_is_handed_every_member_s_licences(self):
+        # a run of the suite command runs each member, so the one line holds each member's, read from its own store
+        from nullius import secrets
+        from nullius.standard.contract import definitions
+        from nullius.standard.pages import recipe
+        benches = [definitions.get("benchmark", k) for k in ("pi-bench", "claw-eval")]
+        folder = self.tmp / "catalogue" / "suites" / "duo"; folder.mkdir(parents=True)
+        (folder / "2026-12.json").write_text(json.dumps({"tasks": [
+            {"benchmark": b["key"], "version": b["upstream"]["tested"], "dataset": b["datasets"][0]["id"], "task": "t1"} for b in benches]}))
+        (folder / "suite.json").write_text(json.dumps({"schema": "nullius.suite/v1", "key": "duo", "label": "Duo", "summary": "Two.",
+                                                       "default": "2026-12", "versions": {"2026-12": {"tasks": "2026-12.json"}}}))
+        with mock.patch.dict(os.environ, {"NULLIUS_CATALOGUE": str(self.tmp / "catalogue")}):
+            out = recipe.compile({"version": 1, "harness": "standard", "name": "duo-nop", "benchmark": "duo", "others": ["nop"],
+                                  "provider": "openai", "model": "", "where": "local",
+                                  "datasets": [f"{b['key']}.{b['datasets'][0]['id']}" for b in benches]},
+                                 {"benchmark": benches, "agent": [], "module": []})
+        self.assertEqual(out["errors"], [])
+        self.assertEqual([(x["benchmark"], x["names"]) for x in out["licences"]], [("pi-bench", ["BRAVE_SEARCH_API_KEY"]), ("claw-eval", ["SERP_DEV_KEY"])])
+        secrets.set("pi-bench", "BRAVE_SEARCH_API_KEY", "brave-synthetic-not-real")
+        secrets.set("claw-eval", "SERP_DEV_KEY", "serp-synthetic-not-real")
+        self.plan.licences = out["licences"]
+        ex = self.run_it()
+        self.assertEqual((ex.state, ex.exit_code), ("done", 0), ex.lines)
+        stdin = next(s for c, s in self.calls if c[0] == "ssh" and "setsid nohup" in c[-1])
+        line = next(l for l in stdin.splitlines() if l.startswith(secrets.HANDED + "="))
+        self.assertEqual(secrets.unpack(line.split("=", 1)[1]),
+                         {"BRAVE_SEARCH_API_KEY": b"brave-synthetic-not-real", "SERP_DEV_KEY": b"serp-synthetic-not-real"})
 
     def test_the_price_list_goes_with_the_run_even_empty_so_the_host_s_own_is_never_read(self):
         ex = self.run_it()

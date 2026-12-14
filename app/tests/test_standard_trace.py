@@ -6,11 +6,13 @@ import json
 import os
 import shutil
 import tempfile
+import types
 import unittest
 from unittest import mock
 
+from nullius.runs import parse
 from nullius.standard.runner import job
-from nullius.traces import trace
+from nullius.traces import trace, trajectory
 from nullius.traces.spans import raw_spans_of
 
 T = 1_800_000_000.0
@@ -68,6 +70,7 @@ class AgentTrace(unittest.TestCase):
         self.assertEqual([t["name"] for t in self.turns], ["turn 1", "turn 2"])
         self.assertEqual([c["kind"] for c in self.turns[0]["children"]], ["llm_request", "reasoning", "tool", "tool"])
         self.assertEqual([c["kind"] for c in self.turns[1]["children"]], ["output", "llm_request"])
+        self.assertEqual(self.turns[1]["children"][0]["name"], "agent reply")
 
     def test_a_tool_runs_from_when_it_began_not_when_it_was_announced(self):
         tool = self.turns[0]["children"][2]
@@ -81,10 +84,29 @@ class AgentTrace(unittest.TestCase):
 
     def test_a_model_call_keeps_the_relays_clock_and_tokens(self):
         llm = self.turns[0]["children"][0]
-        self.assertEqual((llm["source"], trace.parse(self.doc).rows[2].span.label), ("relay", "m"))
+        self.assertEqual((llm["source"], trace.parse(self.doc).rows[2].span.label), ("relay", "Model call: bash"))
         self.assertEqual(llm["duration_ns"], 2 * 10**9)
         self.assertEqual(llm["tokens"], {"input_tokens": 10, "output_tokens": 4, "cache_read_tokens": 2, "reasoning_tokens": 1})
         self.assertEqual(llm["attributes"]["tool_calls"], "bash")
+
+    def test_a_model_call_is_named_by_what_it_produced(self):
+        def llm(text="", tools="", model="m"):
+            return {"kind": "llm_request", "content": {"output": text}, "attributes": {"model": model, **({"tool_calls": tools} if tools else {})}}
+        spans = [llm(tools="airline__get_reservation_details"), llm("May I have your user ID?"), llm("Flight upgrade")]
+        job._name_calls(spans, [{"source": "agent", "message": "May I have your user ID? Thanks."}, {"source": "user", "message": "Flight upgrade"}])
+        self.assertEqual([s["name"] for s in spans], ["Model call: get reservation details", "Model call: reply", "Model call: other"])
+        two = [llm("a"), llm("b", model="n")]
+        job._name_calls(two, [])
+        self.assertEqual([s["name"] for s in two], ["Model call: other · m", "Model call: other · n"])
+        # an MCP tool reads the same in every agent's spelling, once with how many times
+        spelled = [llm(tools="airline_search_direct_flight, airline_search_direct_flight"), llm(tools="mcp.airline.get_user_details")]
+        job._name_calls(spelled, [], ["airline"])
+        self.assertEqual([s["name"] for s in spelled], ["Model call: search direct flight ×2", "Model call: get user details"])
+        tools = [job._step_spans(1, {"timestamp": "2026-01-01T00:00:00Z", "tool_calls": [{"function_name": name}]}, "acp", ["airline"])[0]
+                 for name in ("airline_get_user_details", "mcp.airline.get_user_details", "bash")]
+        self.assertEqual([t["attributes"]["tool_name"] for t in tools], ["airline: get user details"] * 2 + ["bash"])
+        warned = job._step_spans(1, {"timestamp": "2026-01-01T00:00:00Z", "source": "system", "message": "warning: no metadata\nmore"}, "acp")
+        self.assertEqual((warned[0]["name"], warned[0]["kind"]), ("warning: no metadata", "system"))
 
     def test_the_reader_draws_it_and_the_totals_add_up(self):
         parsed = trace.parse(self.doc)
@@ -100,6 +122,23 @@ class AgentTrace(unittest.TestCase):
         self.assertEqual(doc["totals"]["wall_ns"], 10**9)
 
 
+    def test_asking_for_the_model_list_is_not_an_llm_call(self):
+        doc = timeline(calls=[{"t0": T, "t1": T + 1, "path": "/models", "status": 200, "reply": {}}, call(0.5, 2.5)])
+        listing = next(s for s in raw_spans_of(doc["spans"]) if s["span_id"] == "llm-1")
+        self.assertEqual((listing["name"], listing["kind"]), ("list models", "model_list"))
+        self.assertEqual(trace.parse(doc).totals.llm_ns, 2 * 10**9)
+
+    def test_the_simulated_users_calls_sit_between_turns_as_the_agent_waiting(self):
+        traj = job.trajectory_from_events(list(EVENTS), [call(0.5, 2.5)], AGENT, "m", "j/u")
+        doc = job.trace_from_run(traj, [call(0.5, 2.5)], AGENT, (T, T + 30), [call(12, 19, model="sim")])
+        user = next(c for c in doc["spans"][0]["children"] if c["kind"] == "simulated_user")
+        self.assertEqual((user["parent_span_id"], user["duration_ns"], user["attributes"]["model"]), ("session", 7 * 10**9, "sim"))
+        self.assertNotIn("tokens", user)                                       # the benchmark's, never the agent's
+        parsed = trace.parse(doc)
+        self.assertEqual(parsed.totals.idle_ns, 7 * 10**9)
+        self.assertEqual(parsed.totals.llm_ns, 2 * 10**9)
+
+
 class OtherTrace(unittest.TestCase):
     def test_a_modules_requests_are_tools_and_its_model_calls_are_not_turns(self):
         other = {"key": "mem0", "_kind": "module"}
@@ -111,8 +150,47 @@ class OtherTrace(unittest.TestCase):
         self.assertEqual(spans[0]["attributes"]["tool_name"], "mem0.recall")
         self.assertEqual(spans[0]["duration_ns"], 4 * 10**9)
 
+    def test_model_only_evidence_keeps_its_identity_for_trace_and_both_judges(self):
+        from nullius.judge import state
+        other = {"key": "original", "_kind": "upstream", "answerer": "model", "label": "Model only"}
+        calls = [call(1, 2, reply={"text": "42", "usage": {"input": 10, "output": 1, "cached": 0}})]
+        traj = job.trajectory_from_exchanges([], calls, other, "m", "j/u")
+        with tempfile.TemporaryDirectory() as root:
+            trial = os.path.join(root, "u")
+            job.write_trial(trial, job="j", bench=BENCH, other=other, model="m", unit="u", t0=T, t1=T + 3,
+                            produce=(T, T + 2), score={"reward": 1.0}, exception=None, calls=calls, trajectory=traj)
+            with open(os.path.join(trial, "agent", "trace.json")) as f:
+                doc = json.load(f)
+            self.assertEqual(doc["setup"]["answerer"], "model")
+            self.assertEqual(doc["spans"][0]["name"], "Model only")
+            self.assertEqual([x["kind"] for x in doc["spans"][0]["children"]], ["llm_request"])
+            parsed = trajectory.load(os.path.join(trial, "agent", "trajectory.json"))
+            self.assertEqual(parsed.last_agent_message, "42")
+            for kind in ("trial", "failure", "final", "pair"):
+                text, cut = state.build(kind, parsed, other=parsed)
+                self.assertIn("Model only (model)", text)
+                self.assertIn("42", text)
+                self.assertFalse(cut)
+            # Rebuilding only the missing trace must use recorded identity too.
+            with open(os.path.join(root, "config.json"), "w") as f:
+                json.dump({"standard": {"kind": "upstream"}}, f)
+            os.unlink(os.path.join(trial, "agent", "trace.json"))
+            job.backfill_trace(trial, write=True)
+            with open(os.path.join(trial, "agent", "trace.json")) as f:
+                self.assertEqual(json.load(f)["setup"]["answerer"], "model")
+
     def test_nothing_recorded_is_no_trace(self):
         self.assertIsNone(timeline(events=[]))
+
+    def test_a_trajectory_says_the_reasoning_tokens_its_calls_counted_and_none_when_they_counted_none(self):
+        quiet = call(3, 4, reply={"usage": {"input": 10, "output": 4, "cached": 2, "reasoning": 0}})
+        for written in (lambda calls: job.trajectory_from_events(list(EVENTS), calls, AGENT, "m", "j/u"),
+                        lambda calls: job.trajectory_from_exchanges([], calls, {"key": "mem0"}, "m", "j/u")):
+            for calls, said in (([call(1, 2), call(3, 4)], 2), ([quiet], None)):
+                with tempfile.NamedTemporaryFile("w", suffix=".json", dir=os.environ.get("TMPDIR")) as f:
+                    json.dump(written(calls), f)
+                    f.flush()
+                    self.assertEqual(trajectory.load(f.name).total_reasoning_tokens, said)
 
 
 class Written(unittest.TestCase):
@@ -137,13 +215,99 @@ class Written(unittest.TestCase):
                               exception=("UnitSpendingCapError", "its own spending cap"), calls=[call(1, 2), refused, failed], trajectory=None)
         self.assertEqual((res["agent_result"]["n_model_calls"], res["agent_result"]["n_input_tokens"]), (2, 10))
 
+    def test_a_trial_records_how_fast_its_model_answered_and_its_reader_and_its_trace_say_it(self):
+        calls = [call(1, 2, ttft=0.4, tpot=0.02, request_id="req-1"), call(3, 4, ttft=0.8, tpot=0.04, stall=0.3, pieces=7),
+                 call(5, 6, ttft=None, tpot=None)]
+        calls[0]["reply"].update(id="chatcmpl-1", timing={"queue": 0.001})
+        res, doc = self.trial(EVENTS, calls)
+        want = {"ttft": {"n": 2, "mean": 0.6, "p50": 0.6, "p99": 0.796}, "tpot": {"n": 2, "mean": 0.03, "p50": 0.03, "p99": 0.0398},
+                "stall": {"n": 1, "mean": 0.3, "p50": 0.3, "p99": 0.3}, "duration": {"n": 3, "mean": 1.0, "p50": 1.0, "p99": 1.0},
+                "unmeasured": 1}
+        self.assertEqual(res["agent_result"]["latency"], want)
+        self.assertEqual(parse.parse_trial("j", self.at).latency, want)
+        with open(os.path.join(self.at, "result.json")) as f:                 # a result holding what is no time: that measure is not read
+            odd = json.load(f)
+        odd["agent_result"]["latency"].update(ttft=dict(want["ttft"], mean=float("nan")), tpot=dict(want["tpot"], p99=float("inf")),
+                                              stall=dict(want["stall"], p50=-1))
+        with open(os.path.join(self.at, "result.json"), "w") as f:
+            json.dump(odd, f)
+        self.assertEqual(parse.parse_trial("j", self.at).latency, {"duration": want["duration"], "unmeasured": 1})
+        self.assertEqual(parse._latency({"ttft": want["ttft"], "duration": dict(want["duration"], n=10 ** 400)}),
+                         {"ttft": want["ttft"], "unmeasured": 0})           # nor a number beyond what a page prints
+        for n in (0, 2.5, 1e308):                                           # nor a summary of no call, or of no whole number of them
+            self.assertEqual(parse._latency({"ttft": dict(want["ttft"], n=n), "duration": want["duration"], "unmeasured": 0.5}),
+                             {"duration": want["duration"], "unmeasured": 0})
+        spans = [s for s in raw_spans_of(doc["spans"]) if s["kind"] == "llm_request"]
+        self.assertEqual([(s["attributes"].get("ttft"), s["attributes"].get("tpot")) for s in spans], [(0.4, 0.02), (0.8, 0.04), (None, None)])
+        # and the provider's names for a call, what its server took, its longest wait and its pieces
+        self.assertEqual({k: spans[0]["attributes"].get(k) for k in ("request_id", "reply_id", "server_queue")},
+                         {"request_id": "req-1", "reply_id": "chatcmpl-1", "server_queue": 0.001})
+        self.assertEqual((spans[1]["attributes"]["stall"], spans[1]["attributes"]["pieces"]), (0.3, 7))
+        self.assertNotIn("latency", self.trial(EVENTS, [call(1, 2)])[0]["agent_result"])      # calls that say neither: no block
+
+    def test_a_trial_records_its_usage_by_who_called_and_its_reader_adds_trials_up(self):
+        """The agent's route: two calls, a side model's, a listing of models, a call its provider failed. The judge's:
+        one call, not streamed. The simulated user's: no call answered."""
+        paid = lambda usd, source="estimate", **more: call(more.pop("t0"), more.pop("t1"), cost_usd=usd, cost_from=source, **more)
+        agent = [paid(0.01, t0=1, t1=2, ttft=0.4), paid(0.03, t0=3, t1=4, ttft=0.2), paid(0.001, t0=5, t1=5.5, side=True, path="embeddings"),
+                 dict(call(6, 6.1, path="models"), model=None), call(7, 8, status=500, reply=None)]
+        routes = {"judge": [paid(0.05, "provider", t0=9, t1=12, ttft=None)], "simulator": [call(13, 14, status=429, reply=None)]}
+        res, _ = self.trial(EVENTS, agent, role_calls=routes, role_models=dict.fromkeys(routes, "m"))
+        said = res["standard"]["roles"]
+        self.assertEqual(list(said), ["agent", "side", "judge"])
+        counts = lambda r: {k: v for k, v in r.items() if k not in ("cost_usd", "latency")}
+        self.assertEqual(counts(said["agent"]), {"calls": 3, "input": 30, "output": 12, "cached": 6, "cost_from": "estimate"})
+        self.assertEqual(counts(said["side"]), {"calls": 1, "input": 10, "output": 4, "cached": 2, "cost_from": "estimate"})
+        self.assertEqual(said["judge"], {"calls": 1, "input": 10, "output": 4, "cached": 2, "cost_usd": 0.05, "cost_from": "provider",
+                                         "latency": {"duration": {"n": 1, "mean": 3.0, "p50": 3.0, "p99": 3.0}, "unmeasured": 1}})
+        self.assertEqual(said["agent"]["latency"], res["agent_result"]["latency"])
+        self.assertEqual(res["agent_result"]["n_model_calls"], 5)             # every request of its route, as before
+        trial = parse.parse_trial("j", self.at)
+        rows = [{k: r[k] for k in ("key", "label", "depth", "calls", "input", "output", "ttft", "duration")} for r in trial.by_role]
+        self.assertEqual(rows, [
+            {"key": "agent", "label": "Answering", "depth": 0, "calls": 3, "input": 30, "output": 12, "ttft": 0.3, "duration": 1.0},
+            {"key": "side", "label": "Side models", "depth": 1, "calls": 1, "input": 10, "output": 4, "ttft": None, "duration": None},
+            {"key": "judge", "label": "Judge", "depth": 0, "calls": 1, "input": 10, "output": 4, "ttft": None, "duration": 3.0}])
+        both = parse.by_role([trial, trial])                                  # a job's: added up, each mean over its calls
+        self.assertEqual([(r["calls"], r["input"], round(r["cost_usd"], 6), r["duration"]) for r in both],
+                         [(6, 60, 0.082, 1.0), (2, 20, 0.002, None), (2, 20, 0.1, 3.0)])
+        # trials of two calls and of one: the mean over the three calls, not over the two trials (0.275), to the microsecond
+        timed = lambda n, mean: types.SimpleNamespace(roles=parse._roles({"judge": {"calls": n, "latency": {
+            "ttft": {"n": n, "mean": mean, "p50": mean, "p99": mean}}}}))
+        self.assertEqual(parse.by_role([timed(2, 0.3), timed(1, 0.25)])[0]["ttft"], 0.283333)
+        alone, _ = self.trial(EVENTS, agent[:2])
+        self.assertEqual(list(alone["standard"]["roles"]), ["agent"])
+        self.assertEqual(parse.parse_trial("j", self.at).by_role, [])         # its agent alone called: the trial's own usage
+        self.assertNotIn("roles", self.trial(EVENTS, [])[0]["standard"])      # no call answered: no record
+        # a background call read again is no other call, and brings its call's tokens and cost; a 200 holding an error is no answer
+        unsaid = {"text": ""}
+        polled = [dict(call(1, 2, path="/responses"), reply=unsaid), *(dict(call(2 + i, 2.1 + i, path="/responses/resp_1"), reply=unsaid) for i in range(3)),
+                  paid(0.02, "provider", t0=6, t1=6.1, path="/responses/resp_1?include=usage"), dict(call(7, 8), reply={"error": {"code": 502}})]
+        got = job.by_role([], {"judge": polled}, {"judge": "m"})["judge"]
+        self.assertEqual((got["calls"], got["input"], got["cost_usd"]), (1, 10, 0.02))
+        # a cost that is no amount is none to its reader
+        self.assertIsNone(parse._roles({"judge": dict(got, cost_usd=float("inf"))})["judge"]["cost_usd"])
+        # what a role's provider says is not always a number: the record adds up the counts and costs that are some
+        said = lambda usd=None, **usage: dict(call(1, 2), reply={"usage": usage}, cost_usd=usd, cost_from="provider")
+        odd = [said(float("nan"), input="38", output=-3, cached=float("inf")), said(True, input=7, output=True, cached=10 ** 400),
+               said(10 ** 400, input=3.5, output=None), said(0.01, input=5, output=2, cached=1)]
+        got = job.by_role([], {"judge": odd}, {"judge": "m"})["judge"]
+        self.assertEqual({k: got[k] for k in ("calls", "input", "output", "cached", "cost_usd")},
+                         {"calls": 4, "input": 12, "output": 2, "cached": 1, "cost_usd": 0.01})
+        # and a number beyond what a page prints is none to the reader, which raises on none
+        huge = parse._roles({"judge": dict(got, input=10 ** 400, cost_usd=10 ** 400,
+                                           latency={"duration": {"n": 10 ** 400, "mean": 1e300, "p50": 1, "p99": 1}})})["judge"]
+        self.assertEqual((huge["input"], huge["cost_usd"], huge["latency"]), (0, None, {}))
+        none = parse._roles({"judge": dict(got, calls="3", input=-1, output=3.5, cached=True)})["judge"]      # a count that is no count is 0
+        self.assertEqual([none[k] for k in ("calls", "input", "output", "cached")], [0, 0, 0, 0])
+
     def scratch(self):
         d = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
         self.addCleanup(shutil.rmtree, d, True)
         return d
 
     def trial(self, events, calls, **kw):
-        d = self.scratch()
+        d = self.at = self.scratch()
         traj = job.trajectory_from_events(list(events), list(calls), AGENT, "m", "j/u") if events is not None else None
         res = job.write_trial(d, job="j", bench=BENCH, other=AGENT, model="m", unit="u", t0=T, t1=T + 40, produce=(T + 1, T + 30),
                               score=kw.pop("score", {"reward": 1.0}), exception=kw.pop("exception", None), calls=list(calls),
@@ -306,8 +470,10 @@ class ShortTitle(unittest.TestCase):
     def test_a_path_reads_as_its_last_part_and_the_whole_title_is_kept(self):
         for title, short in (("Fetching file:///var/tmp/run/x__u1/workspace/calc.py", "Fetching calc.py"),
                              ("Reading x__u1/workspace/test_calc.py", "Reading test_calc.py"),
-                             ("pytest -q", "pytest -q"), ("Tool Call", "Tool Call")):
-            self.assertEqual(job._short_title(title), short)
+                             ("pytest -q", "pytest -q"), ("Tool Call", "Tool Call"),
+                             ("sed -i '/def f/a x' a.py", "sed -i '/def f/a x' a.py"), ("sed 's/foo/bar/g' x", "sed 's/foo/bar/g' x"),
+                             ("cat src/app.py", "cat app.py"), ("ls /start/,/end/p", "ls /start/,/end/p")):
+            self.assertEqual(trajectory.short_title(title), short)
         doc = timeline([ev(0, "tool_call", toolCallId="a", title="Reading /a/b/c.py", status="completed")])
         tool = doc["spans"][0]["children"][0]
         self.assertEqual(tool["attributes"]["tool_name"], "Reading c.py")

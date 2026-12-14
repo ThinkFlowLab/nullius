@@ -78,7 +78,7 @@ class OriginTags(PageCase):
         self.assertIn('href="/benchmarks?q=1" aria-label="Cards" title="Cards" aria-current="false"', html)   # the default has no view
         self.assertNotIn("data-cards", html); self.assertNotIn('class="bench-card"', html)
         heads = re.findall(r'<th data-col="(\w+)"', html)
-        self.assertEqual(heads[:3], ["title", "category", "origin"])
+        self.assertEqual(heads[:4], ["title", "evaluates", "category", "origin"])
         self.assertNotIn("icon", heads)                                                     # the mark is in the name cell
         row = re.search(r'<tr data-search="[^"]*"[^>]*data-f-origin="official&#10;"[^>]*>(?:(?!</tr>).)*href="/benchmarks/swe-bench-verified".*?</tr>', html, re.S).group(0)
         self.assertIn('data-f-runs="standard&#10;harbor&#10;"', row)
@@ -124,11 +124,18 @@ class BenchmarksList(PageCase):
             for n in (53, 86, 26):
                 self.assertIn(f"Tasks {n}", page)
 
+    def test_group_headings_do_not_skip_a_level(self):
+        for html in (self.html, self.get("/benchmarks?view=table")):
+            heads = re.findall(r'<h([1-3])(?: aria-level="(\d)")?', re.sub(r'(?s)<dialog.*?</dialog>', '', html))
+            levels = [int(lv or tag) for tag, lv in heads]
+            self.assertEqual(levels[0], 1)
+            self.assertTrue(all(b - a <= 1 for a, b in zip(levels, levels[1:])), levels)
+
     def test_every_listed_benchmark_is_a_card_opening_its_page(self):
         cat = catalog.load()
         keys = re.findall(r'<a class="card-link" href="/benchmarks/([^"]+)"', self.html)
         self.assertEqual(sorted(keys), sorted(b.key for b in cat.listed_benchmarks))
-        self.assertEqual(len(keys), 28)
+        self.assertEqual(len(keys), 29)
         # one catalogue: no shelf per origin; the origin filters the cards, never a tag on them
         self.assertNotIn("data-shelf", self.html)
         self.assertIn('data-f-origin="official&#10;experiment&#10;"', self.card("locomo"))
@@ -227,6 +234,28 @@ class BenchmarkPage(PageCase):
         self.assertIn('<span class="std-proof std-proof-ok" title="✓ 1000/1000"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> 1000/1000</span>', row("TeleQnA · Lite"))      # every unit: green
         self.assertNotIn("std-proof-part", row("TeleQnA · Lite"))
         self.assertIn("no answer at all: must score nothing", row("TeleQnA · Lite"))
+
+    def test_the_lists_cut_from_one_wait_under_it_and_open_where_they_carry_more(self):
+        cuts = lambda html: re.search(r'<tr class="std-proofcuts">.*?</details></td></tr>', html, re.S)
+        # GAIA: its three levels repeat what All levels proves, so they wait closed under its row
+        gaia = self.page_html("gaia")
+        self.assertIn("<summary>Detail (3 cuts)</summary>", cuts(gaia).group(0))
+        self.assertNotIn("<details open>", cuts(gaia).group(0))
+        for level in ("1", "2", "3"):
+            self.assertIn('<th scope="row">Validation · Level %s<' % level, cuts(gaia).group(0))
+        folded = re.sub(r'<tr class="std-proofcuts">.*?</details></td></tr>', "", gaia, flags=re.S)
+        self.assertIn('<th scope="row">Validation · All levels<', folded)                  # the whole is the row
+        self.assertNotIn('<th scope="row">Validation · Level 1<', folded)                  # a cut has none of its own
+        # Terminal-Bench 2.0: All 89 tasks is not run and Eight tasks that build fast is proven, so the detail opens
+        tb = cuts(self.page_html("terminal-bench")).group(0)
+        self.assertIn("<details open>", tb)
+        self.assertIn('<th scope="row">Eight tasks that build fast<', tb)
+        self.assertIn("<summary>Detail (1 cut)</summary>", cuts(self.page_html("terminal-bench-pro")).group(0))
+        # OSWorld1: Small failed the nop its All tasks never ran, and a failure is never folded away
+        osw = cuts(self.page_html("osworld1")).group(0)
+        self.assertIn("<details open>", osw)
+        self.assertIn('class="std-proof std-proof-no"', osw)
+        self.assertNotIn("std-proofcuts", self.page_html("simpleqa"))                      # no cuts: the table as it was
 
     def test_a_benchmark_on_both_runners_opens_the_builder(self):
         self.assertEqual(self.route_case("swe-bench-verified"), "multi-route")

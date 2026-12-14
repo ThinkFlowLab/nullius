@@ -33,7 +33,7 @@
       animate(element, start, end, () => { element.hidden = !expanded; });
     }
   };
-  const eligible = details => !details.matches('.pop, .bench-delete, .facet details');
+  const eligible = details => !details.matches('.pop, .bench-delete, .facet details, .facet-fold');
   function prepare(root) {
     const list = root.matches?.('details') ? [root] : [];
     list.push(...root.querySelectorAll('details'));

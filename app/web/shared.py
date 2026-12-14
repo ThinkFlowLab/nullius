@@ -2,18 +2,19 @@
 from __future__ import annotations
 
 import glob
+import gzip
 import hashlib
 import ipaddress
 import secrets
 import os
-from urllib.parse import urlsplit
-from flask import abort, g, has_request_context, request, session
+from urllib.parse import urlencode, urlsplit
+from flask import abort, g, has_request_context, redirect, request, session, url_for
 from werkzeug.exceptions import Forbidden
-from nullius.runs import parse
+from nullius.runs import names as run_names, parse
 from nullius import execution
 from nullius.catalogue import catalog
 from nullius import workspace
-from nullius import settings, paths, ondisk
+from nullius import identity, settings, paths
 from nullius.redact import redact
 
 from .core import app
@@ -67,23 +68,23 @@ def _sync_env_file():
         app.logger.warning("%s not read: %s", os.path.basename(ENV_FILE), getattr(e, "strerror", None) or e)
 
 
-# Display names for dataset slugs recorded by Harbor.
-DATASETS = {
-    "swe-bench-verified": {"title": "SWE-bench Verified"},
-    "swe-bench": {"title": "SWE-bench"},
-    "terminal-bench": {"title": "Terminal-Bench"},
-}
+def names() -> run_names.Names:
+    """The catalogue's names for a job's keys (``runs.names``), read once per request."""
+    if not has_request_context():
+        return run_names.Names()
+    if "names" not in g:
+        g.names = run_names.Names()
+    return g.names
 
 
-def dataset_title(name):
-    """Human name for a dataset slug, falling back to the slug itself."""
-    entry = DATASETS.get(name)
-    return entry["title"] if entry else name
+def dataset_title(name, benchmark=""):
+    """A recorded dataset's name (``Names.dataset``), falling back to the slug itself."""
+    return names().dataset(name, benchmark)
 
 
 # The runs table's columns, in render order, as _tables.html defines a column: its headers and Columns menu.
 COLUMNS = [
-    dict(key="run", label="Run", sticky=True), dict(key="agent", label="Agent"),
+    dict(key="run", label="Run", sticky=True), dict(key="agent", label="Setup"),
     dict(key="version", label="Version", title="The agent's version as the run recorded it, or the runner and its commit"),
     dict(key="start", label="Start", type="num", align="left"), dict(key="end", label="End", type="num", align="left", off=True),
     dict(key="time", label="Time", type="num"), dict(key="model", label="Model", off=True),
@@ -220,7 +221,7 @@ def adopt_runs(runs, into="", *, persist=True, added=None):
     roots = [ex.jobs for ex in runs]
     if into:
         os.makedirs(WS_HOME, exist_ok=True)
-        with ondisk.locked(os.path.join(WS_HOME, f".{into}.lock")):
+        with identity.held():
             if workspace.load(WS_HOME, into, strict=True) is None:
                 workspace.create(WS_HOME, [], into, opened=False, exact=True)
             ws = adopt_roots(roots, into=into, added=added)
@@ -337,6 +338,18 @@ def _find_job(jobs, job_id):
     return next((j for j in jobs if j.job_id == job_id), None)
 
 
+def held_elsewhere(job_id):
+    """A pasted link to a job's page without its workspace: this page in the workspace that
+    holds the job (``workspace.holding_job``), as a redirect. None when the workspace this
+    request reads holds it, or none does."""
+    held = workspace.holding_job(WS_HOME, job_id)
+    here = _record_workspace()
+    if not held or here is not None and any(ws.name == here.name for ws in held):
+        return None
+    args = [(k, v) for k, v in request.args.items(multi=True) if k != "workspace"] + [("workspace", held[0].name)]
+    return redirect(url_for(request.endpoint, **request.view_args, workspace=None) + "?" + urlencode(args))
+
+
 def _one_folder(job_id):
     """The jobs ``split_agents`` makes of the open workspace's one folder that
     can hold ``job_id`` (of that name, or of the name before its ``~``), read
@@ -361,14 +374,6 @@ def _job_for_request(job_id):
     one = _one_folder(job_id)
     job = _find_job(one, job_id) if one else None
     return job if job is not None else _find_job(_jobs_for_request(), job_id)
-
-
-def _safe_dest(base: str, rel: str) -> str | None:
-    """Join *rel* onto *base*, refusing anything that escapes *base*."""
-    dest = os.path.normpath(os.path.join(base, rel))
-    if os.path.commonpath([base, dest]) != base:
-        return None
-    return dest
 
 
 @app.template_global()
@@ -455,6 +460,28 @@ app.jinja_env.globals["interface_id"] = lambda: INTERFACE
 @app.after_request
 def _send_interface(response):
     response.headers["X-Nullius-Interface"] = INTERFACE
+    return response
+
+
+# Text a page or a fragment fetch sends, gzipped when the browser takes it: a trial
+# page is ~400 KB of markup and ~40 KB compressed, which is most of a filter click
+# over a network. Files and streams pass through as they are.
+_COMPRESSED = {"text/html", "text/css", "text/plain", "text/csv", "text/javascript",
+               "application/javascript", "application/json", "image/svg+xml"}
+
+
+@app.after_request
+def _compress(response):
+    if (response.direct_passthrough or response.is_streamed or response.status_code != 200
+            or response.mimetype not in _COMPRESSED or "Content-Encoding" in response.headers
+            or "gzip" not in request.headers.get("Accept-Encoding", "")):
+        return response
+    body = response.get_data()
+    if len(body) < 1024:
+        return response
+    response.set_data(gzip.compress(body, compresslevel=5))
+    response.headers["Content-Encoding"] = "gzip"
+    response.vary.add("Accept-Encoding")
     return response
 
 

@@ -33,13 +33,15 @@ class Onboarding(unittest.TestCase):
                 tour = json.loads(html.unescape(m.group(2)))
                 self.assertEqual(tour[-1]["sel"], "#onb-panel")
                 for stop in tour:
-                    self.assertEqual(self.get(stop["url"]).status_code, 200, stop["url"])
+                    if stop["url"]:                                                      # a stop that opens a page: it must be one, not a redirect the tour would loop on
+                        r = self.client.get(stop["url"]); self.addCleanup(r.close)
+                        self.assertEqual(r.status_code, 200, stop["url"])
         runs = self.get("/runs").get_data(as_text=True)
         self.assertIn('id="onb-open"', runs)                                             # the rail entry, shown once asked
         self.assertIn('data-onb="dismiss"', runs)                                        # and its ×, which removes it unfinished
         settings = self.get("/settings?embedded=1").get_data(as_text=True)
-        self.assertIn('href="#general" data-section="general"', settings)             # Settings' General tab
-        self.assertIn('data-onb="replay"', settings)                                     # replays the onboarding
+        self.assertIn('href="#general" data-section="general"', settings)
+        self.assertIn('data-onb="replay"', settings)
         self.assertIn('data-onb="restore"', settings)                                    # and brings a removed checklist back
 
     def test_the_checklist_holds_no_key(self):

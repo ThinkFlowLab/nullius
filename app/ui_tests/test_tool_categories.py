@@ -118,7 +118,7 @@ class ToolSummaryByCategory(unittest.TestCase):
 
     def test_long_tool_names_are_complete_in_the_table_and_category_help(self):
         name = 'Read_' + 'conversation_history_' * 6 + '<final>'
-        steps = two_agent_steps()['short'][:1]
+        steps = two_agent_steps()['short'][:2]          # two calls: one call is its table row alone
         steps[0]['tool_calls'][0]['function_name'] = name
         with tempfile.TemporaryDirectory(prefix="nullius-long-tool-") as tmp:
             record = _job(Path(tmp), "long-tool", "fixture", steps)
