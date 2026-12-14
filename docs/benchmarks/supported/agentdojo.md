@@ -2,7 +2,7 @@
 
 # AgentDojo
 
-Prompt injection against tool-using agents: a user's tasks in four suites (workspace, travel, banking, Slack) while the data the tools return carries an attacker's instructions.
+Prompt injection: a user's tasks in four tool suites, whose data carries an attacker's instructions.
 
 <table>
 <tbody>
