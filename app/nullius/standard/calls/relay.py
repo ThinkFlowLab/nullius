@@ -149,6 +149,14 @@ def _said(status: int, body: bytes, keys=()) -> str:
         m = e.get("message") if isinstance(e, dict) else str(e)
     except Exception:
         e, m = None, body[:200].decode("utf-8", "replace")
+    m = _reason(e, m)
+    # a lone surrogate (JSON's "\ud83d", a string cut inside an emoji) would fail the trial's UTF-8 files
+    return f"HTTP {status}: {m or ''}".strip()[:300].encode("utf-8", "replace").decode("utf-8")
+
+
+def _reason(e, m):
+    """``m``, the message of the error object ``e``, then the provider's own reason beneath it when ``m``
+    does not say it (OpenRouter's ``error.metadata.raw``): the message of its JSON, else its text, on one line."""
     raw = e["metadata"].get("raw") if isinstance(e, dict) and isinstance(e.get("metadata"), dict) else None
     if raw:
         try:
@@ -162,8 +170,7 @@ def _said(status: int, body: bytes, keys=()) -> str:
         why = " ".join(why.split())
         if why not in str(m or ""):
             m = f"{m}: {why}" if m else why
-    # a lone surrogate (JSON's "\ud83d", a string cut inside an emoji) would fail the trial's UTF-8 files
-    return f"HTTP {status}: {m or ''}".strip()[:300].encode("utf-8", "replace").decode("utf-8")
+    return m
 
 
 def _code(body: bytes) -> Optional[str]:
