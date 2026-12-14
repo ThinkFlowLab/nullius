@@ -74,7 +74,7 @@
     "setting": "CONFIG_FILE_ARG ($6)",
     "values": "a run config file",
     "default": "generated",
-    "nullius": "fixed:generated as run_parallel.sh generates it"
+    "nullius": "fixed:generated - as run_parallel.sh generates it, for the run's model"
   },
   {
     "entry": "scripts/run_parallel.sh",
@@ -102,7 +102,7 @@
     "setting": "TASK_LIST (environment)",
     "values": "a file of task names",
     "default": "all of tasks/finalpool",
-    "nullius": "fixed:the unit's task"
+    "nullius": "fixed:the unit's task - one task per unit"
   },
   {
     "entry": "scripts/run_parallel.sh",
@@ -137,7 +137,7 @@
     "setting": "--workers",
     "values": "an integer",
     "default": "100",
-    "nullius": "fixed:1"
+    "nullius": "fixed:1 - one task per unit; Nullius runs units side by side"
   },
   {
     "entry": "run_parallel.py",
@@ -193,7 +193,7 @@
     "setting": "maxstep ($6)",
     "values": "an integer",
     "default": "100",
-    "nullius": "fixed:100"
+    "nullius": "fixed:100 - the upstream's default"
   },
   {
     "entry": "scripts/run_single_containerized.sh",
@@ -256,7 +256,7 @@
     "setting": "--allow_resume, --manual, --debug",
     "values": "flags",
     "default": "off",
-    "nullius": "fixed:as the runner passes them"
+    "nullius": "fixed:as run_parallel.py passes them - the upstream runner's own"
   },
   {
     "entry": "configs/global_configs.py",
@@ -284,7 +284,7 @@
     "setting": "Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper and YouTube credentials",
     "values": "accounts",
     "default": "XX placeholders",
-    "nullius": "dataset:no-accounts - the tasks that read none of them; the others are not offered"
+    "nullius": "dataset:no-accounts"
   },
   {
     "entry": "configs/token_key_session.py",
