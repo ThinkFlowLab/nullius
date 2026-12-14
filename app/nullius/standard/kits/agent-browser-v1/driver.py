@@ -12,8 +12,10 @@ request to the site, only once the check's action is done. ``score`` lets the un
 message carries the code, the port's call log (``verifier/browser-calls.jsonl``) shows a successful acting call, and
 the site's own record, kept in memory, shows what the check asks of the unit's browser (``verdict``); it writes that
 record to ``verifier/browser-site.jsonl``.
-A script's request is one the unit's browser sent same-origin as a fetch (``Sec-Fetch-Dest`` empty); a followed link is
-the page's document sent same-origin with the first page as ``Referer``, which opening the address does not send.
+A script's request is one the unit's browser sent same-origin as a fetch (``Sec-Fetch-Dest`` empty, ``site.by_script``),
+and the site gives a code or takes a report from such a request alone, so a code is never shown by opening its address;
+a followed link is the page's document sent same-origin with the first page as ``Referer``, which opening the address
+does not send.
 **limit.** The unit's server has a budget of ``LIMIT_STEPS`` steps, too few to press the six buttons in the order the
 prompt draws from the seed; setup's ``progress`` names the port's progress file, beside the call log. It passes when
 the page's script reported a trusted press, the presses follow that order from its start, and the port counted no
@@ -185,8 +187,7 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
     def scripted(path: str) -> list[dict[str, list[str]]]:
         """The queries of the requests to ``path`` that the script of a page of the site sent in the unit's browser."""
         return [q for r in requests for p, q in [_path(r)]
-                if p == path and r.get("identity") == identity and r.get("dest") == "empty"
-                and r.get("site") == "same-origin"]
+                if p == path and r.get("identity") == identity and site.by_script(r.get("dest"), r.get("site"))]
 
     def called(tool: str) -> None:
         if not any(c.get("tool") == tool and c.get("isError") is False for c in calls):

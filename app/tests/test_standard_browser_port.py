@@ -183,7 +183,8 @@ class Layer(unittest.TestCase):
     def test_browser_tabs_is_listed_without_a_new_tab_and_otherwise_as_the_child_lists_it(self) -> None:
         self.start(30)
         [tabs] = [t for t in self.client.ask("tools/list", {})["result"]["tools"] if t["name"] == "browser_tabs"]
-        self.assertEqual(tabs, {"name": "browser_tabs", "description": "the browser_tabs", "inputSchema": {
+        self.assertEqual(tabs, {"name": "browser_tabs", "description": "List, close, or select a browser tab.",
+                                "inputSchema": {
             "type": "object", "properties": {
                 "action": {"type": "string", "enum": ["list", "close", "select"], "description": "Operation to perform"},
                 "index": {"type": "number", "description": "Tab index"}},
