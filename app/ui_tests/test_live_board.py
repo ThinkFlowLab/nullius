@@ -732,7 +732,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
 
     def test_renderer_reads_harbors_recorded_progress_run(self):
         # The P3 recording: four reporting trials carry step, tokens and a
-        # redacted activity line; four silent ones read "—" in those cells; the header has a measured rate.
+        # redacted activity line; four silent ones read "–" in those cells; the header has a measured rate.
         s = json.loads((FIXTURE / "harbor-progress-x8" / "expected.json").read_text())
         self.assertGreater(s["tokens_per_sec"], 0)
         live = dict(s, state="running", running=True, finished_at=None,
@@ -741,7 +741,7 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         self.assertEqual(out["flight"].count('<tr class="lb-row'), 8)
         self.assertIn(">Steps<", out["flight"]); self.assertIn(">Tokens<", out["flight"])   # some trial reported them: the columns show
         self.assertEqual(out["flight"].count('class="lb-line"'), 4)          # one activity line per reporting trial
-        self.assertEqual(out["flight"].count('class="lb-line na"'), 4)       # and "—" for the silent ones
+        self.assertEqual(out["flight"].count('class="lb-line na"'), 4)       # and "–" for the silent ones
         self.assertIn("[REDACTED]", out["flight"])
         meta = visible(out["meta"])
         self.assertNotIn("cached", meta); self.assertIn("2.7k out", meta)      # no cache count was reported: absent, not 0

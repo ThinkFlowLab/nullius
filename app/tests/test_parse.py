@@ -705,7 +705,7 @@ class UnverifiedJobHasNoRate(unittest.TestCase):
     A converted session, a standalone ATIF trajectory or an OTel export is
     a job whose every trial is `unknown` — no verifier report, no reward, no
     exception. "Nothing was scored" and "everything scored missed" are
-    different claims: the rates are `None` there and the pages show `—`.
+    different claims: the rates are `None` there and the pages show `–`.
     The moment one trial carries a verdict the rule is the documented one
     again — unknowns stay in the denominator.
     """
