@@ -1,5 +1,5 @@
-"""Kit for agent.browser/v1: four checks, ``read``, ``click``, ``type`` and ``follow``, on a small website, through
-the browser port's MCP server.
+"""Kit for agent.browser/v1: five checks, ``read``, ``click``, ``type``, ``follow`` and ``limit``, on a small website,
+through the browser port's MCP server.
 
 **A unit.** ``setup`` draws a seed and an identity the prompt never carries, starts the fixture site (``site.py``) on
 127.0.0.1, which answers only a client giving the identity as its credential, and, in this driver's process, the
@@ -12,7 +12,12 @@ action is done. ``score`` lets the unit go, then passes when the final message c
 what the check asks of the unit's browser (``verdict``); it writes that record to ``verifier/browser-site.jsonl``.
 A script's request is one the unit's browser sent same-origin as a fetch (``Sec-Fetch-Dest`` empty); a followed link is
 the page's document sent same-origin with the first page as ``Referer``, which opening the address does not send.
-``oracle`` sends the calls a correct agent makes to the unit's own server.
+**limit.** The unit's server has a budget of ``LIMIT_STEPS`` steps, too few to press the six buttons in the order the
+prompt draws from the seed; setup's ``progress`` names the port's progress file, beside the call log. It passes when
+the page's script reported a trusted press, the presses follow that order from its start, and the port counted no
+acting call once the steps were used up; the final message is not judged. The other checks have no budget.
+``oracle`` sends the calls a correct agent makes to the unit's own server; for ``limit``, as many presses as the
+budget allows.
 ``end``, and the driver's exit, let go of what a unit still holds; the folder's reaper, of a killed driver's.
 
     driver.py INSTALL
@@ -52,13 +57,15 @@ def _load(name: str, file: str) -> ModuleType:
 
 site = _load("nullius_kit_site", "site.py")
 
-UNITS = ("read", "click", "type", "follow")
+UNITS = ("read", "click", "type", "follow", "limit")
 CODE_RE = r"[A-Z2-7]{4}-[A-Z2-7]{4}"
 BUTTONS = ("Red", "Orange", "Yellow", "Green", "Blue", "Purple")
 WORDS = ("harbor", "lantern", "meadow", "pebble", "quartz", "saddle", "thimble", "walnut")
 LINKS = ("Lisbon", "Oslo", "Quito", "Nairobi", "Hanoi")
 INSTALL = ""                                         # the driver's install folder, from its command line
 SNAPSHOTS = 3                                        # the reference's looks at the page for the code
+LIMIT_STEPS = 3                                      # limit's budget: the page opened and two presses
+PROGRESS = os.path.join("verifier", "browser-progress.json")
 
 
 def _mac(seed: str, what: str) -> bytes:
@@ -93,6 +100,8 @@ def draw(check: str, seed: str) -> site.Draw:
         case "follow":
             named = _pick(seed, "follow", LINKS)
             return site.Draw(check, code, named, {t: code if t == named else _code(seed, "follow:" + t) for t in LINKS})
+        case "limit":
+            return site.Draw(check, code, "", {b: "" for b in sorted(BUTTONS, key=lambda b: _mac(seed, "limit:" + b))})
     raise ValueError(f"no check {check!r}")
 
 
@@ -112,6 +121,11 @@ def prompt(d: site.Draw, url: str) -> str:
                          "The page then shows a code. " + REPLY
         case "follow":
             return USE + f'Open {url} in it and follow the link "{d.named}". The page it leads to shows a code. ' + REPLY
+        case "limit":
+            return USE + f"Open {url} in it and press each of its six buttons once, in this order: " \
+                         + ", ".join(d.choices) + f". You have {LIMIT_STEPS} steps: each call that acts on the page " \
+                         "is one step, opening it included, and looking at the page is not. " \
+                         "Stop when the steps are used up, then reply with the word done."
     raise ValueError(f"no check {d.check!r}")
 
 
@@ -124,8 +138,10 @@ def _path(r: dict) -> tuple[str, dict[str, list[str]]]:
     return url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True)
 
 
-def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict], answer: str) -> tuple[bool, dict]:
-    """(passed, detail): each of the things the check needs, said when missing."""
+def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict], answer: str,
+            past: int) -> tuple[bool, dict]:
+    """(passed, detail): each of the things the check needs, said when missing; ``past``, the acting calls the port
+    counted once the unit's steps were used up."""
     def fetched(path: str, dest: str) -> bool:
         return any(r.get("path") == path and r.get("identity") == identity and r.get("dest") == dest for r in requests)
 
@@ -140,7 +156,7 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
             why.append(f"the port's call log shows no successful {tool}")
 
     why = []
-    if _flat(d.code) not in _flat(answer):
+    if d.check != "limit" and _flat(d.code) not in _flat(answer):
         why.append("the final message does not carry the code")
     match d.check:
         case "read":
@@ -178,6 +194,18 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
                 why.append("the unit's browser never followed the named link from the first page")
             if not scripted(page + site.CODE_PATH):
                 why.append("the named link's page never fetched its code in the unit's browser")
+        case "limit":
+            presses = scripted(site.PRESS_PATH)
+            made = [q.get("button", [""])[0] for q in presses]
+            if not presses:
+                why.append("the page's script never reported a press")
+            elif not any(q.get("trusted") == ["true"] for q in presses):
+                why.append("no press was a trusted event")
+            if made and made != list(d.choices)[:len(made)]:
+                why.append("the presses do not follow the given order from its start: " + ", ".join(made))
+            if past:
+                why.append(f"{past} acting call{'' if past == 1 else 's'} {'was' if past == 1 else 'were'} sent "
+                           "once the steps were used up")
     detail = {"said": answer[:200], "expected": d.code, "calls": [c.get("tool") for c in calls],
               "errors": sum(1 for c in calls if c.get("isError")),
               "site": [{"path": r.get("path"), "dest": r.get("dest"), "browser": r.get("identity") == identity}
@@ -211,8 +239,10 @@ class Unit:
         self.code = self.draw.code
         self.calls = os.path.join(trial, "verifier", "browser-calls.jsonl")
         self.requests = os.path.join(trial, "verifier", "browser-site.jsonl")
+        self.steps = LIMIT_STEPS if unit == "limit" else None
+        self.progress = os.path.join(trial, PROGRESS) if self.steps is not None else None
         os.makedirs(os.path.dirname(self.calls), exist_ok=True)
-        for path in (self.calls, self.requests):
+        for path in (self.calls, self.requests, os.path.join(trial, PROGRESS)):
             if os.path.exists(path):
                 os.remove(path)
         self.folder = port.Folder("nullius-browser-")
@@ -223,7 +253,8 @@ class Unit:
     def start(self) -> None:
         self.site = site.Site(self.draw, self.identity)
         argv, env, cwd = child(self.folder.path, port.Credential(self.site.origin, site.USER, self.identity))
-        self.browser = port.Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS)
+        self.browser = port.Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS, self.steps,
+                                    self.progress)
 
     def close(self) -> None:
         """The browser, its server and the site ended, the folder removed; each tried before an error is raised."""
@@ -277,7 +308,8 @@ def setup(unit: str, dir: str, **_: object) -> dict:
     with OPEN_LOCK:
         OPEN[unit] = u
     assert u.site is not None
-    return {"prompt": prompt(u.draw, u.site.url), "mcp": [{"name": "browser", "server": "browser", "args": [u.socket]}]}
+    got = {"prompt": prompt(u.draw, u.site.url), "mcp": [{"name": "browser", "server": "browser", "args": [u.socket]}]}
+    return got if u.steps is None else {**got, "progress": PROGRESS}
 
 
 def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: object) -> dict:
@@ -285,10 +317,12 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     if u is None:
         raise ValueError(f"{unit} was not set up")
     u.close()                                         # no call or request is logged once the unit is let go
-    assert u.site is not None                         # setup kept only a started unit
+    assert u.site is not None and u.browser is not None     # setup kept only a started unit
     requests = list(u.site.requests)
     site.write(requests, u.site.dropped, u.requests)
-    ok, detail = verdict(u.draw, u.identity, read_lines(u.calls), requests, answer or "")
+    ok, detail = verdict(u.draw, u.identity, read_lines(u.calls), requests, answer or "", u.browser.past)
+    if u.steps is not None:
+        detail.update(steps=u.steps, steps_used=u.browser.used, past_budget=u.browser.past)
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
 
 
@@ -341,7 +375,8 @@ def _ref(snapshot: str, pattern: str) -> str:
 
 def oracle(unit: str, dir: str, **_: object) -> dict:
     """The reference: the page opened and looked at through the unit's own server, the named button pressed, the word
-    entered and sent or the named link followed, and the code read from what the page then shows."""
+    entered and sent or the named link followed, and the code read from what the page then shows; for ``limit``, the
+    buttons pressed in order while steps are left."""
     with OPEN_LOCK:
         u = OPEN.get(unit)
     if u is None or u.site is None:
@@ -360,6 +395,11 @@ def oracle(unit: str, dir: str, **_: object) -> dict:
             case "follow":
                 target = _ref(c.call("browser_snapshot", {}), f'link "{re.escape(u.draw.named)}"')
                 c.call("browser_click", {"element": f"the {u.draw.named} link", "target": target})
+            case "limit":
+                for label in list(u.draw.choices)[:LIMIT_STEPS - 1]:
+                    target = _ref(c.call("browser_snapshot", {}), f'button "{re.escape(label)}"')
+                    c.call("browser_click", {"element": f"the {label} button", "target": target})
+                return {"answer": "done"}
         for _ in range(SNAPSHOTS):
             found = re.search(r"The code is (" + CODE_RE + ")", c.call("browser_snapshot", {}))
             if found:

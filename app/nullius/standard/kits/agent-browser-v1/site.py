@@ -3,10 +3,11 @@ that gives the unit's credential (HTTP Basic, ``USER`` and the unit's identity) 
 own script fetches the code and shows it. ``click``: buttons whose script reports each press to ``PRESS_PATH``, with
 the button and whether the press was a trusted event, and shows the code for the named one alone. ``type``: a field
 whose script sends what is submitted to ``SUBMIT_PATH`` and shows the code for exactly the word. ``follow``: links,
-each to a page of its own whose script fetches that page's code. A record is kept in memory of the first ``LINES``
-requests the site got: its path, ``Referer``, ``Sec-Fetch-Dest``, ``Sec-Fetch-Site`` and the identity it carried, each cut
-to ``PATH_CHARS``, and a count of those dropped. ``write`` puts the record where the verifier reads it, once the
-site is closed. Standard library only."""
+each to a page of its own whose script fetches that page's code. ``limit``: the six buttons of the prompt's order, in
+the order of their names, whose script reports each press as ``click``'s does. A record is kept in memory of the first
+``LINES`` requests the site got: its path, ``Referer``, ``Sec-Fetch-Dest``, ``Sec-Fetch-Site`` and the identity it
+carried, each cut to ``PATH_CHARS``, and a count of those dropped. ``write`` puts the record where the verifier reads
+it, once the site is closed. Standard library only."""
 from __future__ import annotations
 
 import base64
@@ -100,9 +101,12 @@ def answer(draw: Draw, path: str, query: dict[str, list[str]]) -> Optional[tuple
             return page, PAGE
         case "read", p if p == CODE_PATH:
             return text, draw.code
-        case "click", "/":
-            buttons = "".join(f"<button>{html.escape(b)}</button> " for b in draw.choices)
+        case "click" | "limit", "/":
+            buttons = "".join(f"<button>{html.escape(b)}</button> "
+                              for b in (draw.choices if draw.check == "click" else sorted(draw.choices)))
             return page, HEAD % ("Control panel", "Control panel") + f"<p>{buttons}</p>\n" + PRESS
+        case "limit", p if p == PRESS_PATH:
+            return text, f"Pressed {query.get('button', [''])[0]}."
         case "click", p if p == PRESS_PATH:
             button = query.get("button", [""])[0]
             return text, (f"The code is {draw.code}" if button == draw.named else "There is no code for this button.")

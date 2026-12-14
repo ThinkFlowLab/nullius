@@ -8,6 +8,14 @@ without reaching the child; so is a ``browser_navigate`` to anything but an http
 ``javascript:`` one, which would run script in the page. One call reaches the child at a time,
 under the layer's own request ids. Each tool call is one line of the call log: ``{tool, start, end, isError}``.
 
+The caller names a step budget, a whole number of steps, or none. ``ALLOWED`` says whether each tool acts or reads; an
+acting call that reaches the child is one step, whether it then succeeds or fails, and a call the layer refuses
+before the child takes none. With a budget, ``initialize``'s ``instructions`` say it, every acting answer gets one
+more content item, ``{"steps_left": n}``, after the child's own, and once the steps are used up every acting call is
+refused before the child and counted in ``Browser.past``, while a reading call is still answered. Given a path, the
+layer rewrites the progress file there whole at each change: ``{steps, steps_limit, ended}``, ``ended`` being
+``steps`` once the call that took the last step has been answered. Without a budget no answer changes.
+
 The caller names the credential the browser gives one origin when that origin asks for it (a kit's identity of its
 unit's browser, or none); it reaches the child in a configuration file of the unit's folder, never on its command line,
 and the browser gives it to no other origin. ``Folder`` is the unit's folder, removed by its reaper once the caller's
@@ -32,14 +40,18 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import IO, Optional
 
 from nullius.standard.protocols import computer_port as port
 
 NAME = "browser"
-ALLOWED = ("browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press_key",
-           "browser_navigate_back")
+ACTS, READS = "acts", "reads"
+ALLOWED = {"browser_navigate": ACTS, "browser_snapshot": READS, "browser_click": ACTS, "browser_type": ACTS,
+           "browser_press_key": ACTS, "browser_navigate_back": ACTS}
+if any(kind not in (ACTS, READS) for kind in ALLOWED.values()):
+    raise ImportError("every allowed browser tool either acts or reads")
 WEB = ("http://", "https://")
 LINE_BYTES = port.LINE_BYTES
 CALL_SECONDS = 90                                    # above Playwright's own 60 s navigation timeout
@@ -116,6 +128,11 @@ def playwright(install: str, folder: str, credential: Optional[Credential]) -> t
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": home, "TMPDIR": tmp,
            "PLAYWRIGHT_BROWSERS_PATH": os.path.join(install, "browsers")}
     return argv, env, out
+
+
+def failed(text: str) -> dict:
+    """A failed result of the layer's own."""
+    return {"result": {"content": [{"type": "text", "text": text}], "isError": True}}
 
 
 def web_address(url: object) -> Optional[str]:
@@ -242,9 +259,11 @@ class Server(port.Server):
             params = m.get("params", {})
             match m.get("method"):
                 case "initialize":
-                    return {"jsonrpc": "2.0", "id": m["id"], "result": {
-                        "protocolVersion": params.get("protocolVersion") or port.PROTOCOL,
-                        "capabilities": {"tools": {}}, "serverInfo": {"name": NAME, "version": "1"}}}
+                    result = {"protocolVersion": params.get("protocolVersion") or port.PROTOCOL,
+                              "capabilities": {"tools": {}}, "serverInfo": {"name": NAME, "version": "1"}}
+                    if self.bridge.steps is not None:
+                        result["instructions"] = self.bridge.instructions()
+                    return {"jsonrpc": "2.0", "id": m["id"], "result": result}
                 case "tools/list":
                     return {"jsonrpc": "2.0", "id": m["id"], "result": {"tools": self.bridge.tools}}
         return super().handle(m, wire)
@@ -267,10 +286,24 @@ class Server(port.Server):
 
 
 class Browser:
-    """One unit's browser: the child started, its handshake done and its allowed tools read, the server up."""
+    """One unit's browser: the child started, its handshake done and its allowed tools read, the server up; ``steps``
+    its budget or None, ``progress`` the path of its progress file or None."""
 
-    def __init__(self, argv: list[str], env: dict[str, str], cwd: str, path: str, log: str, call_seconds: float) -> None:
-        self.allowed, self.call_seconds, self.lock = ALLOWED, call_seconds, threading.Lock()
+    def __init__(self, argv: list[str], env: dict[str, str], cwd: str, path: str, log: str, call_seconds: float,
+                 steps: Optional[int], progress: Optional[str]) -> None:
+        if steps is not None and (isinstance(steps, bool) or not isinstance(steps, int) or steps < 1):
+            raise ValueError(f"a step budget is a whole number of steps from 1, not {steps!r}")
+        if progress is not None and steps is None:
+            raise ValueError("a progress file needs a step budget")
+        self.allowed: Mapping[str, str] = ALLOWED
+        self.call_seconds, self.lock = call_seconds, threading.Lock()
+        self.steps, self.progress = steps, progress
+        self.counted = threading.Lock()              # the counts and the progress file; never held across a call
+        self.used = 0                                # acting calls given a step: each reaches the child
+        self.answered = 0                            # of those, the ones the child has answered
+        self.past = 0                                # acting calls refused once the steps were used up
+        self.written: Optional[dict] = None
+        self._progress()
         self.child = Child(argv, env, cwd)
         try:
             self.tools = self._handshake()
@@ -305,25 +338,75 @@ class Browser:
             raise ChildError(f"the browser's server has no {', '.join(missing)}")
         return shown
 
+    def instructions(self) -> str:
+        acting = ", ".join(t for t, kind in self.allowed.items() if kind == ACTS)
+        reading = ", ".join(t for t, kind in self.allowed.items() if kind == READS)
+        return (f"There are {self.steps} steps in all. Each call of {acting} is one step, whether it succeeds or "
+                f"fails, and its answer ends with steps_left. {reading} takes no step. Once the steps are used up, "
+                f"every call that takes a step is refused, and {reading} is still answered.")
+
     def call(self, name: str, arguments: object) -> dict:
         """The child's ``result`` or ``error`` for one allowed call, or a failed result of the layer's own."""
         if name == "browser_navigate":
             url = web_address(arguments.get("url") if isinstance(arguments, dict) else None)
             if url is None:
-                return {"result": {"content": [{"type": "text", "text": "only http and https addresses are opened"}],
-                                   "isError": True}}
+                return failed("only http and https addresses are opened")
             assert isinstance(arguments, dict)
             arguments = {**arguments, "url": url}
+        left = self._book() if self.steps is not None and self.allowed[name] == ACTS else None
+        if left == -1:
+            return failed("the steps are used up: no call that takes a step is taken any more; "
+                          + ", ".join(t for t, kind in self.allowed.items() if kind == READS) + " still answers")
         with self.lock:
             try:
                 got = self.child.request("tools/call", {"name": name, "arguments": arguments}, self.call_seconds)
             except (ChildGone, ChildError, TimeoutError) as e:
-                return {"result": {"content": [{"type": "text", "text": str(e)}], "isError": True}}
+                got = failed(str(e))
+        if left is not None:
+            with self.counted:
+                self.answered += 1
+                self._progress()
         if "error" in got:
             return {"error": got["error"]}
-        if not isinstance(got.get("result"), dict):
-            return {"result": {"content": [{"type": "text", "text": "the browser's answer had no result"}], "isError": True}}
-        return {"result": got["result"]}
+        result = got.get("result")
+        if not isinstance(result, dict):
+            result = failed("the browser's answer had no result")["result"]
+        if left is not None:
+            content = result.get("content") if isinstance(result.get("content"), list) else []
+            result = {**result, "content": [*content, {"type": "text", "text": json.dumps({"steps_left": left})}]}
+        return {"result": result}
+
+    def _book(self) -> int:
+        """A step taken for an acting call: the steps left after it, or -1 when none is left, the call counted past."""
+        with self.counted:
+            assert self.steps is not None
+            if self.used >= self.steps:
+                self.past += 1
+                return -1
+            self.used += 1
+            self._progress()
+            return self.steps - self.used
+
+    def _progress(self) -> None:
+        """The progress file rewritten whole, through a part file replaced at once, when its state changed (with
+        ``counted`` held). A write that fails leaves the last whole state there and is said on stderr."""
+        if self.progress is None:
+            return
+        state = {"steps": self.used, "steps_limit": self.steps,
+                 "ended": "steps" if self.answered == self.steps else ""}
+        if state == self.written:
+            return
+        part = None
+        try:
+            fd, part = tempfile.mkstemp(prefix=".progress-", dir=os.path.dirname(self.progress))
+            with open(fd, "w", encoding="utf-8") as f:
+                json.dump(state, f)
+            os.replace(part, self.progress)
+            self.written = state
+        except OSError as e:
+            if part is not None and os.path.lexists(part):
+                os.remove(part)
+            sys.stderr.write(f"browser: the progress file was not written: {type(e).__name__}: {e}\n")
 
     def close(self) -> None:
         self.server.close()

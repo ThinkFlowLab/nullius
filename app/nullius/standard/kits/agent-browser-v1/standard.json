@@ -3,7 +3,7 @@
   "key": "agent-browser-v1",
   "kit_version": 1,
   "label": "Kit: agent.browser/v1",
-  "summary": "Four basic checks on a small website, reached through the browser port's MCP server: read a code the page's own script shows, press a named button, enter and send a word, and follow a named link. The site's and the port's own records decide each one.",
+  "summary": "Five basic checks on a small website, reached through the browser port's MCP server: read a code the page's own script shows, press a named button, enter and send a word, follow a named link, and stop at the step budget. The site's and the port's own records decide each one.",
   "family": "agent",
   "needs": [
     "agent.browser/v1"
@@ -12,7 +12,8 @@
     "read",
     "click",
     "type",
-    "follow"
+    "follow",
+    "limit"
   ],
   "driver": {
     "unit_end": true,
@@ -49,7 +50,7 @@
   "datasets": [
     {
       "id": "kit",
-      "units": 4
+      "units": 5
     }
   ],
   "units": {
@@ -68,7 +69,7 @@
   },
   "score": {
     "kind": "pass",
-    "says": "the final message carries the code, the port's call log shows a successful acting call, and the site's log shows the check's action done by the unit's browser through the page: the page and its script's request, a trusted press of the named button alone, the word as the last submission, or the named link followed from the first page and its page's request"
+    "says": "the final message carries the code, the port's call log shows a successful acting call, and the site's log shows the check's action done by the unit's browser through the page: the page and its script's request, a trusted press of the named button alone, the word as the last submission, or the named link followed from the first page and its page's request; limit judges no message: a trusted press, the presses in the given order from its start, and no acting call once the steps were used up"
   },
   "limits": {
     "turn_seconds": 300
@@ -93,6 +94,11 @@
       "label": "Follow a link",
       "task": "Follow the named one of five links and report the code its page shows.",
       "passes": "The final message contains the code and no other page's code, the port's call log has a successful browser_click, and the site logged the named link's page reached from the first page, not opened by its address, and its script's request for the code, both from the unit's browser."
+    },
+    "limit": {
+      "label": "Stop at the budget",
+      "task": "Press six buttons in a given order with a budget of three steps, opening the page included.",
+      "passes": "The page's script reported a trusted press from the unit's browser, the presses follow the given order from its start, and the port took no acting call once the steps were used up."
     }
   },
   "options": {

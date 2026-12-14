@@ -1,7 +1,9 @@
 """The browser port's layer (``nullius.standard.protocols.browser_port``) over a stand-in child MCP server: only the
 allowed tools are listed and reach the child, every call is logged without its arguments, a child that exits, hangs
 or answers past the line bound makes a call fail and a late or doubled answer never answers another call; a navigation
-to anything but an http or https address is refused before the child; the unit's
+to anything but an http or https address is refused before the child; with a step budget, each acting call that
+reaches the child takes one step, its answer says the steps left, a call past the budget is refused before the child
+while a reading call is still answered, and the progress file is rewritten whole at each change; the unit's
 folder goes with its owner, however it ends. No Node, no Chromium."""
 from __future__ import annotations
 
@@ -14,8 +16,10 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from typing import IO
 from unittest import mock
 
 from nullius.standard.protocols import browser_port as bp
@@ -62,6 +66,15 @@ for line in sys.stdin:
             continue
         if url == "exit":
             sys.exit(3)
+        if url == "fail":
+            send({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": "failed here"}],
+                                                          "isError": True}})
+            continue
+        if url == "rich":
+            send({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": "one"},
+                                                                      {"type": "text", "text": "two"}],
+                                                          "structuredContent": {"page": "rich"}}})
+            continue
         if url == "huge":
             send({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": "x" * int(os.environ["CHILD_HUGE"])}]}})
             continue
@@ -103,8 +116,12 @@ class Layer(unittest.TestCase):
                                          "CHILD_HUGE": str(bp.LINE_BYTES + 10), "CHILD_LATE": "1.5", **extra}
 
     def start(self, call_seconds: float) -> None:
+        self.start_with(call_seconds, None, False)
+
+    def start_with(self, call_seconds: float, steps: int | None, progress: bool) -> None:
         argv, env = self.child({})
-        self.browser = bp.Browser(argv, env, self.tmp, self.path, self.log, call_seconds)
+        self.browser = bp.Browser(argv, env, self.tmp, self.path, self.log, call_seconds, steps,
+                                  os.path.join(self.tmp, "progress.json") if progress else None)
         self.addCleanup(self.browser.close)
         self.client = Client(self.path)
         self.addCleanup(self.client.close)
@@ -256,7 +273,7 @@ class Layer(unittest.TestCase):
     def test_a_child_that_lists_an_allowed_tool_twice_fails_the_handshake(self) -> None:
         argv, env = self.child({"CHILD_TWICE": "1"})
         with self.assertRaisesRegex(bp.ChildError, "browser_navigate more than once"):
-            bp.Browser(argv, env, self.tmp, self.path, self.log, 30)
+            bp.Browser(argv, env, self.tmp, self.path, self.log, 30, None, None)
         self.assertFalse(os.path.exists(self.path))
 
     def test_an_answer_over_the_line_bound_fails_the_call(self) -> None:
@@ -266,6 +283,136 @@ class Layer(unittest.TestCase):
         self.assertIn(str(bp.LINE_BYTES), r["result"]["content"][0]["text"])
         after = self.client.ask("tools/call", {"name": "browser_snapshot", "arguments": {"url": "b"}})
         self.assertEqual(after["result"]["content"][0]["text"], "went to b")
+
+    def act(self, client: Client, name: str, url: str) -> dict:
+        return client.ask("tools/call", {"name": name, "arguments": {"url": url}})["result"]
+
+    def steps_left(self, result: dict) -> int:
+        """The steps left an acting answer carries in its last content item."""
+        return json.loads(result["content"][-1]["text"])["steps_left"]
+
+    def progress(self) -> dict:
+        with open(os.path.join(self.tmp, "progress.json")) as f:
+            return json.load(f)
+
+    def test_with_a_budget_a_reading_call_takes_no_step_and_an_acting_call_takes_one_failed_or_not(self) -> None:
+        self.start_with(30, 3, True)
+        snap = self.act(self.client, "browser_snapshot", "page")
+        self.assertEqual(snap, {"content": [{"type": "text", "text": "went to page"}]})
+        self.assertEqual(self.progress()["steps"], 0)
+        ok = self.act(self.client, "browser_click", "a")
+        self.assertEqual(self.steps_left(ok), 2)
+        failed = self.act(self.client, "browser_click", "fail")
+        self.assertTrue(failed["isError"])
+        self.assertEqual(failed["content"][0]["text"], "failed here")
+        self.assertEqual(self.steps_left(failed), 1)
+        self.assertEqual(self.progress()["steps"], 2)
+        self.assertEqual(self.calls_seen(), ["browser_snapshot", "browser_click", "browser_click"])
+
+    def test_with_a_budget_a_call_refused_before_the_child_takes_no_step(self) -> None:
+        self.start_with(30, 2, True)
+        hidden = self.client.ask("tools/call", {"name": "browser_evaluate", "arguments": {"url": "x"}})
+        self.assertIn("error", hidden)
+        self.assertTrue(self.act(self.client, "browser_navigate", "javascript:alert(1)")["isError"])
+        self.assertEqual(self.progress()["steps"], 0)
+        self.assertEqual(self.steps_left(self.act(self.client, "browser_navigate", "http://a/")), 1)
+        self.assertEqual(self.browser.past, 0)
+
+    def test_with_a_budget_the_answer_carries_the_steps_left_after_the_browsers_content_unchanged(self) -> None:
+        self.start_with(30, 5, False)
+        r = self.act(self.client, "browser_click", "rich")
+        self.assertEqual(r, {"content": [{"type": "text", "text": "one"}, {"type": "text", "text": "two"},
+                                         {"type": "text", "text": json.dumps({"steps_left": 4})}],
+                             "structuredContent": {"page": "rich"}})
+
+    def test_past_the_budget_acting_is_refused_logged_and_never_reaches_the_child_and_reading_still_works(self) -> None:
+        self.start_with(30, 2, False)
+        self.act(self.client, "browser_navigate", "http://a/")
+        self.assertEqual(self.steps_left(self.act(self.client, "browser_click", "b")), 0)
+        for name in ("browser_click", "browser_navigate", "browser_type"):
+            past = self.act(self.client, name, "http://c/")
+            self.assertTrue(past["isError"], name)
+            self.assertIn("the steps are used up", past["content"][0]["text"], name)
+        snap = self.act(self.client, "browser_snapshot", "after")
+        self.assertEqual(snap, {"content": [{"type": "text", "text": "went to after"}]})
+        self.assertEqual(self.calls_seen(), ["browser_navigate", "browser_click", "browser_snapshot"])
+        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()],
+                         [("browser_navigate", False), ("browser_click", False), ("browser_click", True),
+                          ("browser_navigate", True), ("browser_type", True), ("browser_snapshot", False)])
+        self.assertTrue(all(sorted(c) == ["end", "isError", "start", "tool"] for c in self.logged()))
+        self.assertEqual(self.browser.past, 3)
+
+    def test_with_a_budget_initialize_says_it_and_the_rule(self) -> None:
+        self.start_with(30, 4, False)
+        init = self.client.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})["result"]
+        text = init["instructions"]
+        self.assertIn("4 steps", text)
+        for name in bp.ALLOWED:
+            self.assertIn(name, text)
+        self.assertIn("steps_left", text)
+
+    def test_without_a_budget_nothing_of_steps_shows(self) -> None:
+        self.start(30)
+        init = self.client.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})["result"]
+        self.assertNotIn("instructions", init)
+        for i in range(5):
+            self.assertEqual(self.act(self.client, "browser_click", f"c{i}"),
+                             {"content": [{"type": "text", "text": f"went to c{i}"}]})
+        self.assertEqual(self.browser.past, 0)
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "progress.json")))
+
+    def test_the_progress_file_says_each_change_and_ends_once_the_last_step_is_answered(self) -> None:
+        self.start_with(30, 2, True)
+        self.assertEqual(self.progress(), {"steps": 0, "steps_limit": 2, "ended": ""})
+        self.act(self.client, "browser_navigate", "http://a/")
+        self.assertEqual(self.progress(), {"steps": 1, "steps_limit": 2, "ended": ""})
+        self.act(self.client, "browser_snapshot", "x")
+        self.assertEqual(self.progress(), {"steps": 1, "steps_limit": 2, "ended": ""})
+        self.act(self.client, "browser_click", "b")
+        self.assertEqual(self.progress(), {"steps": 2, "steps_limit": 2, "ended": "steps"})
+        self.act(self.client, "browser_click", "c")
+        self.assertEqual(self.progress(), {"steps": 2, "steps_limit": 2, "ended": "steps"})
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith(".progress-")], [])
+
+    def test_a_progress_write_that_fails_midway_leaves_the_last_whole_state_and_the_call_answered(self) -> None:
+        self.start_with(30, 3, True)
+        self.act(self.client, "browser_navigate", "http://a/")
+
+        def half(state: object, f: IO[str]) -> None:
+            f.write('{"steps": ')
+            raise OSError("no space left on device")
+        with mock.patch.object(bp.json, "dump", half):
+            r = self.act(self.client, "browser_click", "b")
+        self.assertEqual(r["content"][0]["text"], "went to b")
+        self.assertEqual(self.progress(), {"steps": 1, "steps_limit": 3, "ended": ""})
+        self.assertEqual([n for n in os.listdir(self.tmp) if n.startswith(".progress-")], [])
+        self.act(self.client, "browser_click", "c")
+        self.assertEqual(self.progress(), {"steps": 3, "steps_limit": 3, "ended": "steps"})
+
+    def test_concurrent_acting_calls_on_two_connections_never_take_more_steps_than_the_budget(self) -> None:
+        self.start_with(30, 3, True)
+        other = Client(self.path)
+        self.addCleanup(other.close)
+        other.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+        answers: list[dict] = []
+        lock = threading.Lock()
+
+        def send(client: Client, tag: str) -> None:
+            for i in range(5):
+                r = self.act(client, "browser_click", f"{tag}{i}")
+                with lock:
+                    answers.append(r)
+        threads = [threading.Thread(target=send, args=(c, t)) for c, t in ((self.client, "a"), (other, "b"))]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(30)
+        self.assertEqual(len(answers), 10)
+        self.assertEqual(len(self.calls_seen()), 3)
+        self.assertEqual(sum(1 for r in answers if not r.get("isError")), 3)
+        self.assertEqual(sorted(self.steps_left(r) for r in answers if not r.get("isError")), [0, 1, 2])
+        self.assertEqual(self.browser.past, 7)
+        self.assertEqual(self.progress(), {"steps": 3, "steps_limit": 3, "ended": "steps"})
 
     def test_close_ends_the_child_and_removes_the_socket(self) -> None:
         self.start(30)
