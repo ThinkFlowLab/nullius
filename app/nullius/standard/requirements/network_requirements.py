@@ -195,3 +195,32 @@ def check(bench, other, opener=None):
             return [f"{bench['label']} requires public HTTPS access; connectivity check failed "
                     f"for {url}: {type(exc).__name__}. No tasks were started."]
     return []
+
+
+def machine_addresses() -> List[str]:
+    """This machine's own addresses, a network each (a prefix routed to ``lo``
+    is all its own): the kernel's local routes on Linux; elsewhere the
+    addresses it goes out from."""
+    held = []
+    try:
+        with open("/proc/net/fib_trie") as f:
+            at = ""
+            for words in map(str.split, f):
+                if words[:1] == ["|--"]:
+                    at = words[1]
+                elif words[1:] == ["host", "LOCAL"]:
+                    held.append(at + words[0])
+    except OSError:
+        for family, probe in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
+            try:
+                with socket.socket(family, socket.SOCK_DGRAM) as s:
+                    s.connect((probe, 9))
+                    held.append(s.getsockname()[0])
+            except OSError:
+                pass
+    try:
+        with open("/proc/net/if_inet6") as f:
+            held += [str(ipaddress.IPv6Address(bytes.fromhex(line.split()[0]))) for line in f if line.strip()]
+    except OSError:
+        pass
+    return list(dict.fromkeys(str(ipaddress.ip_network(a, strict=False)) for a in held))

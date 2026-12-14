@@ -120,6 +120,7 @@ from nullius.standard.calls import exchanges as exchange_store, relay
 from nullius.standard.contract import definitions
 from nullius.standard.contract.definitions import mount_problems, step_problems
 from nullius.standard.requirements import install
+from nullius.standard.requirements.network_requirements import machine_addresses
 
 def _runs_podman(path: str) -> bool:
     """Whether the program at ``path`` is podman under another name: a link to
@@ -1052,35 +1053,6 @@ def proxy_env(direct: Iterable[str] = (), alias: str = EGRESS_ALIAS) -> Dict[str
     local = ",".join(dict.fromkeys(["localhost", "127.0.0.1", "::1", "0.0.0.0", *direct]))
     return {"HTTP_PROXY": proxy, "HTTPS_PROXY": proxy, "http_proxy": proxy, "https_proxy": proxy,
             "NO_PROXY": local, "no_proxy": local}
-
-
-def machine_addresses() -> List[str]:
-    """This machine's own addresses, a network each (a prefix routed to ``lo``
-    is all its own): the kernel's local routes on Linux; elsewhere the
-    addresses it goes out from."""
-    held = []
-    try:
-        with open("/proc/net/fib_trie") as f:
-            at = ""
-            for words in map(str.split, f):
-                if words[:1] == ["|--"]:
-                    at = words[1]
-                elif words[1:] == ["host", "LOCAL"]:
-                    held.append(at + words[0])
-    except OSError:
-        for family, probe in ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")):
-            try:
-                with socket.socket(family, socket.SOCK_DGRAM) as s:
-                    s.connect((probe, 9))
-                    held.append(s.getsockname()[0])
-            except OSError:
-                pass
-    try:
-        with open("/proc/net/if_inet6") as f:
-            held += [str(ipaddress.IPv6Address(bytes.fromhex(line.split()[0]))) for line in f if line.strip()]
-    except OSError:
-        pass
-    return list(dict.fromkeys(str(ipaddress.ip_network(a, strict=False)) for a in held))
 
 
 def egress_argv(image: str, *, name: str, job: str) -> List[str]:
