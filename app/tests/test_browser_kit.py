@@ -930,6 +930,25 @@ class Driver(unittest.TestCase):
         driver.end("read", self.dir)
         self.assertEqual([x["event"] for x in driver.read_lines(record)], ["listening"])
 
+    def test_a_unit_whose_browser_never_started_ends_its_proxy(self) -> None:
+        made: list[browser_port.Proxy] = []
+        real = browser_port.Proxy
+
+        def kept(network: browser_port.Network, record: str) -> browser_port.Proxy:
+            made.append(real(network, record))
+            self.addCleanup(made[-1].close)
+            return made[-1]
+
+        def broken(folder: str, credential: browser_port.Credential,
+                   proxy: str) -> tuple[list[str], dict[str, str], str]:
+            raise RuntimeError("no browser")
+        with mock.patch.object(browser_port, "Proxy", kept), mock.patch.object(driver, "child", broken), \
+                self.assertRaisesRegex(RuntimeError, "no browser"):
+            driver.setup("read", self.dir)
+        driver.end("read", self.dir)
+        self.assertEqual(len(made), 1)
+        self.assertIsNotNone(made[0].p.poll())
+
     def test_end_closes_the_units_browser_server_and_site(self) -> None:
         got = driver.setup("read", self.dir)
         u = driver.OPEN["read"]

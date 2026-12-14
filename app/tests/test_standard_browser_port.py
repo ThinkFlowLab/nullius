@@ -447,6 +447,28 @@ class Layer(unittest.TestCase):
         self.assertEqual(self.browser.past, 1 + waiting - steps)
         self.assertEqual(self.progress(), {"steps": steps, "steps_limit": steps, "ended": "steps"})
 
+    def test_once_the_proxy_ends_the_childs_group_is_killed_at_once_and_every_later_call_fails_saying_so(self) -> None:
+        self.start(30)
+        self.browser.proxy.p.kill()
+        deadline = time.monotonic() + 1
+        while self.browser.child.p.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.browser.child.p.returncode, -signal.SIGKILL)
+        r = self.client.ask("tools/call", {"name": "browser_snapshot", "arguments": {}})
+        self.assertTrue(r["result"]["isError"])
+        self.assertIn("the browser's proxy is gone", r["result"]["content"][0]["text"])
+        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()], [("browser_snapshot", True)])
+        self.browser.close()
+        self.assertFalse(os.path.exists(self.path))
+        self.assertFalse(self.browser.watcher.is_alive())
+
+    def test_a_normal_close_is_no_lost_proxy(self) -> None:
+        self.start(30)
+        self.browser.close()
+        self.assertFalse(self.browser.watcher.is_alive())
+        self.assertFalse(self.browser.proxy_gone.is_set())
+        self.assertEqual(self.browser.child.p.returncode, 0)
+
     def test_close_ends_the_child_and_removes_the_socket(self) -> None:
         self.start(30)
         pid = self.browser.child.p.pid
@@ -583,7 +605,8 @@ class Command(unittest.TestCase):
         args = browser["launchOptions"]["args"]
         for flag in ("--proxy-bypass-list=<-loopback>",                       # no implicit bypass for the loopback
                      "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",   # no lookup of its own
-                     "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"):
+                     "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic",
+                     "--autofill-server-url=http://127.0.0.1:9/"):                # no autofill query of its own
             self.assertIn(flag, args)
         self.assertFalse(any(a.startswith(("--proxy-server", "--no-proxy-server", "--proxy-pac-url",
                                            "--proxy-auto-detect", "--disable-features")) for a in args), args)
@@ -683,6 +706,13 @@ class Proxy(unittest.TestCase):
                 self.assertEqual(["addresses" in s for s in said], [public, public])
                 proxy.close()
         self.assertEqual(self.origins.got, {"named": [], "other": []})
+
+    def test_public_access_refuses_this_machines_own_global_networks(self) -> None:
+        with mock.patch.object(bp, "machine_addresses", return_value=["8.8.4.200/32", "10.9.0.0/16"]):
+            proxy = self.start(bp.Network((), True))
+        self.assertTrue(through(proxy, b"CONNECT 8.8.4.200:443 HTTP/1.1\r\n\r\n").startswith(b"HTTP/1.1 403"))
+        self.assertEqual(self.recorded()[1:], [{"event": "refused", "host": "8.8.4.200", "port": 443,
+                                                "addresses": ["8.8.4.200"]}])
 
     def test_a_local_destination_that_is_no_address_and_port_starts_no_proxy(self) -> None:
         for local in ("localhost:80", "127.0.0.1", "127.0.0.1:0"):
