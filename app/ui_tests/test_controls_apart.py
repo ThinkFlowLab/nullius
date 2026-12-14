@@ -192,6 +192,46 @@ class ControlsApart(unittest.TestCase):
         self.assertEqual(text_of(cell(agent, "solved")), "2")
         self.assertIn("50%", text_of(cell(agent, "raw")))
 
+    def test_a_task_check_s_row_of_its_launch_draws_its_verdict_never_its_outcomes(self):
+        """By launch: a nop that rejected every task is a neutral bar, never five failed verifications in red, and a
+        check that did not behave shows how many did not. An agent's row keeps its outcomes."""
+        def mix(html, job_id):
+            row = next(r for r in re.findall(r'<tr class="(?:la-control )?st-[^>]*>.*?</tr>', html, re.S) if f">{job_id}</small>" in r)
+            return " ".join(re.search(r'<td class="lh-mix">(.*?)</td>', row, re.S).group(1).split())
+        html = self.get("/runs")
+        self.assertEqual(mix(html, "tau-x-nop"), '<span class="la-mix control-bar" role="img" aria-label="nop: 5/5 rejected">'
+                                                 '<span class="seg ctl-ok" style="flex:5"></span></span>')
+        self.assertEqual(mix(html, "tau-x-oracle"), '<span class="la-mix control-bar" role="img" aria-label="oracle: 3/3 passed">'
+                                                    '<span class="seg ctl-ok" style="flex:3"></span></span>')
+        agent = mix(html, "tau-x-agent")
+        self.assertIn('<span class="oc-failed_verification" style="flex:1"></span>', agent); self.assertNotIn("ctl-", agent)
+        self.jobs = [self.agent, self.leaky_nop, self.broken_oracle]
+        html = self.get("/runs")
+        for job_id, said in (("tau-y-nop", "nop: 1 unexpected reward"), ("tau-y-oracle", "oracle: 1 reference rejected")):
+            self.assertEqual(mix(html, job_id), f'<span class="la-mix control-bar" role="img" aria-label="{said}">'
+                                                '<span class="seg ctl-ok" style="flex:1"></span><span class="seg ctl-warn" style="flex:1"></span></span>')
+
+    def test_a_task_check_s_bar_paints_no_trial_without_a_verdict(self):
+        """By launch and All runs: a trial its run stopped, or one that recorded no verdict, takes its share of its
+        check's bar and no colour. The red counts what the verdict calls a problem: a wrong answer, a setup failure."""
+        ok, warn, rest = '<span class="seg ctl-ok" style="flex:%d"></span>', '<span class="seg ctl-warn" style="flex:%d"></span>', '<i style="flex:%d"></i>'
+        stop = "CancelledError"
+        with tempfile.TemporaryDirectory() as root:
+            self.jobs = [write_job(root, "tau-s-oracle", "oracle", {"a": stop, "b": stop, "c": stop}, n_tasks=3),
+                         write_job(root, "tau-s-nop", "nop", {"a": 0, "b": 0, "c": stop, "d": stop, "e": stop}, n_tasks=5),
+                         write_job(root, "tau-t-oracle", "oracle", {"a": 1, "bad": 0, "c": stop}, n_tasks=3),
+                         write_job(root, "tau-t-nop", "nop", {"a": 0, "leaky": 1, "env": "EnvironmentSetupError", "blank": None}, n_tasks=4)]
+            html = self.get("/runs")
+        for job_id, said, mark, bar in (("tau-s-oracle", "oracle: 0/3 passed · 3 unscored", "", rest % 3),
+                                        ("tau-s-nop", "nop: 2/5 rejected · 3 unscored", "", ok % 2 + rest % 3),
+                                        ("tau-t-oracle", "oracle: 1 reference rejected", " ⚠", ok % 1 + warn % 1 + rest % 1),
+                                        ("tau-t-nop", "nop: 1 unexpected reward", " ⚠", ok % 1 + warn % 2 + rest % 1)):
+            launch = next(r for r in re.findall(r'<tr class="la-control st-[^>]*>.*?</tr>', html, re.S) if f">{job_id}</small>" in r)
+            with self.subTest(job_id, table="By launch"):
+                self.assertIn(f'<span class="la-mix control-bar" role="img" aria-label="{said}">{bar}</span>', launch)
+            with self.subTest(job_id, table="All runs"):
+                self.assertIn(f'<span class="minibar control-bar" title="{said}{mark}">{bar}</span>', cell(self.row(html, job_id), "mix"))
+
     def test_the_job_page_of_a_control_reads_its_header_the_same_way(self):
         html = self.get("/job/tau-x-nop")
         header = re.search(r'<header class="page-head">.*?</header>', html, re.S).group(0)

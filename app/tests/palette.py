@@ -1,8 +1,9 @@
 """Colour maths for auditing the stylesheet's palettes.
 
 `style.css` states the bar its palettes were chosen against — WCAG AA against
-`--bg`, >=25 CIE76 between outcome colours, >=17 ΔE2000 between tool categories
-with dichromacy simulated. This script checks it.
+`--bg`, CIE76 between outcome colours (`test_outcome_styles` asks >=18),
+>=17 ΔE2000 between tool categories with dichromacy simulated. This script
+checks it.
 
 It reads the values out of `style.css` rather than taking a hardcoded copy: an
 audit against numbers that have drifted from the stylesheet is worse than no
@@ -107,7 +108,7 @@ def to_lab(rgb: tuple) -> tuple:
 
 
 def delta_e_76(a: tuple, b: tuple) -> float:
-    """CIE76. What style.css's >=25 outcome threshold is stated in."""
+    """CIE76. What style.css states its outcome colours' distances in; `test_outcome_styles` asks >=18."""
     return math.dist(to_lab(a), to_lab(b))
 
 

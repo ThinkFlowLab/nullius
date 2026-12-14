@@ -26,8 +26,10 @@
   min(var(--score-cut-max), calc(100% - var(--gap) - var(--score-cut-px)))); }
 .lb .lb-legend .sb-partial { --cut: 4px; } .lb .lb-outcome.sb-partial { --cut: 3px; } .lb :is(.lb-mixbar .sb-partial, .lb-cap.sb-partial) { --cut: calc(50% - 1px); }
 .lb :is(.lb-tile.done.sb-partial i, .lb-legend .sb-partial i, .lb-outcome.sb-partial i, .lb-mixbar .sb-partial, .lb-cap.sb-partial) { background: var(--halves); }
-.lb .lbo-agent_error { --c: var(--agent_error); } .lb .lbo-infra_error { --c: var(--rate_limited); }
-.lb .lbo-timeout { --c: var(--patch_failed_tests); } .lb .lbo-budget { --c: var(--spending_cap); } .lb .lbo-cancelled { --c: var(--unknown); }
+.lb .lbo-agent_error { --c: var(--agent_error); --lb-mark: var(--text); } .lb .lbo-infra_error { --c: var(--rate_limited); }
+.lb .lbo-timeout { --c: var(--patch_failed_tests); } .lb .lbo-budget { --c: var(--spending_cap); } .lb .lbo-cancelled { --c: var(--cancelled); }
+/* a mark on the deep red of --agent_error: the text's colour in a dark theme, cut out of the square in the light one */
+:root[data-theme="light"] .lb .lbo-agent_error { --lb-mark: var(--surface); }
 .lb .lbp-env_setup { --c: var(--rate_limited); } .lb .lbp-agent_setup { --c: var(--patch_failed_tests); }
 .lb .lbp-agent_run { --c: var(--accent); } .lb .lbp-verify { --c: var(--ph-verify); }
 
@@ -101,6 +103,9 @@
 .lb-tiles.many .lb-tile { width: 18px; height: 18px; border-radius: 3px; }
 .lb-tiles.many .lb-tile i { left: 3px; bottom: 3px; height: 2px; width: calc(var(--p, 0) * (100% - 6px)); }
 .lb-tiles.many .lb-tile.done i { inset: 0; width: auto; height: auto; border-radius: 0; }
+/* a tile's mark, a symbol of the sprite: cut out of the square of a task that broke or that the run stopped, and in the slot of one that will not run */
+.lb-tile .ic { position: absolute; left: 50%; top: 50%; translate: -50% -50%; color: var(--lb-mark, var(--surface)); }
+.lb-tile.notrun .ic { color: var(--text-faint); }
 
 .lb-scroll { overflow-x: auto; }
 .lb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
