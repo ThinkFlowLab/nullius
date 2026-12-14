@@ -77,7 +77,7 @@
 .lb-scatter .lb-version { font-size: 10.5px; fill: var(--text-faint); }
 .lb-dot { cursor: pointer; outline: none; }
 .lb-dot.lb-spare:not(:hover, :focus-visible) :is(.lb-name, .lb-version) { visibility: hidden; }
-.lb-dot.lb-spare :is(.lb-name, .lb-version) { paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.lb-dot.lb-spare :is(.lb-name, .lb-version) { paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
 .lb-dot .lb-tile { fill: var(--bg); }
 .lb-dot .lb-edge { fill: none; stroke: color-mix(in srgb, var(--text) 15%, transparent); }
 .lb-dot.lb-current .lb-edge { stroke: var(--accent); stroke-width: 2.5; }
