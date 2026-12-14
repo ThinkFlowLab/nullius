@@ -94,7 +94,7 @@ class Agreement(unittest.TestCase):
         page = self.page("/trial/errored-job/task-a__x1")
         self.assertNotIn(SECRET, page)
         self.assertNotIn(SECRET, out)
-        self.assertIn(f'<h3 style="margin-top:0">{doc["trial"]["exception_type"]}</h3>', page)
+        self.assertIn(f'<h3 aria-level="2" style="margin-top:0">{doc["trial"]["exception_type"]}</h3>', page)
         self.assertIn(f"<pre>{html.escape(doc['trial']['exception_message'])}</pre>", page)
         self.assertEqual(doc["trial"]["exception_message"], "401 for api_key=[REDACTED]")
         self.assertIn("No trajectory recorded for this trial.", page)
@@ -107,7 +107,7 @@ class Agreement(unittest.TestCase):
         code, out = cli(runs_cli.main, ["show", str(JOBS), "liveboard-oracle-x4", trial.trial_name])
         self.assertEqual(code, 0)
         page = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", self.page(f"/trial/liveboard-oracle-x4/{trial.trial_name}"))).split())
-        for chip, word in (("Env", "env"), ("Agent", "agent"), ("Verify", "verifier")):
+        for chip, word in (("Env", "env"), ("Execution", "execution"), ("Verify", "verifier")):
             shown = re.search(rf"{chip} (\d+\.\d\ds)", page)
             self.assertIsNotNone(shown, chip)
             self.assertIn(f"{word} {shown.group(1)}", out)

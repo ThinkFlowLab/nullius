@@ -62,7 +62,7 @@ SCENES = {'bring': ('Bring anything',
            'class="signal-amber packet delay2" style="offset-path:path(\'M280 230C375 230 375 170 440 '
            '170\')"/>'),
  'fit': ('Prove it fits',
-         'A required port meets a proven port.',
+         'A required port meets an offered port.',
          '<text x="240" y="90" text-anchor="middle">A benchmark</text><text x="570" y="90" '
          'text-anchor="middle">An agent</text>\n'
          '<g class="left"><path d="M150 127H305V151H326V191H305V215H150Z" class="fill tone-blue"/><path '
@@ -155,7 +155,7 @@ SCENES = {'bring': ('Bring anything',
              '<path d="M251 119H456M505 119H710" class="blue flowline"/>\n'
              '<text x="85" y="170" class="muted">Outcome</text><g><circle cx="259" cy="165" r="4" '
              'fill="GREEN"/><text x="275" y="171">Resolved</text><circle cx="514" cy="165" r="4" '
-             'fill="AMBER"/><text x="530" y="171">Agent error</text></g>\n'
+             'fill="AMBER"/><text x="530" y="171">Execution error</text></g>\n'
              '<text x="85" y="214" class="muted">Total time</text><text x="253" y="215">3.1m</text><text '
              'x="508" y="215">4.7m</text>\n'
              '<text x="85" y="256" class="muted">Tokens</text><text x="253" y="256">178.9k</text><text '

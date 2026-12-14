@@ -245,7 +245,7 @@ class ComparisonRoutes(unittest.TestCase):
         body = self.get(cohort="matched", view="tasks")
         totals = re.findall(r'<span>Total time</span><strong>(.*?)</strong>', body)
         tokens = re.findall(r'<span>Tokens</span><strong>(.*?)</strong>', body)
-        self.assertEqual(totals, ["2.08m", "—"])
+        self.assertEqual(totals, ["2m 05s", "—"])
         self.assertEqual(tokens, ["130", "—"])
         self.assertIn("Token usage not recorded", body)
         self.right.agent_name = "nop"
@@ -292,7 +292,7 @@ class ComparisonRoutes(unittest.TestCase):
         self.assertEqual(costs, ["$2.00", "—"])
         self.assertNotIn("$0.00", side)
 
-    # ---- columns: N of them, in the URL's order, the first the baseline ----
+    # columns: N of them, in the URL's order, the first the baseline
 
     def another(self, job_id, workspace="foreign", **kw):
         """A copy of the right run under ``job_id``, added to ``workspace``."""
@@ -369,7 +369,7 @@ class ComparisonRoutes(unittest.TestCase):
         side = body[body.index('<table class="grid compare" id="side"'):]
         pinned = re.findall(r'<tr( data-sticky(?:="wide")?)?>\s*<th[^>]*>(?:<span class="sr">)?([^<]+)<', side)
         self.assertEqual(pinned[:7], [(" data-sticky", "Metric"), (' data-sticky="wide"', "Workspace"), (' data-sticky="wide"', "Run"),
-                                      (" data-sticky", "Agent"), (' data-sticky="wide"', "Model"), (' data-sticky="wide"', "Benchmark"),
+                                      (" data-sticky", "Setup"), (' data-sticky="wide"', "Model"), (' data-sticky="wide"', "Benchmark"),
                                       ("", "Dataset")])
         self.assertEqual([p for p, _ in pinned[7:]], [""] * len(pinned[7:]))
         self.assertIn('id="side-tools"', body[:body.index('<table class="grid compare" id="side"')])   # the controls row whose height the box leaves
@@ -462,7 +462,7 @@ class ComparisonRoutes(unittest.TestCase):
         self.addCleanup(response.close)
         self.assertEqual(query(response.location)["view"], ["tasks"])
 
-    # ---- the chart: the side table's summary rows, drawn, a card a chart ----
+    # the chart: the side table's summary rows, drawn, a card a chart
 
     @staticmethod
     def chart_of(body):

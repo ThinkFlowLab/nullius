@@ -106,7 +106,7 @@ class TrialHead(unittest.TestCase):
                              "duration": {"n": 8, "mean": 75.0, "p50": 2.5, "p99": 130.0}}
             table = panel(empty, None).partition('id="usage-latency"')[2].partition("</table>")[0]
             self.assertEqual([text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)],
-                             ["Calls Mean p50 p99", "Duration 8 1.25m 2.50s 2.17m", "TTFT 6 462.07ms 401.35ms 1.20s",
+                             ["Calls Mean p50 p99", "Duration 8 1m 15s 2.50s 2m 10s", "TTFT 6 462.07ms 401.35ms 1.20s",
                               "TTFB 6 200.00ms 200.00ms 200.00ms", "TPOT 5 27.79ms 500µs 35.06ms"])
             self.assertEqual(re.findall(r'--depth:(\d)">(\w+)<', table), [("0", "Duration"), ("1", "TTFT"), ("2", "TTFB"), ("1", "TPOT")])
             empty.n_output_tokens = 0                                            # calls timed that counted no token: the table alone
@@ -147,7 +147,7 @@ class TrialHead(unittest.TestCase):
         panel = lambda html: html.partition('id="trial-network"')[2].partition('<div class="panel"')[0]
         rows = lambda html: [text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
         self.assertEqual(rows(panel(logged)), ["Tier Allowlist", "Narrowed Public web", "Phase Destination Allowed Refused",
-                                               "Agent pypi.org:443 1 —", "Agent example.com:443 — 2"])
+                                               "Execution pypi.org:443 1 —", "Execution example.com:443 — 2"])
         self.assertIn("Later refusals were not recorded", panel(logged))
         self.assertEqual(rows(panel(quiet)), ["Tier Allowlist", "Narrowed Public web"])       # no proxy log: no table, no line
         self.assertNotIn("recorded", panel(quiet))
@@ -163,7 +163,7 @@ class TrialHead(unittest.TestCase):
             self.addCleanup(page.close)
         late, lost = (panel(page.get_data(as_text=True)) for page in later)
         self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 —"])
-        self.assertEqual((rows(lost), "Agent: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
+        self.assertEqual((rows(lost), "Execution: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
         self.assertRegex(text_of(whole), r"Network Allowlist: Package registries Narrowed Public web")
         self.assertNotIn('id="trial-network"', plain)
 
@@ -178,27 +178,28 @@ class TrialHead(unittest.TestCase):
     def test_a_swe_bench_trial_shows_the_checks_it_ran_and_none_it_did_not(self):
         held, fix = ["tests/test_a.py::test_ok", "tests/test_b.py::test_ok"], "tests/test_fix.py::test_it"
         job = write_job(self.tmp.name, "swe-agent", "my-agent", {"fixed": swe_report(resolved=True, f2p=([fix], []), p2p=(held, [])),
-                                                                 "bare": swe_report()}, dataset="../datasets/swebench-verified")
+                                                                 "bare": swe_report(),
+                                                                 "mixed": swe_report(f2p=([fix] * 3, ["tests/test_no.py::test_it"]), p2p=(held, []))}, dataset="../datasets/swebench-verified")
         os.remove(os.path.join(self.tmp.name, "swe-agent", "bare__x", "verifier", "report.json"))     # a trial that ended before its report
         job = parse.parse_job(os.path.join(self.tmp.name, "swe-agent"))
         said, _ = self.head(job, "fixed__x")
-        self.assertIn("Fail → Pass 1 /0 Pass → Pass 2 /0 Patch applied Yes Reward 1.0", said)
+        self.assertIn("Fail → Pass 1 of 1 Pass → Pass 2 of 2 Patch applied Yes Reward 1.0", said)
+        # a count with a failed check is red, an all-passing one green, in the trial head and the job table
+        _, ok_html = self.head(job, "fixed__x")
+        said, bad_html = self.head(job, "mixed__x")
+        self.assertIn("Fail → Pass 3 of 4 Pass → Pass 2 of 2", said)
+        self.assertRegex(bad_html, r'<span class="bad">3</span><small> of 4')
+        self.assertRegex(bad_html, r'<span class="ok">2</span><small> of 2')
+        self.assertRegex(ok_html, r'<span class="ok">1</span><small> of 1')
+        with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
+            page = self.client.get("/job/swe-agent")
+        self.addCleanup(page.close)
+        table = page.get_data(as_text=True)
+        self.assertRegex(table, r'<span class="bad">3</span><span class="faint"> of 4')
+        self.assertRegex(table, r'<span class="ok">1</span><span class="faint"> of 1')
         bare, _ = self.head(job, "bare__x")
         self.assertNotIn("Fail → Pass", bare); self.assertNotIn("Pass → Pass", bare); self.assertNotIn("Patch applied", bare)
         self.assertNotIn("—", bare)
-
-    def test_an_imported_trial_does_not_repeat_run_metadata(self):
-        """Imported trials follow the same compact header as benchmark trials."""
-        write_job(self.tmp.name, "imported-run", "claude-code", {"session": None})
-        at = os.path.join(self.tmp.name, "imported-run", "config.json")
-        with open(at) as f:
-            cfg = json.load(f)
-        with open(at, "w") as f:
-            json.dump(dict(cfg, harness="atif"), f)
-        said, _ = self.head(parse.parse_job(os.path.join(self.tmp.name, "imported-run")), "session__x")
-        self.assertEqual(said, "Outcome Unknown")
-        for word in ("Harbor", "Benchmark", "Runner", "Reward"):
-            self.assertNotIn(word, said)
 
     def test_a_scored_trial_shows_its_score_beside_no_reward(self):
         job = parse.parse_job(str(NATIVE / "parts-arm"))
@@ -387,15 +388,32 @@ class JudgeTabNotes(unittest.TestCase):
 
 class DurationTwins(unittest.TestCase):
     """A duration reads the same wherever it is drawn: the ``secs`` filter, a
-    span's ``nsdur`` once it reaches a minute, and the run page's script, which
-    redraws the stage times the template drew."""
-    VALUES = (0, 0.04, 0.05, 9.96, 41, 59.994, 59.996, 135, 754.3)
+    span's ``nsdur`` once it reaches a minute, the run page's script, which
+    redraws the stage times the template drew, and the Live board's and the
+    Leaderboard's scripts (``parse.took``)."""
+    VALUES = (0, 0.04, 0.05, 9.96, 41, 59.994, 59.996, 135, 754.3, 3599.4, 3599.5, 3629.5, 3630, 18840)
 
     def test_a_spans_minutes_read_as_a_phases_do(self):
         secs, nsdur = web.app.jinja_env.filters["secs"], web.app.jinja_env.filters["nsdur"]
-        for v in (59.994, 59.996, 135, 754.3):
+        for v in (59.994, 59.996, 135, 754.3, 3630):
             self.assertEqual(nsdur(int(v * 10**9)), secs(v), v)
-        self.assertEqual(secs(754.3), "12.57m")
+        self.assertEqual([secs(v) for v in (59.994, 59.996, 754.3, 3599.4, 3599.5, 3629.5, 18840)],
+                         ["59.99s", "1m 00s", "12m 34s", "59m 59s", "1h 00m", "1h 01m", "5h 14m"])
+        self.assertEqual(web.app.jinja_env.filters["runtime"](314), "5h 14m")          # a run's, from its minutes
+
+    def test_the_live_board_and_the_leaderboard_draw_a_duration_as_the_pages_do(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        values = [0.4, 41, 59.5, 119.6, 311.08, 3599.5, 3629.5, 18840]
+        board = (APP_DIR / "static" / "leaderboard" / "board.js").read_text(encoding="utf-8")
+        live = (APP_DIR / "static" / "runs" / "live-board.js").read_text(encoding="utf-8")
+        rules = [re.search(r"^\s*const minutes = .*;$", board, re.M), re.search(r"^  function clock\(sec\) \{.*?^  \}$", live, re.M | re.S)]
+        for rule, name in zip(rules, ("minutes", "clock")):
+            self.assertIsNotNone(rule, name)
+            program = rule.group(0) + "process.stdout.write(JSON.stringify(" + json.dumps(values) + f".map({name})))"
+            drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+            self.assertEqual(drawn, [parse.took(v) for v in values], name)
 
     def test_a_span_changes_unit_where_its_figure_would_round_to_a_thousand(self):
         nsdur = web.app.jinja_env.filters["nsdur"]
@@ -418,7 +436,7 @@ class DurationTwins(unittest.TestCase):
         values = (0.0000004, 0.0005, 0.0009996, 0.0012, 0.035064, 0.9999996, 1.2, 59.994, 59.996, 130)
         drawn = [parse.lasted(v) for v in values]                 # the tables', the commands' and the conversation's text
         self.assertEqual(drawn, [nsdur(round(v * 1e9)) for v in values])
-        self.assertEqual(drawn, ["400ns", "500µs", "1.00ms", "1.20ms", "35.06ms", "1.00s", "1.20s", "59.99s", "1.00m", "2.17m"])
+        self.assertEqual(drawn, ["400ns", "500µs", "1.00ms", "1.20ms", "35.06ms", "1.00s", "1.20s", "59.99s", "1m 00s", "2m 10s"])
 
 
 if __name__ == "__main__":

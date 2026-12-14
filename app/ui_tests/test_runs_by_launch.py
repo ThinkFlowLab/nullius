@@ -121,6 +121,8 @@ class RunsByLaunch(unittest.TestCase):
         self.assertLess(sweep.index("sweep-0919-oracle</small>"), sweep.index("sweep-0919-strong</small>"))   # the checks' rows first, apart
         self.assertEqual(sweep.count('<tr class="la-control'), 2)
         self.assertIn("75%", text); self.assertIn("33%", text)                         # weak: 1 of the 3 that ran; the rate limit is infra
+        self.assertIn("OpenCode", text); self.assertNotIn("opencode", text)          # the catalogue's name; a key it lacks is kept
+        self.assertIn("my-agent", text)
         self.assertIn("?job=sweep-0919-strong&amp;job=sweep-0919-weak", sweep)      # compare the two finished agents
         self.assertIn("Compare 2", text)
         self.assertIn("No nop or oracle ran with this launch", text_of(later))
@@ -433,7 +435,9 @@ setImmediate(() => console.log(JSON.stringify(kids.map(k => [k.id || k.className
         self.assertIn('<div id="view-all">', html)
         between = html[html.index('<div id="view-launch"'):html.index('<div id="view-all"')]
         self.assertEqual(between.count("<div"), between.count("</div>"))           # a sibling, never inside the hidden view
-        self.assertIn('aria-pressed="true">All runs</a>', html)
+        self.assertIn('aria-current="true">All runs</a>', html)
+        self.assertNotIn('aria-pressed="true"', html)
+        self.assertRegex(html, r'data-outcome="[a-z_]+" aria-pressed="false"')
         for job in self.jobs:
             self.assertIn(f'<td data-col="run"><a href="/job/{job.job_id}?', html)   # every run, one row
         self.assertIn("Tick two or more runs to compare", html)

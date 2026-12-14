@@ -78,7 +78,7 @@ class OriginTags(PageCase):
         self.assertIn('href="/benchmarks?q=1" aria-label="Cards" title="Cards" aria-current="false"', html)   # the default has no view
         self.assertNotIn("data-cards", html); self.assertNotIn('class="bench-card"', html)
         heads = re.findall(r'<th data-col="(\w+)"', html)
-        self.assertEqual(heads[:3], ["title", "category", "origin"])
+        self.assertEqual(heads[:4], ["title", "evaluates", "category", "origin"])
         self.assertNotIn("icon", heads)                                                     # the mark is in the name cell
         row = re.search(r'<tr data-search="[^"]*"[^>]*data-f-origin="official&#10;"[^>]*>(?:(?!</tr>).)*href="/benchmarks/swe-bench-verified".*?</tr>', html, re.S).group(0)
         self.assertIn('data-f-runs="standard&#10;harbor&#10;"', row)
@@ -123,6 +123,13 @@ class BenchmarksList(PageCase):
             self.assertNotIn("26–165", page)
             for n in (53, 86, 26):
                 self.assertIn(f"Tasks {n}", page)
+
+    def test_group_headings_do_not_skip_a_level(self):
+        for html in (self.html, self.get("/benchmarks?view=table")):
+            heads = re.findall(r'<h([1-3])(?: aria-level="(\d)")?', re.sub(r'(?s)<dialog.*?</dialog>', '', html))
+            levels = [int(lv or tag) for tag, lv in heads]
+            self.assertEqual(levels[0], 1)
+            self.assertTrue(all(b - a <= 1 for a, b in zip(levels, levels[1:])), levels)
 
     def test_every_listed_benchmark_is_a_card_opening_its_page(self):
         cat = catalog.load()

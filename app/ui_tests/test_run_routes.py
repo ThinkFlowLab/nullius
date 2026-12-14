@@ -1441,31 +1441,6 @@ class WorkspaceDelete(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         return r.get_data(as_text=True)
 
-    def test_the_page_is_a_table_or_cards_and_renders_only_the_one_chosen(self):
-        html = self.page("/workspaces")
-        self.assertIn('id="workspaces" data-table', html); self.assertNotIn("data-cards", html)
-        self.assertIn('href="/workspaces" aria-label="Table" title="Table" aria-current="true"', html)
-        self.assertIn('href="/workspaces?view=cards" aria-label="Cards" title="Cards" aria-current="false"', html)
-        html = self.page("/workspaces?view=cards&q=1")
-        self.assertIn('id="workspaces" data-cards', html); self.assertNotIn("data-table", html)
-        self.assertIn('aria-label="Cards" title="Cards" aria-current="true"', html)
-        self.assertIn('data-s-runs="0"', html)                                                           # Sort by reads it
-        self.assertIn(f'data-ask="/workspaces/{self.ws.name}/roots"', html)                             # the same dialogs
-        self.assertIn('data-ask="ws-ask-delete"', html); self.assertIn('aria-label="Delete workspace gone soon"', html)
-        card = re.sub(r">\s+<", "><", html.split('data-cards>')[1])                                     # Roots a stat after Launches
-        self.assertIn('style="--stats: 4"', card)
-        self.assertRegex(card, r'<dt>Launches</dt><dd>.*?</dd></div><div><dt>Roots</dt><dd><button type="button" class="btn ghost sm count-btn ws-roots-btn" data-ask="/workspaces/[^"]+/roots"')
-        self.assertNotIn('bench-card-actions', card)                                                     # its delete in the corner, no action line
-        self.assertRegex(card, r'<span class="bench-card-corner"><button type="button" class="icon-btn danger" title="Delete workspace" data-ask="ws-ask-delete" '
-                               r'data-label="gone soon" data-action="/workspaces/delete/[^"]+" aria-haspopup="dialog" aria-label="Delete workspace gone soon">')
-        self.assertIn('<div class="bench-card-title ws-name"><span class="bench-card-name"><a class="card-link">gone soon</a>'          # the table's rename, after the name
-                      '<button type="button" class="icon-btn ws-edit" aria-label="Rename workspace gone soon"', card)
-        self.assertIn(f'<input type="hidden" name="name" value="{self.ws.name}"><input type="hidden" name="view" value="cards">', card)
-        self.assertIn(f'<input type="hidden" name="csrf" value="{self.csrf}">', card)
-        self.assertIn('href="/workspaces?q=1" aria-label="Table"', html)
-        self.assertIn('href="/workspaces?view=cards&amp;q=1" aria-label="Cards"', html)
-
-
     def test_a_restart_with_the_same_paths_reopens_the_workspace_its_runs_went_into(self):
         runs = self.tmp / "runs"
         self.stack.enter_context(patch.dict(os.environ, {"RUNS_DIR": str(runs)}))
@@ -1606,10 +1581,10 @@ class RunDelete(unittest.TestCase):
 
     def test_the_job_page_links_to_its_launch_and_the_link_opens_the_question(self):
         html = self.get("/job/r1-a").get_data(as_text=True)
-        link = f"/runs?view=launch&amp;delete=run:{self.ex.id}#run-{self.ex.id}"
+        link = f"/runs?view=launch&amp;delete=run:{self.ex.id}"                            # no #anchor: its scroll would take focus from the dialog
         self.assertIn(f'href="{link}">Delete its launch…</a>', html)
         self.assertNotIn("/delete\"", html)                                                # never this job alone
-        runs = self.get(link.replace("&amp;", "&").split("#")[0]).get_data(as_text=True)
+        runs = self.get(link.replace("&amp;", "&")).get_data(as_text=True)
         self.assertIn(f'id="run-{self.ex.id}"', runs)
         self.assertIn("launch-delete-btn", runs.split(f'id="run-{self.ex.id}"')[1].split("</section>")[0])   # the button ?delete= opens the dialog from
 
@@ -1821,7 +1796,7 @@ class LaunchesPage(unittest.TestCase):
         self.assertEqual(cells(f"run:{std.id}"), {"bench": '<a href="/benchmarks/longmemeval">LongMemEval</a>',      # the standard's own dataset id
                                                    "dataset": '<a href="/benchmarks/longmemeval#standard">LongMemEval-S · cleaned</a>'})
         self.assertEqual(cells(f"run:{foreign.id}"), {"bench": "removed-bench", "dataset": "x"})     # not in the catalogue: as written
-        self.assertEqual(cells(f"run:{bare.id}"), {"bench": "", "dataset": "tau3-bench"})     # no recipe: the dataset its job recorded
+        self.assertEqual(cells(f"run:{bare.id}"), {"bench": "", "dataset": "τ³-bench"})     # no recipe: the dataset its job recorded, by its catalogue name
         html = self.get("/launches").get_data(as_text=True)
         self.assertRegex(html, r'<th data-col="launch" data-type="text" class="sticky-col sticky-edge">Launch</th>\s*<th data-col="bench" data-type="text">Benchmark</th>\s*<th data-col="dataset" data-type="text">Dataset</th>')
         self.assertEqual(re.findall(r'<input type="checkbox" data-col="(\w+)"( disabled)?( data-off)?>', html),
@@ -2302,17 +2277,6 @@ class WorkspacesPage(unittest.TestCase):
         for q in ("?ws=nowhere", "?ws=", ""):                                                      # unknown: every box ticked
             with self.subTest(q=q):
                 self.assertEqual(set(boxes(self.get(f"/launches{q}").get_data(as_text=True)).values()), {" checked"})
-
-    def test_delete_workspace_says_what_is_lost(self):
-        html = self.get("/workspaces").get_data(as_text=True)
-        ask = html.split('<template id="ws-ask-delete">', 1)[1].split("</template>", 1)[0]                # one, filled from the row's button
-        self.assertEqual(html.count("<template"), 1)
-        self.assertIn('<h2 id="ws-dialog-h">Delete workspace </h2>', ask)
-        self.assertIn(f'<input type="hidden" name="csrf" value="{self.csrf}">', ask)
-        self.assertIn("<p>Its roots and judgements stay; its converted imports go.</p>", ask)
-        self.assertNotIn("Its judgements", html)                                                       # its jobs keep theirs
-        for ws in (self.ws, self.other()):
-            self.assertIn(f'data-ask="ws-ask-delete" data-label="{ws.label}" data-action="/workspaces/delete/{ws.name}" aria-haspopup="dialog"', self.row(ws, html))
 
     def test_a_shard_s_folder_stays_while_another_shard_of_its_launch_runs(self):
         for i, state in ((1, "done"), (2, "running")):

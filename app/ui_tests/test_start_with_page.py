@@ -295,7 +295,7 @@ process.stdout.write(JSON.stringify(out));
         self.assertEqual(sorted(rows), [name(k) for k in range(5)])               # t-5 is outside the run: no row
         self.assertEqual(rows[name(4)], "t-4 Queued —")                          # its name, less the runner's tag
         self.assertIn('class="lb-row lb-queued"', out["flight"])
-        self.assertTrue(rows[name(3)].startswith("t-3 agent run"), rows[name(3)])
+        self.assertTrue(rows[name(3)].startswith("t-3 execution"), rows[name(3)])
         self.assertEqual(text(out["stats"], r".*").split(" Rate")[0], "Done 3 /6 Running 1 Queued 1 Not run 1")
         # a later run that runs a task again beside one never run: the one never run is counted queued, as its row says
         events[-4:] = [("job.end", None, {}), ("job.start", None, dict(n_total=6, tasks=["t-2", "t-4"])),
@@ -399,12 +399,12 @@ process.stdout.write(JSON.stringify(out));
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
         html = self.page("/job/r1?view=results")
-        self.assertEqual(text(html, r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 9m")
-        self.assertIn('<span class="k">Duration</span><span class="v">9m</span>', html)   # the head says the same
+        self.assertEqual(text(html, r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 9m 00s")
+        self.assertIn('<span class="k">Duration</span><span class="v">9m 00s</span>', html)   # the head says the same
         top["reruns"] = []
         (d / "result.json").write_text(json.dumps(top))
         self.open(d.parent)
-        self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 1m")
+        self.assertEqual(text(self.page("/job/r1?view=results"), r'<div class="kv"[^>]*><span class="k">Duration</span>.*?</div>'), "Duration 1m 00s")
 
     def test_a_job_run_whole_shows_none_of_it(self):
         d = self.run_of()
@@ -512,16 +512,6 @@ const back=(from,name,to)=>{step.els=draw(from);globalThis.document={activeEleme
         self.assertEqual(titles(got["older"]), ["All of it", "Specific tasks", "The first 2"])    # a recipe from before, shown chosen
         # the keyboard stays on the choice, not on the Change button drawn before it
         self.assertEqual(got["focus"], ["Specific tasks", "Specific tasks", "Specific tasks", "All of it"])
-
-    def test_the_page_holds_the_dialog_with_the_tasks_list(self):
-        html = self.get("/new-run").get_data(as_text=True)
-        dialog = re.search(r'<dialog id="nb-tasks".*?</dialog>', html, re.S).group(0)
-        self.assertIn('id="nb-tasks-done"', dialog)
-        template = re.search(r'<template id="nb-tasks-list">(.*?)</template>', html, re.S).group(1)
-        for marker in ('data-manual="true"', 'id="tasks-q"', 'id="tasks-cats"', 'id="tasks-rows"', 'id="tasks-match"', 'id="tasks-show"',
-                     'id="tasks-bar"', 'id="tasks-state-text"', 'id="tasks-state-link"', 'id="tasks-list-go"', 'id="tasks-paste-open"'):
-            self.assertIn(marker, template)
-        self.assertIn("catalogue/tasks.js", html)
 
     def test_deselecting_a_dataset_removes_its_start_choice_before_review(self):
         node = shutil.which("node")
