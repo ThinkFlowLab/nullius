@@ -27,11 +27,11 @@ pinned summariser reads each of them, so a row that leaves one out is refused
 rather than reported on with a mechanism score that reads low. Keep private
 score bundles outside the repository.
 
-**Nullius input compatibility.** The default `past-bench` driver on this branch
-exports compact graded rows in `verifier/score.json`. Those rows omit
-`upstream_result`. To use this reporter, supply archived graded rows retaining
-that original result. Compact task scores alone cannot reconstruct Mech, and
-the tool says so, naming the episode, when it meets such a row.
+**Nullius input compatibility.** The `past-bench` driver retains each original
+grader result as `upstream_result` in `verifier/score.json`. Older runs with
+compact rows omit it and cannot reconstruct Mech; the tool refuses those runs,
+naming the episode. Check `detail.scoring_complete` and the selection manifest
+before accepting a run: missing episodes and grader errors are not quality scores.
 The `nop` arm's interpretation depends on the run's state-reset policy. See
 the [PAST-Bench entry](../../../docs/benchmarks/supported/past-bench.md) for the
 workspace-only control used by the standard setup.

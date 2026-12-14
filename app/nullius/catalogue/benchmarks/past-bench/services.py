@@ -124,7 +124,9 @@ class Service:
     def reset(self) -> None:
         url = self.spec.get("reset_endpoint")
         if url:
-            call(_with_port(str(url), self.port), "POST", {})
+            got = call(_with_port(str(url), self.port), "POST", {})
+            if not 200 <= got["status"] < 300:
+                raise RuntimeError(f"{self.name}: reset failed (HTTP {got['status']})")
 
     def audit(self) -> Dict[str, Any]:
         url = self.spec.get("reset_endpoint") or self.spec.get("health_check")
@@ -132,7 +134,11 @@ class Service:
             return {}
         base = str(url).rsplit("/reset", 1)[0]
         got = call(_with_port(base + "/audit", self.port), "GET", None)
-        return got["body"] if isinstance(got["body"], dict) else {"raw": got["body"]}
+        if not 200 <= got["status"] < 300:
+            raise RuntimeError(f"{self.name}: audit failed (HTTP {got['status']})")
+        if not isinstance(got["body"], dict):
+            raise RuntimeError(f"{self.name}: audit response must be an object")
+        return got["body"]
 
     def stop(self) -> None:
         if self.process is None:

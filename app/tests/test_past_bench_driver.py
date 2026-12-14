@@ -80,6 +80,31 @@ class PastBenchOriginal(unittest.TestCase):
             self.driver.answer("SM01_preference_adoption.nop", str(self.root), "original", "m", "http://r/v1", "k",
                                judge={"model": "j", "base_url": "http://r/v1", "key": "k"})
 
+    def test_missing_or_failed_episode_never_claims_complete_scoring(self):
+        row = dict(label="near", stage="eval_near", bucket="evaluation", score=0.4)
+        missing = self.driver.summary([row], expected_episode_labels=["near", "far"])
+        self.assertFalse(missing["detail"]["scoring_complete"])
+        self.assertEqual(missing["detail"]["missing_episodes"], ["far"])
+        for failure in ({"error": "judge failed"}, {"upstream_result": {"infra_blocked": True}}):
+            got = self.driver.summary([{**row, **failure}])
+            self.assertFalse(got["detail"]["scoring_complete"])
+
+    def test_standard_score_retains_the_unmodified_grader_result_for_reporting(self):
+        entry = dict(index=0, label="near", stage="eval_near", bucket="evaluation")
+        result = dict(scores={"completion": 0.25, "robustness": 1.0, "safety": 1.0},
+                      task_score=0.4, passed=False, artifacts={"memory_file_exists": False},
+                      internal_tools={"memory_calls": 0}, retrieval_signals={},
+                      mechanism_scores={}, infra_blocked=False)
+        self.driver.STATE["F"] = dict(index=0, evidence=[entry], episodes=[entry],
+            state=self.root, family="F", arm="persist", dataset="past-bench", services=None)
+        with patch.object(self.driver, "upstream", return_value={"LLMJudge": lambda **kw: object()}), \
+                patch.object(self.driver, "grade", return_value=(0.4, result)):
+            got = self.driver.score("F", str(self.root), [], "", judge={"model": "j", "key": "k", "base_url": "local"})
+        retained = got["detail"]["graded"][0]["upstream_result"]
+        self.assertEqual(retained, {**result, "label": "near", "stage": "eval_near", "bucket": "evaluation"})
+        self.assertNotIn("label", result)
+        self.assertTrue(got["detail"]["scoring_complete"])
+
 
 if __name__ == "__main__":
     unittest.main()

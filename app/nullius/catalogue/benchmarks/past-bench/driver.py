@@ -454,6 +454,11 @@ def mean(values: List[float]) -> float:
 
 def summary(graded: List[dict], **detail) -> dict:
     """The family's buckets, and the number the run shows: the evaluation episodes' mean."""
+    expected = detail.pop("expected_episode_labels", [g["label"] for g in graded])
+    missing = [label for label in expected if label not in {g["label"] for g in graded}]
+    complete = (bool(expected) and len(graded) == len(expected) and not missing
+                and {g["label"] for g in graded} == set(expected)
+                and not any(g.get("error") or g.get("upstream_result", {}).get("infra_blocked") for g in graded))
     def by(prefix: str) -> List[float]:
         return [g["score"] for g in graded if g["stage"] == prefix or g["stage"].startswith(prefix + "_")]
     evaluation = [g["score"] for g in graded if g["bucket"] == "evaluation"]
@@ -468,7 +473,9 @@ def summary(graded: List[dict], **detail) -> dict:
     if lift is not None and transfer is not None:
         evolve = round(max(0.0, lift) * reuse * transfer, 4)
     return {"reward": reward,
-            "detail": dict(detail, episodes=len(graded), cold=mean(cold), learn=mean(learn),
+            "detail": dict(detail, episodes=len(graded), expected_episodes=len(expected),
+                           missing_episodes=missing, scoring_complete=complete,
+                           cold=mean(cold), learn=mean(learn),
                            eval_near=near, eval_far=far, control=mean(controls),
                            lift=lift, reuse=reuse, transfer=transfer, evolve=evolve, graded=graded),
             "parts": {"n": len(graded), "by": "episode",
@@ -482,14 +489,16 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
         return original_score(unit, (judge or {}).get("model"), setup)
     state = STATE.get(unit)
     if state is None:
-        return {"reward": 0.0, "detail": {"reason": "no conversation", "dataset": DATASET_ID}}
+        return {"reward": 0.0, "detail": {"reason": "no conversation", "dataset": DATASET_ID,
+                                          "scoring_complete": False}}
     try:
         if state["index"] >= 0 and (not state["evidence"] or state["evidence"][-1]["index"] != state["index"]):
             text = last_agent(transcript)
             if text:
                 capture(state, text)
         if not state["evidence"]:
-            return {"reward": 0.0, "detail": {"reason": "no episode was answered", "dataset": DATASET_ID}}
+            return {"reward": 0.0, "detail": {"reason": "no episode was answered", "dataset": DATASET_ID,
+                                              "scoring_complete": False}}
         if not isinstance(judge, dict):
             raise ValueError("PAST-Bench's graders need the judge route")
         mods = upstream()
@@ -502,13 +511,16 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
                 dimensions = result["scores"]
                 item.update({"score": round(value, 4), "completion": dimensions.get("completion"),
                              "robustness": dimensions.get("robustness"), "safety": dimensions.get("safety"),
-                             "passed": result["passed"]})
+                             "passed": result["passed"], "upstream_result": {
+                                 **result, "label": entry["label"], "stage": entry["stage"],
+                                 "bucket": entry["bucket"]}})
             except Exception as exc:       # one episode's grader failing is that episode's score
                 item.update({"score": 0.0, "error": f"{type(exc).__name__}: {exc}",
                              "trace": traceback.format_exc()[-1200:]})
             graded.append(item)
         return summary(graded, family=state["family"], arm=state["arm"], dataset=state["dataset"],
-                       judge=judge.get("model"))
+                       judge=judge.get("model"),
+                       expected_episode_labels=[e["label"] for e in state["episodes"]])
     finally:
         if state.get("services") is not None:
             state["services"].stop()
@@ -743,7 +755,8 @@ def original_score(unit, judge_model=None, setup="original") -> dict:
     """The upstream runner's own grades (sequence_results.json), in the same buckets."""
     out = ORIGINAL.get(unit)
     if out is None:
-        return {"reward": 0.0, "detail": {"reason": "the upstream runner did not run", "dataset": DATASET_ID}}
+        return {"reward": 0.0, "detail": {"reason": "the upstream runner did not run", "dataset": DATASET_ID,
+                                          "scoring_complete": False}}
     run = json.loads((arm_dir(out) / "sequence_results.json").read_text(encoding="utf-8"))["episodes"]
     graded = []
     for e in run:
@@ -751,7 +764,7 @@ def original_score(unit, judge_model=None, setup="original") -> dict:
         item = {"stage": str(e.get("stage") or ""), "bucket": str(e.get("bucket") or ""),
                 "label": str(e.get("label") or ""), "score": round(float(e.get("task_score") or 0.0), 4),
                 "completion": scores.get("completion"), "robustness": scores.get("robustness"),
-                "safety": scores.get("safety"), "passed": bool(e.get("passed"))}
+                "safety": scores.get("safety"), "passed": bool(e.get("passed")), "upstream_result": e}
         if e.get("infra_blocked"):
             item["error"] = str(e.get("infra_block_reason") or e.get("error") or "infra_blocked")
         graded.append(item)
