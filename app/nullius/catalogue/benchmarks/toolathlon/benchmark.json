@@ -2,7 +2,7 @@
   "key": "toolathlon",
   "title": "Toolathlon",
   "category": "Tool use",
-  "domain": "Long tasks across real applications (files, spreadsheets, documents, finance data, papers, the web) through their MCP servers.",
+  "domain": "Long tasks across real applications (files, spreadsheets, papers, the web) through their MCP servers.",
   "scoring": "Task evaluators",
   "harness": [
     "standard"

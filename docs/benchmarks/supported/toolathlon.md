@@ -2,7 +2,7 @@
 
 # Toolathlon
 
-Long tasks across real applications (files, spreadsheets, documents, finance data, papers, the web) through their MCP servers.
+Long tasks across real applications (files, spreadsheets, papers, the web) through their MCP servers.
 
 <table>
 <tbody>
