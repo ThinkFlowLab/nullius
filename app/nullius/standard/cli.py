@@ -767,6 +767,9 @@ def cmd_run(a):
         sys.exit("--model: the model the agent or the Module is run with")
     else:
         other = _other(a.other)
+    if a.backend == "local" and other.get("_kind") not in ("control", "upstream") and definitions.needs_container(b):
+        print(f"refused: every {(b.get('units') or {}).get('noun', 'unit')} of {b['label']} needs a container: run it with --backend container")
+        return 2
     given = constraint_values(a.constraint)
     why = "; ".join(limits.problems(given))
     if not why:

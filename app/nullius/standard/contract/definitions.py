@@ -927,6 +927,13 @@ def vm_memory_gb(bench: dict, values: dict) -> float:
                 for n, v in values.items() if _when_applies(opts.get(n, {}).get("when") or {}, opts, values)] or [0])
 
 
+def needs_container(bench: dict) -> bool:
+    """Whether every unit an agent or a Module runs needs a container: the benchmark declares environments and
+    none says ``local_ok``. On local processes each would be recorded as not run."""
+    envs = (bench.get("environments") or {}).values()
+    return bool(envs) and not any(e.get("local_ok") for e in envs)
+
+
 def boots_vms(bench: dict) -> bool:
     """Whether each unit boots a VM of its own on the machine its driver runs on: a Where option of the
     benchmark has a value that declares one (``needs.<value>.vm``)."""

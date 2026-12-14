@@ -65,6 +65,11 @@
   const chosenOf = r => Array.isArray(r.others) ? r.others : (r.other ? [r.other] : []);
   // a ref from before its version was renamed (recipe.py, _other_page: was) still names that version
   const renamed = k => ([...standard().agents, ...standard().modules].find(o => (o.was || []).includes(k)) || {key: k}).key;
+  // Every unit of the benchmark needs a container while an agent or Module runs (recipe.py, needs_container): its
+  // recipe runs in one, never on local processes, where those units are recorded as not run.
+  const containerOnly = r => { const envs = Object.values((standardBench(r) || {}).environments || {});
+    return envs.length > 0 && !envs.some(e => e.local_ok) && standardOthers(r).some(o => chosenOf(r).includes(o.key) && !o.control && !o.setup); };
+  const keepContainer = r => { if (containerOnly(r) && (r.backend || 'local') === 'local') r.backend = 'container'; return r; };
   // A participant ticked or unticked; the selected version's procedure is one of them, on by default and back when
   // none is left.
   function toggleParticipant(r, key, ways) {
@@ -76,7 +81,7 @@
     if (r.options) delete r.options[key];
     const o = standardOthers(r).find(o => o.key === key), preferred = (ways || o?.ways || [])[0];
     if (!removing && o?.options?.way && preferred) r.options = {...r.options, [key]: {way: preferred}};
-    return keepDefaultProvider(r);
+    return keepDefaultProvider(keepContainer(r));
   }
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
@@ -246,7 +251,7 @@
     if (r.bench_options && ownAgentsOf(b).length) delete r.bench_options.agent;     // each own agent is its own choice
     if (r.network_allow) keepPresets(r);
     if (was !== b || r.name === 'standard-experiment') { r.name = b.key + '-experiment'; r.title = b.label + ' experiment'; }
-    return keepDefaultProvider(r);
+    return keepDefaultProvider(keepContainer(r));
   }
   // A benchmark whose lists name the list they are cut from (``subset_of``): the dataset a list is drawn under, its
   // own id for one cut from none. A choice of another list of that dataset takes the place of the one chosen, its task
@@ -1093,5 +1098,5 @@
   // A recipe nobody changed: Start over has nothing to ask about. A new one, or that one as a reloaded draft holds it
   // (fromJSON fills in what a new one leaves out). The page's own values are compared as they are: reading would drop the bad ones.
   const atDefaults = r => { const s = JSON.stringify(r); return s === JSON.stringify(prefill({})) || s === JSON.stringify(fromJSON(prefill({}))); };
-  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,networkPresets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
+  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,networkPresets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,containerOnly,keepContainer,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
 });

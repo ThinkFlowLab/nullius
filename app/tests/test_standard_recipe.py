@@ -237,6 +237,22 @@ class Compile(unittest.TestCase):
         self.assertIn("-j 1", out["script"])
         self.assertIn("1 at a time", [row[2] for row in out["review"] if row[1] == "Scope"][0])
 
+    def test_an_agent_where_every_unit_needs_a_container_is_refused_local_processes(self):
+        d = defs()
+        boxed = dict(definitions.find(d["benchmark"], "fakebench"), environments={"task": {"summary": "s"}})
+        d["benchmark"] = [boxed if b["key"] == "fakebench" else b for b in d["benchmark"]]
+        where = lambda **kw: [e["message"] for e in recipe.compile(a_recipe(**kw), d)["errors"] if e["step"] == recipe.STEP["where"]]
+        self.assertEqual(where(), ["Every task of Fake bench needs a container: choose Container."])   # said once
+        self.assertEqual(where(backend="container"), [])
+        said = io.StringIO()
+        with patch.object(cli, "_bench", lambda k: boxed), \
+                patch.object(cli, "_other", lambda k: definitions.find(d["agent"], "fake")), patch("sys.stdout", said):
+            try:
+                cli.main(["run", "fakebench", "fake", "--model", "m"])
+            except SystemExit:
+                pass
+        self.assertIn("refused: every task of Fake bench needs a container: run it with --backend container", said.getvalue())
+
     def test_units_at_a_time_and_attempts_are_what_the_command_takes(self):
         got = []
         with patch.object(cli.settings, "load"), patch.object(recipe, "_all", defs), \

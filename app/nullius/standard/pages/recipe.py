@@ -898,7 +898,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         if why:
             add("model", why)
     agents_local = [p["o"]["label"] for p in picks if side == "agent" and not p["control"] and not p.get("setup") and backend == "local"]
-    if agents_local and recipe.get("unsandboxed") is not True:
+    # every unit needs a container (definitions.needs_container): said once, before the yes to running as you
+    container_only = backend == "local" and definitions.needs_container(b) and any(not p["control"] and not p.get("setup") for p in picks)
+    if container_only:
+        add("where", f"Every {(b.get('units') or {}).get('noun', 'unit')} of {b['label']} needs a container: choose Container.")
+    elif agents_local and recipe.get("unsandboxed") is not True:
         add("where", f"{', '.join(agents_local)} would run as you, not sandboxed: tick Run it as me"
             + ("; a container cannot start its VMs." if definitions.boots_vms(b) else ", or choose Docker."), field="unsandboxed")
     only_controls = bool(picks) and all(p["control"] for p in picks)
@@ -1476,7 +1480,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         notes.append(f"Each machine runs the units whose shard is its own, by their ids' hash: {of} jobs under one launch, "
                      f"{name}, put together by cli merge.")
     docker_only = [n for n, e in (b.get("environments") or {}).items() if not e.get("local_ok")]
-    if docker_only and not only_controls and backend in ("local", "boat"):
+    if docker_only and not only_controls and backend in ("local", "boat") and not container_only:
         notes.append(f"Units in {b['label']}'s environment{'s' if len(docker_only) > 1 else ''} {', '.join(docker_only)} "
                      f"need the container backend: on {'local processes' if backend == 'local' else 'Boat'} they are recorded as not run.")
     web_only = [n for n, e in (b.get("environments") or {}).items() if e.get("network") and e.get("local_ok")]
