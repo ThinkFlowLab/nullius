@@ -30,13 +30,15 @@ outside the proxy and no QUIC (``playwright``); a proxy that is gone leaves the 
 one. The proxy ends with the browser, and on its own once its owner's process is gone, however it went.
 
 Bounds: a line either way is at most ``computer_port.LINE_BYTES`` (an answer over it fails its call); a call the child
-does not answer in ``call_seconds`` fails; once the child has exited, every call fails saying so; ``close`` gives the
-child ``CLOSE_SECONDS`` to end its browser before its process group is killed.
+does not answer in ``call_seconds`` fails; once the child has exited, every call fails saying so; once the proxy has
+ended while the browser is up, the child's process group is killed at once and every call fails saying so; ``close``
+gives the child ``CLOSE_SECONDS`` to end its browser before its process group is killed.
 
 Standard library only.
 """
 from __future__ import annotations
 
+import ipaddress
 import itertools
 import json
 import os
@@ -54,6 +56,7 @@ from dataclasses import dataclass
 from typing import IO, Optional
 
 from nullius.standard.protocols import computer_port as port
+from nullius.standard.requirements.network_requirements import machine_addresses
 
 NAME = "browser"
 ACTS, READS = "acts", "reads"
@@ -90,9 +93,11 @@ os._exit(0)
 """                                                  # egress.py serving until its owner closes its input or is gone
 PROXY_SECONDS = 10                                   # for the proxy to say the port it listens on
 # Chromium's own ways around a proxy, closed: its implicit bypass of the loopback, its own name lookups (the proxy's
-# address is no name), WebRTC's UDP, and QUIC
+# address is no name), WebRTC's UDP, and QUIC; and its own autofill query, which a public unit would let out
 AROUND = ("--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-          "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic")
+          "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic",
+          "--autofill-server-url=http://127.0.0.1:9/")
+PROXY_GONE = "the browser's proxy is gone"
 
 
 class ChildGone(Exception):
@@ -125,33 +130,36 @@ class Network:
 
 class Proxy:
     """``egress.py`` on 127.0.0.1 narrowed to ``network``, writing its record to ``record``; it ends on ``close`` or
-    once this process is gone."""
+    once this process is gone. Public, it refuses this machine's own global networks too."""
 
     def __init__(self, network: Network, record: str) -> None:
         argv = [sys.executable, "-I", "-c", PROXY, EGRESS, "--listen", "127.0.0.1:0",
                 "--local", ",".join(network.local)]
-        if not network.public:
+        if network.public:
+            own = [a for a in machine_addresses() if ipaddress.ip_network(a).is_global]
+            argv += ["--refuse", ",".join(own)] if own else []
+        else:
             argv += ["--allow", ""]
-        fd = os.open(record, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+        fd = os.open(record, os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
         try:
             os.fchmod(fd, 0o644)
             self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=fd, start_new_session=True)
+            try:
+                self.port = self._listening(fd)
+            except BaseException:
+                self.close()
+                raise
         finally:
             os.close(fd)
-        try:
-            self.port = self._listening(record)
-        except BaseException:
-            self.close()
-            raise
         self.address = f"http://127.0.0.1:{self.port}"
 
-    def _listening(self, record: str) -> int:
-        """The port the proxy says it listens on, the first line of its record."""
+    def _listening(self, fd: int) -> int:
+        """The port the proxy says it listens on, the first line of its record, read through ``fd``."""
         deadline = time.monotonic() + PROXY_SECONDS
         while time.monotonic() < deadline:
-            with open(record, "rb") as f:
-                line = f.readline()
-            if line.endswith(b"\n"):
+            head = os.pread(fd, 4096, 0)
+            if b"\n" in head:
+                line = head[:head.index(b"\n") + 1]
                 said = json.loads(line)
                 if said.get("event") == "listening" and isinstance(said.get("port"), int):
                     return said["port"]
@@ -385,7 +393,8 @@ class Server(port.Server):
 class Browser:
     """One unit's browser: the child started, its handshake done and its allowed tools read, the server up; ``steps``
     its budget or None, ``progress`` the path of its progress file or None; ``proxy`` the one ``playwright`` was given,
-    ended with it."""
+    ended with it, and watched: once it ends while the browser is up, the child's group is killed at once and every
+    later call fails saying so."""
 
     def __init__(self, argv: list[str], env: dict[str, str], cwd: str, path: str, log: str, call_seconds: float,
                  steps: Optional[int], progress: Optional[str], proxy: Proxy) -> None:
@@ -395,6 +404,20 @@ class Browser:
         except BaseException:
             proxy.close()
             raise
+        self.closing, self.proxy_gone = threading.Event(), threading.Event()
+        self.watcher = threading.Thread(target=self._watch, name="browser-proxy", daemon=True)
+        self.watcher.start()
+
+    def _watch(self) -> None:
+        """The child's group killed at once when the proxy ends before ``close``."""
+        self.proxy.p.wait()
+        if self.closing.is_set():
+            return
+        self.proxy_gone.set()
+        try:
+            os.killpg(self.child.p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass                                         # the child's group has already ended
 
     def _start(self, argv: list[str], env: dict[str, str], cwd: str, path: str, log: str, call_seconds: float,
                steps: Optional[int], progress: Optional[str]) -> None:
@@ -468,9 +491,11 @@ class Browser:
             return self._used_up()
         with self.lock:
             try:
+                if self.proxy_gone.is_set():
+                    raise ChildGone(PROXY_GONE)
                 got = self.child.request("tools/call", {"name": name, "arguments": arguments}, self.call_seconds)
             except (ChildGone, ChildError, TimeoutError) as e:
-                got = failed(str(e))
+                got = failed(PROXY_GONE if self.proxy_gone.is_set() else str(e))
         if left is not None:
             with self.counted:
                 self.answered += 1
@@ -530,11 +555,15 @@ class Browser:
             sys.stderr.write(f"browser: the progress file was not written: {type(e).__name__}: {e}\n")
 
     def close(self) -> None:
-        """The server, the child and the proxy ended, each tried before an error is raised."""
+        """The server, the child, the proxy and its watcher ended, each tried before an error is raised."""
+        self.closing.set()
         try:
             self.server.close()
         finally:
             try:
                 self.child.close()
             finally:
-                self.proxy.close()
+                try:
+                    self.proxy.close()
+                finally:
+                    self.watcher.join(CLOSE_SECONDS)
