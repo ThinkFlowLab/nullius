@@ -57,6 +57,10 @@ class JobCards(unittest.TestCase):
                             return !!r && r.left >= 0 && r.right <= root.clientWidth && root.scrollWidth === root.clientWidth; }"""
                         page.wait_for_function(inside)          # its rows are moved once the card has opened
                         card.locator("summary").click()
+                # a closed card's value with no break in it, such as a commit: it wraps inside the window
+                page.set_viewport_size({"width": 375, "height": 900})
+                card.locator("summary .v").first.evaluate("v => v.textContent = '5680b8b11ff2'.repeat(4)")
+                self.assertEqual(page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth"), 0)
                 self.assertFalse(errors, errors)
             finally:
                 browser.close()
