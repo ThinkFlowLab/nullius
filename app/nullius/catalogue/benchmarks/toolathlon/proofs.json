@@ -3,7 +3,17 @@
   "kind": "benchmark",
   "key": "toolathlon",
   "versions": {
-    "": {
+    "0a14f4e": {
+      "proven": {
+        "no-accounts": {
+          "units": {
+            "units": 22,
+            "passed": "22 ids, the same twice, unique"
+          }
+        }
+      }
+    },
+    "isolated": {
       "proven": {
         "no-accounts": {
           "units": {

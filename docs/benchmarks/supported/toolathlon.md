@@ -29,7 +29,10 @@ No control.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `toolathlon` | Toolathlon agent · Like the paper or Any of your choice | `runtime` |
+| `toolathlon@0a14f4e` (default) | Toolathlon agent · Like the paper or Any of your choice | `runtime` |
+| `toolathlon@isolated` | Toolathlon agent · Like the paper or Any of your choice | `runtime` |
+
+- `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 
 ## Options
 
@@ -41,6 +44,11 @@ No control.
 |---|---|---|
 | `runtime` | `docker` | host: Docker |
 
+## Changes from official
+
+- `toolathlon@isolated`: Only the 5 Kubernetes tasks get the Docker socket, as proposed in [the upstream's issue #98](https://github.com/hkust-nlp/Toolathlon/issues/98).
+- `toolathlon@isolated`: The evaluator runs in a fresh copy of the task's container from before the agent, given only the agent's workspace and log, as suggested in [the upstream's issue #100](https://github.com/hkust-nlp/Toolathlon/issues/100).
+
 ## Good to know
 
 - Pass or fail: each task's evaluator checks the files and answers the agent left. The score is the share passed.
@@ -48,7 +56,8 @@ No control.
 
 ## Upstream limitations
 
-- The task's container gets this machine's Docker socket and its network: the agent's terminal tool can reach both. Run it on a machine you trust.
+- The task's container gets this machine's Docker socket and its network: the agent's terminal tool can reach both. Run it on a machine you trust, or choose the isolated version.
+- An agent that runs code can make a task pass without its checks (the upstream's issue 100). The isolated version evaluates in a fresh container.
 - The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google.
 
 ## Nullius limitations

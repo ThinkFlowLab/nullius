@@ -126,5 +126,26 @@
         "docker"
       ]
     }
+  },
+  "default": "0a14f4e",
+  "versions": {
+    "0a14f4e": {
+      "upstream": {
+        "branch": "main"
+      }
+    },
+    "isolated": {
+      "upstream": {
+        "repository": "https://github.com/aitianshi/Toolathlon",
+        "branch": "isolated",
+        "tested": "cfbb7ee8d1680b5730549f720fe66c52b7179380",
+        "tested_date": "2026-12-14",
+        "origin": "experiment",
+        "fixes": [
+          "Only the 5 Kubernetes tasks get the Docker socket, as proposed in the upstream's issue #98 (https://github.com/hkust-nlp/Toolathlon/issues/98).",
+          "The evaluator runs in a fresh copy of the task's container from before the agent, given only the agent's workspace and log, as suggested in the upstream's issue #100 (https://github.com/hkust-nlp/Toolathlon/issues/100)."
+        ]
+      }
+    }
   }
 }

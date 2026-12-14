@@ -13,7 +13,8 @@
     "A task gets 100 steps and 90 minutes, as the upstream sets them. A task that runs out of time counts as failed."
   ],
   "upstream_limitations": [
-    "The task's container gets this machine's Docker socket and its network: the agent's terminal tool can reach both. Run it on a machine you trust.",
+    "The task's container gets this machine's Docker socket and its network: the agent's terminal tool can reach both. Run it on a machine you trust, or choose the isolated version.",
+    "An agent that runs code can make a task pass without its checks (the upstream's issue 100). The isolated version evaluates in a fresh container.",
     "The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google."
   ],
   "limitations": [
@@ -45,5 +46,13 @@
       "label": "Run status",
       "path": "status"
     }
-  ]
+  ],
+  "versions": {
+    "isolated": {
+      "upstream_limitations": [
+        "The task's container shares this machine's network: the agent's code can reach services on it. Run it on a machine you trust.",
+        "The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google."
+      ]
+    }
+  }
 }
