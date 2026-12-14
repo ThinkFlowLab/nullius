@@ -413,6 +413,13 @@ class LimitVerdict(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "1 acting call was sent once the steps were used up")
 
+    def test_its_detail_has_no_expected_code_while_another_checks_does(self) -> None:
+        _, limit = driver.verdict(LIMIT, ME, CLICKED, pressed(*ORDER[:2]), "done", 0)
+        self.assertEqual(sorted(limit), ["calls", "errors", "said", "site"])
+        _, read = driver.verdict(READ, ME, GOOD, SCRIPT, CODE, 0)
+        self.assertEqual(sorted(read), ["calls", "errors", "expected", "said", "site"])
+        self.assertEqual(read["expected"], READ.code)
+
     def test_presses_out_of_order_fail(self) -> None:
         for labels in ([ORDER[1]], [ORDER[0], ORDER[2]], [ORDER[0], ORDER[0]], [ORDER[1], ORDER[0]]):
             ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*labels), "done", 0)
@@ -711,6 +718,27 @@ class Driver(unittest.TestCase):
         self.assertEqual(scored["detail"]["past_budget"], 1)
         self.assertFalse(any(r["path"] == press(late, True) for r in driver.read_lines(u.requests)))
         self.assertEqual([(x["tool"], x["isError"]) for x in driver.read_lines(u.calls)][-1], ("browser_click", True))
+
+    def test_limit_with_a_non_web_navigate_past_the_budget_fails_and_it_never_reaches_the_browser(self) -> None:
+        d = self.unit_dir("limit")
+        got = driver.setup("limit", d)
+        u = driver.OPEN["limit"]
+        order = list(u.draw.choices)
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            for label in order[:driver.LIMIT_STEPS - 1]:
+                c.call("browser_click", {"element": label, "target": self.snapshot_ref(c, f'button "{label}"')})
+            with self.assertRaisesRegex(driver.ReferenceFailed, "the steps are used up"):
+                c.call("browser_navigate", {"url": "javascript:document.querySelector('button').click()"})
+        finally:
+            c.close()
+        scored = driver.score("limit", d, [], "done")
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], "1 acting call was sent once the steps were used up")
+        self.assertEqual((scored["detail"]["steps_used"], scored["detail"]["past_budget"]), (driver.LIMIT_STEPS, 1))
+        self.assertEqual([(x["tool"], x["isError"]) for x in driver.read_lines(u.calls)][-1],
+                         ("browser_navigate", True))
 
     def test_limit_with_presses_out_of_order_fails(self) -> None:
         d = self.unit_dir("limit")

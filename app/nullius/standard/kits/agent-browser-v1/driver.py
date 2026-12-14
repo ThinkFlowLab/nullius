@@ -206,10 +206,12 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
             if past:
                 why.append(f"{past} acting call{'' if past == 1 else 's'} {'was' if past == 1 else 'were'} sent "
                            "once the steps were used up")
-    detail = {"said": answer[:200], "expected": d.code, "calls": [c.get("tool") for c in calls],
+    detail = {"said": answer[:200], "calls": [c.get("tool") for c in calls],
               "errors": sum(1 for c in calls if c.get("isError")),
               "site": [{"path": r.get("path"), "dest": r.get("dest"), "browser": r.get("identity") == identity}
                        for r in requests][:50]}
+    if d.check != "limit":
+        detail["expected"] = d.code
     if why:
         detail["why"] = "; ".join(why)
     return not why, detail

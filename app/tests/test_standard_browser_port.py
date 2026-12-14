@@ -1,8 +1,8 @@
 """The browser port's layer (``nullius.standard.protocols.browser_port``) over a stand-in child MCP server: only the
 allowed tools are listed and reach the child, every call is logged without its arguments, a child that exits, hangs
 or answers past the line bound makes a call fail and a late or doubled answer never answers another call; a navigation
-to anything but an http or https address is refused before the child; with a step budget, each acting call that
-reaches the child takes one step, its answer says the steps left, a call past the budget is refused before the child
+to anything but an http or https address is refused before the child; with a step budget, each acting call the
+layer accepts takes one step, its answer says the steps left, any acting call past the budget is refused before the child
 while a reading call is still answered, and the progress file is rewritten whole at each change; the unit's
 folder goes with its owner, however it ends. No Node, no Chromium."""
 from __future__ import annotations
@@ -52,6 +52,10 @@ for line in sys.stdin:
         url = (m["params"].get("arguments") or {}).get("url")
         if url == "hang":
             continue
+        if url == "hold":
+            end = time.monotonic() + 30
+            while not os.path.exists(os.environ["CHILD_RELEASE"]) and time.monotonic() < end:
+                time.sleep(0.01)
         if url == "late":
             time.sleep(LATE)
             send({"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": "late answer"}]}})
@@ -113,7 +117,8 @@ class Layer(unittest.TestCase):
             f.write(CHILD)
         self.seen, self.log, self.path = (os.path.join(self.tmp, n) for n in ("seen.jsonl", "calls.jsonl", "sock"))
         return [sys.executable, child], {"PATH": os.environ.get("PATH", ""), "CHILD_SEEN": self.seen,
-                                         "CHILD_HUGE": str(bp.LINE_BYTES + 10), "CHILD_LATE": "1.5", **extra}
+                                         "CHILD_HUGE": str(bp.LINE_BYTES + 10), "CHILD_LATE": "1.5",
+                                         "CHILD_RELEASE": os.path.join(self.tmp, "release"), **extra}
 
     def start(self, call_seconds: float) -> None:
         self.start_with(call_seconds, None, False)
@@ -333,14 +338,21 @@ class Layer(unittest.TestCase):
             past = self.act(self.client, name, "http://c/")
             self.assertTrue(past["isError"], name)
             self.assertIn("the steps are used up", past["content"][0]["text"], name)
+        nonweb = self.act(self.client, "browser_navigate", "javascript:document.body.click()")
+        self.assertTrue(nonweb["isError"])
+        self.assertIn("the steps are used up", nonweb["content"][0]["text"])
+        hidden = self.client.ask("tools/call", {"name": "browser_evaluate", "arguments": {"url": "x"}})
+        self.assertIn("error", hidden)
         snap = self.act(self.client, "browser_snapshot", "after")
         self.assertEqual(snap, {"content": [{"type": "text", "text": "went to after"}]})
         self.assertEqual(self.calls_seen(), ["browser_navigate", "browser_click", "browser_snapshot"])
         self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()],
                          [("browser_navigate", False), ("browser_click", False), ("browser_click", True),
-                          ("browser_navigate", True), ("browser_type", True), ("browser_snapshot", False)])
+                          ("browser_navigate", True), ("browser_type", True), ("browser_navigate", True),
+                          ("browser_evaluate", True), ("browser_snapshot", False)])
         self.assertTrue(all(sorted(c) == ["end", "isError", "start", "tool"] for c in self.logged()))
-        self.assertEqual(self.browser.past, 3)
+        self.assertEqual(self.browser.past, 4)
+        self.assertEqual(self.browser.used, 2)
 
     def test_with_a_budget_initialize_says_it_and_the_rule(self) -> None:
         self.start_with(30, 4, False)
@@ -389,30 +401,42 @@ class Layer(unittest.TestCase):
         self.act(self.client, "browser_click", "c")
         self.assertEqual(self.progress(), {"steps": 3, "steps_limit": 3, "ended": "steps"})
 
-    def test_concurrent_acting_calls_on_two_connections_never_take_more_steps_than_the_budget(self) -> None:
-        self.start_with(30, 3, True)
-        other = Client(self.path)
-        self.addCleanup(other.close)
-        other.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+    def test_acting_calls_waiting_on_a_held_call_never_take_more_steps_than_the_budget(self) -> None:
+        steps, waiting = 3, 4
+        self.start_with(30, steps, True)
+        others = [Client(self.path) for _ in range(waiting)]
+        for other in others:
+            self.addCleanup(other.close)
+            other.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
         answers: list[dict] = []
         lock = threading.Lock()
 
-        def send(client: Client, tag: str) -> None:
-            for i in range(5):
-                r = self.act(client, "browser_click", f"{tag}{i}")
-                with lock:
-                    answers.append(r)
-        threads = [threading.Thread(target=send, args=(c, t)) for c, t in ((self.client, "a"), (other, "b"))]
+        def send(client: Client, url: str) -> None:
+            r = self.act(client, "browser_click", url)
+            with lock:
+                answers.append(r)
+        held = threading.Thread(target=send, args=(self.client, "hold"))
+        held.start()
+        end = time.monotonic() + 10
+        while self.calls_seen() == [] and time.monotonic() < end:
+            time.sleep(0.01)
+        self.assertEqual(self.calls_seen(), ["browser_click"])
+        threads = [threading.Thread(target=send, args=(c, f"w{i}")) for i, c in enumerate(others)]
         for t in threads:
             t.start()
-        for t in threads:
+        end = time.monotonic() + 5
+        while self.browser.past < waiting - (steps - 1) and time.monotonic() < end:
+            time.sleep(0.01)
+        pathlib.Path(self.tmp, "release").touch()
+        for t in [held, *threads]:
             t.join(30)
-        self.assertEqual(len(answers), 10)
-        self.assertEqual(len(self.calls_seen()), 3)
-        self.assertEqual(sum(1 for r in answers if not r.get("isError")), 3)
-        self.assertEqual(sorted(self.steps_left(r) for r in answers if not r.get("isError")), [0, 1, 2])
-        self.assertEqual(self.browser.past, 7)
-        self.assertEqual(self.progress(), {"steps": 3, "steps_limit": 3, "ended": "steps"})
+        self.assertEqual(len(answers), 1 + waiting)
+        self.assertEqual(len(self.calls_seen()), steps)
+        self.assertEqual(sum(1 for r in answers if not r.get("isError")), steps)
+        self.assertEqual(sum(1 for r in answers if "the steps are used up" in r["content"][0]["text"]),
+                         1 + waiting - steps)
+        self.assertEqual(self.browser.past, 1 + waiting - steps)
+        self.assertEqual(self.progress(), {"steps": steps, "steps_limit": steps, "ended": "steps"})
 
     def test_close_ends_the_child_and_removes_the_socket(self) -> None:
         self.start(30)
