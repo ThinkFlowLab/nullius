@@ -12,7 +12,7 @@ Long-term chat memory: questions over timestamped chat histories.
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>1500</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2410.10813">LongMemEval: Benchmarking Chat Assistants on Long-Term Interactive Memory</a>, arXiv · 2024</td></tr>
-<tr><th>Needs, ports proven</th><td><code>cap.<wbr>memory/<wbr>v1</code></td></tr>
+<tr><th>Needs</th><td><code>cap.<wbr>memory/<wbr>v1</code></td></tr>
 </tbody></table>
 
 ## Datasets

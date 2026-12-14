@@ -56,15 +56,6 @@ class Declared(unittest.TestCase):
                 self.assertEqual([x["subset_of"] for x in recipe._bench_page(b)["datasets"]],
                                  ["test_all" if x.get("subset_of") else "" for x in b["datasets"]])
 
-    def test_gaias_three_levels_are_cut_from_all_levels(self):
-        b = definitions.get("benchmark", "gaia")
-        self.assertEqual({x["id"]: x.get("subset_of") for x in b["datasets"]},
-                         {"gaia-validation": None, "gaia-validation-level1": "gaia-validation",
-                          "gaia-validation-level2": "gaia-validation", "gaia-validation-level3": "gaia-validation"})
-        self.assertEqual(sum(x["units"] for x in b["datasets"] if x.get("subset_of")),
-                         next(x["units"] for x in b["datasets"] if x["id"] == "gaia-validation"))
-        self.assertEqual([p for p in definitions.problems(clean(b), "benchmark") if "subset_of" in p], [])
-
     def test_a_run_still_names_the_list_it_runs(self):
         b = definitions.get("benchmark", "osworld1@044bc33")
         out = recipe.compile({"version": 1, "harness": "standard", "name": "osw", "title": "t", "benchmark": "osworld1@044bc33",

@@ -90,7 +90,7 @@ class LeaderboardRoutes(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         document = response.get_json()
         setup = next(r for r in document["rows"] if r["agent"] == "setup:agent:gaia:reference")
-        self.assertEqual((setup["name"], setup["runs"], setup["evaluated"]), ("GAIA · GAIA reference", ["reference"], 2))
+        self.assertEqual((setup["name"], setup["runs"], setup["evaluated"]), ("GAIA · GAIA reference · model", ["reference"], 2))
         self.assertEqual(json.loads(self.text("--json"))["rows"], document["rows"])
         self.assertIn("GAIA reference", self.text())
         self.assertIn("GAIA reference", self.client.get("/leaderboard").get_data(as_text=True))
@@ -389,7 +389,7 @@ class SuiteBoardRoutes(unittest.TestCase):
         query = {"suite": "demo@2026-12"}
         html = self.client.get("/leaderboard", query_string=query).get_data(as_text=True)
         self.assertIn('<span class="cat-tag">Suite</span> <a href="/suites/demo?v=2026-12">Demo 2026-12</a>', html)
-        self.assertIn('<select data-suite aria-label="Suite"><option value="">None</option><option value="demo@2026-12" selected>Demo 2026-12</option></select>', html)
+        self.assertIn('<select data-suite aria-label="Suite"><option value="none">None</option><option value="demo@2026-12" selected>Demo 2026-12</option></select>', html)
         self.assertIn('data-set="never_run"', html)                     # Scoring keeps both controls
         rows = html.count("<tr data-key=")
         self.assertEqual(rows, 3)                                        # the agents with a run of its tasks
@@ -401,9 +401,17 @@ class SuiteBoardRoutes(unittest.TestCase):
         self.assertEqual(html.count('<td data-col="adjusted"'), rows)    # and beside it the same over the tasks each row fits
         self.assertIn('Suite adjusted', html.split('<tbody>')[0])
         self.assertIn('aria-label="Suite against time or cost per attempt"', html)      # the chart plots the Suite line too
-        board = self.client.get("/leaderboard").get_data(as_text=True)
+        board = self.client.get("/leaderboard?suite=none").get_data(as_text=True)
         self.assertNotIn('data-col="suite"', board)
         self.assertNotIn('data-col="adjusted"', board)
+        self.assertIn('<option value="none" selected>None</option>', board)
+        # nothing asked: the suite the runs ran, on the page and the command alike; none: the whole board on both
+        self.assertIn('<option value="demo@2026-12" selected>', self.client.get("/leaderboard").get_data(as_text=True))
+        for asked, words in (({}, []), ({"suite": "none"}, ["--suite", "none"])):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(cli.main(["leaderboard", str(self.folder / "jobs"), "--json", *words]), 0)
+            self.assertEqual(json.loads(output.getvalue())["suite"], self.client.get("/api/leaderboard", query_string=asked).get_json()["suite"])
         for more, words in (({}, []), ({"tasks": "every"}, ["--every-task"]), ({"never_run": "show"}, ["--never-run", "show"]),
                             ({"hide_run": "run-second"}, ["--hide-run", "run-second"])):
             page = self.client.get("/api/leaderboard", query_string=dict(query, **more)).get_json()

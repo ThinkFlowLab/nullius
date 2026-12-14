@@ -139,7 +139,7 @@ class Fits(unittest.TestCase):
                     self.assertEqual({f["ref"] for f in got.values()}, {ref})
         page = {e["d"]["_ref"]: e for e in recipe.entries("agent", own=True)["entries"]}
         self.assertEqual([f["why"] for f in page["osworld1:openai-cua"]["fits"] if f["key"] == "osworld1"], [[]])
-        self.assertEqual(page["osworld1:openai-cua"]["protocol"], "Its own script")
+        self.assertEqual(page["osworld1:openai-cua"]["protocol"], ["Its own script"])
 
 
 RECIPE = {"harness": "standard", "name": "os", "benchmark": "osworld1", "datasets": ["test_small"], "provider": "openrouter",

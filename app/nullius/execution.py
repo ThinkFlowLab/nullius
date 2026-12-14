@@ -44,7 +44,8 @@ machine, each one shard (``standard/runner/shard.py``).
 
 The target reads an explicit catalogue: the user's catalogue for a local
 run; on a host, a writable copy of the snapshot in the run's ``catalogue/``.
-Proofs update that copy, never the shared runner. Both ``jobs/`` and
+Proofs update that copy, never the shared runner. Run again refreshes its
+definitions from the new snapshot and keeps the proofs the run wrote. Both ``jobs/`` and
 ``catalogue/`` are mirrored back beside the run record; remote proofs do
 not replace the local user's active definitions.
 
@@ -216,6 +217,25 @@ def _rq(path: str) -> str:
     """A remote path quoted for the host's shell: ``~`` becomes ``$HOME`` so it
     still expands inside the quotes. The names inside are ours (validated)."""
     return '"' + (("$HOME" + path[1:]) if path.startswith("~") else path).replace('"', '\\"') + '"'
+
+
+def run_catalogue_sh(snapshot: str, catalogue: str, refresh: bool = False) -> str:
+    """Shell that prepares a host run's own catalogue from the snapshot's: copied when it is not there; ``refresh``
+    (Run again) replaces its definitions with the snapshot's, keeping each proofs.json the run wrote of an entry
+    still there. A restart without it keeps the copy as it is. Staged, so an interrupted copy is never trusted."""
+    c, stage, old = _rq(catalogue), _rq(catalogue + ".part"), _rq(catalogue + ".old")
+    # An interrupted swap leaves the previous copy in .old.
+    recover = f"if [ ! -d {c} ] && [ -d {old} ]; then mv {old} {c}; fi && "
+    copy = f"rm -rf {stage} && cp -R {_rq(snapshot)} {stage}"
+    first = f"{copy} && mv {stage} {c}"
+    if not refresh:
+        return recover + f"if [ ! -d {c} ]; then {first}; fi"
+    keep = (f"(cd {c} && find . -name proofs.json -type f -exec sh -c "
+            "'proof_stage=$1; shift; for f do "
+            'if [ -d "$proof_stage/$(dirname "$f")" ]; then cp -p "$f" "$proof_stage/$f" || exit 1; fi; done'
+            f"' sh {stage} {{}} +)")
+    return (recover + f"if [ ! -d {c} ]; then {first}; else {copy} && {keep} && "
+            f"rm -rf {old} && mv {c} {old} && mv {stage} {c} && rm -rf {old}; fi")
 
 
 def name_taken(name: str, where: str = "") -> str:
@@ -1712,12 +1732,7 @@ class Execution:
             return False
         if self.plan.runner == STANDARD:
             catalogue = run_dir + "/catalogue"
-            stage = catalogue + ".part"
-            # A restart keeps the proofs already written by this run.
-            # Copy into staging so an interrupted first copy is not trusted.
-            rc, out = self._sh(f"if [ ! -d {_rq(catalogue)} ]; then rm -rf {_rq(stage)} && "
-                               f"cp -R {_rq(self.app_on_target + '/app/nullius/catalogue')} {_rq(stage)} && "
-                               f"mv {_rq(stage)} {_rq(catalogue)}; fi", 300)
+            rc, out = self._sh(run_catalogue_sh(self.app_on_target + "/app/nullius/catalogue", catalogue, refresh=again), 300)
             if rc != 0:
                 self._fail("app", "the run's catalogue could not be prepared: " + out.strip()[-400:])
                 return False

@@ -319,8 +319,9 @@ prints the writable folder under the active user catalogue. Work there, then:
   whose core floats (a caret range) gets the core pinned in `install` too.
 - `options` for what a run may set (default: the vendor's own, its source
   said in `summary`), filled as `{opt_<name>}`; an agent with a CLI of its
-  own gets `fidelity.command`, then `cli fidelity KEY --model <cheap model>
-  --unsandboxed` (`docs/standard.md`, "Options", "Fidelity").
+  own gets it as `start.command` beside `start.acp` (else `fidelity.command`),
+  then `cli fidelity KEY --model <cheap model> --unsandboxed`
+  (`docs/standard.md`, "Options", "Fidelity").
 
 **Module** (the `import-module` skill has the full procedure).
 `cli new module KEY`, then wrap the real component in `capability.py`, calls
@@ -334,7 +335,7 @@ output to stderr: stdout carries the JSON lines.
 ## 4. Prove
 
 1. `cli check` - no problems.
-2. A benchmark: `cli run KEY <a proven agent or Module> --model <cheap model> --limit 2 [--unsandboxed]`
+2. A benchmark: `cli run KEY <an agent or Module that fits> --model <cheap model> --limit 2 [--unsandboxed]`
    (2 units, 3 at most: a trial shows the pipe works, it does not measure);
    each of its setups, `cli run KEY original --model <a paper's model> --limit 2`
    (and `model`); then `cli prove KEY` (its controls, units, no leak).
@@ -385,7 +386,7 @@ if the instructions you were given already say yes.
 <kind> <key>: <fits | does not fit yet>   route: <one line>
 destination: <personal catalogue folder | bundled contribution folder>
 needs: <ports>      fits: <agents or Modules `cli fit` offers>        (a benchmark)
-offers: <ports>     proven: <port passed n/n, ...>                      (an agent or a Module)
+offers: <ports>     kits: <port passed n/n | failed n/n, ...>           (an agent or a Module)
 trial: <job name>  <n> units  <result>  <tokens, cost>
 proven on: <host requirement: machine, value by value - works | fails (whose)>   (a value needing a machine's setup)
 ours: <file: what it does, why the upstream could not do it>, ...   (every piece of our own code)

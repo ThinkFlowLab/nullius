@@ -232,7 +232,6 @@ class ControlsApart(unittest.TestCase):
             with self.subTest(job_id, table="All runs"):
                 self.assertIn(f'<span class="minibar control-bar" title="{said}{mark}">{bar}</span>', cell(self.row(html, job_id), "mix"))
 
-    # -- the job page -----------------------------------------------------------
     def test_the_job_page_of_a_control_reads_its_header_the_same_way(self):
         html = self.get("/job/tau-x-nop")
         header = re.search(r'<header class="page-head">.*?</header>', html, re.S).group(0)
