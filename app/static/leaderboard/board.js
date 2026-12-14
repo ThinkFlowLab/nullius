@@ -133,14 +133,15 @@
   const back = () => { returningFocus=true; focusBefore?.focus(); returningFocus=false; };
   /* Escape closes an open card; focus returns to its score only when it was inside the card */
   document.addEventListener('keydown', e => { if (e.key !== 'Escape' || pop.hidden) return; const inside=pop.contains(document.activeElement); pinned=false; dismiss(); if (inside) back(); });
-  /* Enter on a score goes into its card's links; Tab past the last of them goes on to what follows the score, Shift+Tab
-     before the first back to the score */
+  /* Enter on a score goes into its card's links, and so does Tab on a radar's point, the card being after both radars;
+     Tab past the last link goes on to what follows the score, Shift+Tab before the first back to the score */
   document.addEventListener('keydown', e => {
     if (pop.hidden || !focusBefore?.isConnected) return;
     const links=[...pop.querySelectorAll('a[href]')], at=document.activeElement; if (!links.length) return;
-    if ((e.key==='Enter' || e.key===' ') && at===focusBefore) { e.preventDefault(); pinned=true; links[0].focus(); }
+    if (((e.key==='Enter' || e.key===' ') || (e.key==='Tab' && !e.shiftKey && at.closest('[data-chart^="radars-"]'))) && at===focusBefore) { e.preventDefault(); pinned=true; links[0].focus(); }
     else if (e.key==='Tab' && e.shiftKey && at===links[0]) { e.preventDefault(); back(); }
-    else if (e.key==='Tab' && !e.shiftKey && at===links.at(-1)) back();   // not prevented: the browser's own Tab then leaves the score
+    /* not prevented: the browser's own Tab then leaves the score, past the card it closed */
+    else if (e.key==='Tab' && !e.shiftKey && at===links.at(-1)) { back(); pinned=false; dismiss(); }
   });
   /* a strip's dot is a button: Enter and Space choose its agent, as a click does */
   document.addEventListener('keydown', e => { const dot=e.target.closest?.('.lb-track [data-select]'); if (dot && (e.key==='Enter' || e.key===' ')) { e.preventDefault(); choose(dot.dataset.select); if (dot.isConnected) dot.focus({preventScroll:true}); } });

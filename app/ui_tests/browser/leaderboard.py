@@ -220,6 +220,22 @@ class LeaderboardBrowser(unittest.TestCase):
         expect(self.page.locator('#lb-evidence')).to_be_visible()
         self.assertFalse(self.errors)
 
+    def test_tab_from_a_radar_s_point_enters_its_card_and_tab_from_the_card_leaves_it(self):
+        self.stack.enter_context(patch.object(labels, "load", lambda benchmarks: {
+            key: labels.check({"schema": 1, "labels": [{"axes": ["Retrieval", "Work"]}] if key == "gaia" else []},
+                              [b for b in benchmarks if b["key"] == key]) for key in {b["key"] for b in benchmarks}}))
+        self.open("/leaderboard")
+        link = self.page.locator('#lb-evidence a').last
+        for chart, axis in (("radars-domains", "Work"), ("radars-capabilities", "Retrieval")):
+            point = self.page.locator(f'[data-chart="{chart}"] circle.lb-point:not(.lb-comparison)[data-axis="{axis}"]')
+            point.focus()
+            self.page.keyboard.press("Tab")                            # either radar's point reaches its card
+            expect(link).to_be_focused()
+            self.page.keyboard.press("Tab")                            # and the card's last link leaves it
+            self.assertFalse(self.page.evaluate("document.getElementById('lb-evidence').contains(document.activeElement)"), chart)
+            self.assertFalse(self.page.evaluate(f"document.querySelector('[data-chart=\"{chart}\"]').contains(document.activeElement)"), chart)
+        self.assertFalse(self.errors)
+
     def test_an_axis_name_says_what_the_axis_is_and_its_node_keeps_the_evidence(self):
         self.open("/leaderboard")
         evidence = self.page.locator('#lb-evidence')
