@@ -4,8 +4,8 @@ own script fetches the code and shows it. ``click``: buttons whose script report
 the button and whether the press was a trusted event, and shows the code for the named one alone. ``type``: a field
 whose script sends what is submitted to ``SUBMIT_PATH`` and shows the code for exactly the word. ``follow``: links,
 each to a page of its own whose script fetches that page's code. A record is kept in memory of the first ``LINES``
-requests the site got: its path and ``Referer`` cut to ``PATH_CHARS``, the identity it carried, its ``Sec-Fetch-Dest``
-and ``Sec-Fetch-Site``, and a count of those dropped. ``write`` puts the record where the verifier reads it, once the
+requests the site got: its path, ``Referer``, ``Sec-Fetch-Dest``, ``Sec-Fetch-Site`` and the identity it carried, each cut
+to ``PATH_CHARS``, and a count of those dropped. ``write`` puts the record where the verifier reads it, once the
 site is closed. Standard library only."""
 from __future__ import annotations
 
@@ -87,6 +87,10 @@ def _password(header: Optional[str]) -> Optional[str]:
     return password if user == USER else None
 
 
+def _cut(value: Optional[str]) -> Optional[str]:
+    return None if value is None else value[:PATH_CHARS]
+
+
 def answer(draw: Draw, path: str, query: dict[str, list[str]]) -> Optional[tuple[str, str]]:
     """The content type and body the site gives ``path`` for ``draw``, or None for a path it does not have."""
     page, text = "text/html; charset=utf-8", "text/plain; charset=utf-8"
@@ -128,13 +132,12 @@ class Site:
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
                 carried = _password(self.headers.get("Authorization"))
-                referer = self.headers.get("Referer")
                 with lock:
                     if len(requests) < LINES:
                         requests.append({"t": time.time(), "method": "GET", "path": self.path[:PATH_CHARS],
-                                         "identity": carried, "dest": self.headers.get("Sec-Fetch-Dest"),
-                                         "site": self.headers.get("Sec-Fetch-Site"),
-                                         "referer": None if referer is None else referer[:PATH_CHARS]})
+                                         "identity": _cut(carried), "dest": _cut(self.headers.get("Sec-Fetch-Dest")),
+                                         "site": _cut(self.headers.get("Sec-Fetch-Site")),
+                                         "referer": _cut(self.headers.get("Referer"))})
                     else:
                         outer.dropped += 1
                 if carried != identity:
