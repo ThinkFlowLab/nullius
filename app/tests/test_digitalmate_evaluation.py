@@ -46,3 +46,28 @@ class EvaluationTest(unittest.TestCase):
                 result = subprocess.check_output([sys.executable, *args[1:]], env=env, text=True)
                 self.assertEqual(json.loads(result), ["--source", tmp + "/src", "--search-provider", provider,
                                                      "--evidence", tmp + "/.dm-evaluation"])
+
+    def test_explicit_evidence_and_deadline_override_defaults_in_both_argument_forms(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp) / "dm_evaluation"
+            package.mkdir()
+            (package / "acp.py").write_text(
+                "import argparse, json\n"
+                "p = argparse.ArgumentParser()\n"
+                "p.add_argument('--search-provider')\n"
+                "p.add_argument('--evidence')\n"
+                "p.add_argument('--turn-seconds', type=float)\n"
+                "print(json.dumps(vars(p.parse_args())))\n")
+            env = dict(os.environ, HOME=tmp, PYTHONPATH=tmp,
+                       DM_EVALUATION_SEARCH_PROVIDER="keenable_public",
+                       DM_EVALUATION_TURN_SECONDS="1800")
+            evidence = str(Path(tmp) / "chosen evidence")
+            for options in (["--evidence", evidence, "--turn-seconds", "17"],
+                            ["--evidence=" + evidence, "--turn-seconds=17"], []):
+                with self.subTest(options=options):
+                    result = subprocess.check_output(
+                        [sys.executable, str(ENTRY / "evaluation_agent.py"), *options],
+                        env=env, text=True)
+                    parsed = json.loads(result)
+                    self.assertEqual(parsed["evidence"], evidence if options else tmp + "/.dm-evaluation")
+                    self.assertEqual(parsed["turn_seconds"], 17 if options else 1800)
