@@ -8,10 +8,10 @@ Mechanical parts from 106 industrial families, each to be rebuilt as a CadQuery 
 <tbody>
 <tr><th>Key</th><td><code>benchcad</code></td></tr>
 <tr><th>Category</th><td>Coding</td></tr>
-<tr><th>Origin</th><td><a href="https://github.com/BenchCAD/BenchCAD-main#citation">Official</a></td></tr>
+<tr><th>Origin</th><td><a href="https://arxiv.org/abs/2605.10865">Official</a></td></tr>
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>17900</td></tr>
-<tr><th>Paper</th><td>BenchCAD: A Comprehensive, Industry-Standard Benchmark for Programmatic CAD, 2026</td></tr>
+<tr><th>Paper</th><td><a href="https://arxiv.org/abs/2605.10865">BenchCAD: A Comprehensive, Industry-Standard Benchmark for Programmatic CAD</a>, arXiv · 2026</td></tr>
 <tr><th>Needs</th><td><code>agent.<wbr>workspace/<wbr>v1</code>, <code>agent.<wbr>task/<wbr>v1</code></td></tr>
 </tbody></table>
 
@@ -63,9 +63,13 @@ Mechanical parts from 106 industrial families, each to be rebuilt as a CadQuery 
 ??? citation "BibTeX"
 
     ```bibtex
-    @misc{benchcad2026,
-      title  = {BenchCAD: A Comprehensive, Industry-Standard Benchmark for Programmatic CAD},
-      author = {{BenchCAD Authors}},
-      year   = {2026}
+    @misc{zhang2026benchcad,
+          title={BenchCAD: A Comprehensive, Industry-Standard Benchmark for Programmatic CAD}, 
+          author={Haozhe Zhang and Kaichen Liu and Miaomiao Chen and Lei Li and Shaojie Yang and Cheng Peng and Hanjie Chen},
+          year={2026},
+          eprint={2605.10865},
+          archivePrefix={arXiv},
+          primaryClass={cs.AI},
+          url={https://arxiv.org/abs/2605.10865}, 
     }
     ```
