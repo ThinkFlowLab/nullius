@@ -1898,6 +1898,8 @@ class LaunchesPage(unittest.TestCase):
         self.assertIn('<input type="hidden" name="back" value="launches">', ask)
         self.assertIn("<li>r3-a</li><li>nop</li>", ask)
         self.assertRegex(" ".join(re.sub(r"<[^>]+>", " ", ask).split()), r"^Delete launch r3-\* r3-a nop 1 folder · \d+(\.\d)? (Bytes|kB) Keep it Delete launch$")
+        orphan.plan.jobs[0]["agent"] = "kilo-code@1.2"                                         # an agent by its catalogue name
+        self.assertIn("<li>Kilo Code 1.2</li><li>nop</li>", self.get(f"/launch/run:{orphan.id}/ask").get_data(as_text=True))
         r = self.post(f"/launch/run:{orphan.id}/delete", back="launches")
         self.assertEqual((r.status_code, r.headers["Location"]), (302, "/launches"))
         self.assertFalse((self.tmp / "runs" / "r3").exists())

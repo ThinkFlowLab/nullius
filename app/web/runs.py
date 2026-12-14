@@ -812,7 +812,9 @@ def launch_ask(key):
     gone = _deletion(runs)
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
-    items = [str(x.get("agent") or x.get("name")) + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
+    named = lambda key, version: " ".join(filter(None, (shared.names().agent(key), version)))
+    items = [(named(*str(x["agent"]).partition("@")[::2]) if x.get("agent") else str(x.get("name")))
+             + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
     return render_template_string("{% from 'runs/_launch_ask.html' import ask %}{% call ask(L, gone, 'launches') %}"
                                   "{% for i in items %}<li>{{ i }}</li>{% endfor %}{% endcall %}", L=g, gone=gone, items=items)
 

@@ -198,7 +198,7 @@
 .rp .b-flags { flex: 1 1 300px; min-width: 0; border-left: 1px solid var(--hair-in); display: grid; grid-template-columns: max-content minmax(0, max-content) minmax(56px, 1fr) 1.6em;
   align-content: start; column-gap: 10px; padding: 0 14px 6px; }
 .rp .b-flags .slot { grid-column: 1 / -1; padding: 0; }
-.rp .fr { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 28px; margin: 0 -14px; padding: 0 14px; font: 11px/1 var(--mono); }
+.rp .fr { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-height: 28px; margin: 0 -14px; padding: 0 14px; }
 .rp .fr .fn { color: var(--text-dim); white-space: normal; overflow-wrap: anywhere; }
 .rp .fr.lit .key-n::before, .rp .fr:hover .key-n::before, .rp .fr.hot .key-n::before, .rp .fr.on .key-n::before { background: var(--text); }
 .rp .fr:hover .fn, .rp .fr.on .fn, .rp .fr.hot .fn, .rp .fr.lit .fn { color: var(--text); }

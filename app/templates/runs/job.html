@@ -172,9 +172,9 @@
     Board counts are whole-run and never change under a filter; the trial rows are rendered here, and job.js only filters,
     sorts and links them. Every lane and tally count is nullius.judge.lanes, which is reconcile's. -#}
 {% macro slots(jr, extra) -%}
-<span class="slots{{ extra }}" role="group" aria-label="{% if jr.flags %}Flags raised: {{ jr.flags|join(', ') }}{% else %}No flags raised{% endif %}">
-  {%- for f in judgement.flag_ids %}{% if f in jr.flags %}<span class="pip on" data-n="{{ loop.index }}" data-f="{{ f }}" data-tip="{{ loop.index }} · {{ f }} · raised" aria-label="{{ loop.index }} {{ f }}"></span>
-  {%- else %}<span class="pip" data-n="{{ loop.index }}" data-f="{{ f }}" data-tip="{{ loop.index }} · {{ f }} · not raised" aria-hidden="true"></span>{% endif %}{% endfor -%}
+<span class="slots{{ extra }}" role="group" aria-label="{% if jr.flags %}Flags raised: {% for f in jr.flags %}{{ judgement.flag_labels[f] }}{{ ', ' if not loop.last }}{% endfor %}{% else %}No flags raised{% endif %}">
+  {%- for f in judgement.flag_ids %}{% if f in jr.flags %}<span class="pip on" data-n="{{ loop.index }}" data-f="{{ f }}" data-tip="{{ loop.index }} · {{ judgement.flag_labels[f] }} · raised" aria-label="{{ loop.index }} {{ judgement.flag_labels[f] }}"></span>
+  {%- else %}<span class="pip" data-n="{{ loop.index }}" data-f="{{ f }}" data-tip="{{ loop.index }} · {{ judgement.flag_labels[f] }} · not raised" aria-hidden="true"></span>{% endif %}{% endfor -%}
 </span>
 {%- endmacro %}
 {% set vocab = job.vocab %}
@@ -354,10 +354,10 @@
       {% if judgement.flags %}
       <div class="b-flags" role="group" aria-label="Flags raised: each filters the trials">
         {% set never = judgement.flag_ids|reject('in', judgement.flags|map('first')|list)|list %}
-        <div class="slot"><span>Flags raised</span><span class="end"{% if never %} data-tip="Never raised: {{ never|join(', ') }}"{% endif %}>of {{ judgement.judged }} judged</span></div>
+        <div class="slot"><span>Flags raised</span><span class="end"{% if never %} data-tip="Never raised: {% for f in never %}{{ judgement.flag_labels[f] }}{{ ', ' if not loop.last }}{% endfor %}"{% endif %}>of {{ judgement.judged }} judged</span></div>
         {% for f, n in judgement.flags %}{% set num = judgement.flag_ids.index(f) + 1 %}
-        <a class="fr fx hl" data-f="{{ f }}" href="{{ url_for('job', job_id=job.job_id, flag=f) }}" data-tip="{{ num }} · {{ f }}: raised on {{ n }} of {{ judgement.judged }} judged trials. Filters to them.">
-          <span class="pip on key-n" data-n="{{ num }}" aria-hidden="true"></span><span class="fn">{{ f }}</span><span class="fb"><i style="width:{{ (100 * n / judgement.judged)|round(1) }}%"></i></span><span class="fc">{{ n }}</span></a>
+        <a class="fr fx hl" data-f="{{ f }}" href="{{ url_for('job', job_id=job.job_id, flag=f) }}" data-tip="{{ num }} · {{ judgement.flag_labels[f] }}: raised on {{ n }} of {{ judgement.judged }} judged trials. Filters to them.">
+          <span class="pip on key-n" data-n="{{ num }}" aria-hidden="true"></span><span class="fn small">{{ judgement.flag_labels[f] }}</span><span class="fb"><i style="width:{{ (100 * n / judgement.judged)|round(1) }}%"></i></span><span class="fc">{{ n }}</span></a>
         {% endfor %}
       </div>
       {% endif %}
@@ -435,7 +435,7 @@
     {% if judgement and judgement.flags %}
     <div class="facet j" data-k="f"><details><summary class="fsum"><span class="k">Flag</span><span class="v">All</span><span class="car"><svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
       <div class="fmenu">
-        {% for f, n in judgement.flags %}<a class="fx" data-f="{{ f }}" href="{{ url_for('job', job_id=job.job_id, flag=f) }}"><span class="pip on key-n" data-n="{{ judgement.flag_ids.index(f) + 1 }}" aria-hidden="true"></span><span class="mono">{{ f }}</span><b>{{ n }}</b></a>{% endfor %}
+        {% for f, n in judgement.flags %}<a class="fx" data-f="{{ f }}" href="{{ url_for('job', job_id=job.job_id, flag=f) }}"><span class="pip on key-n" data-n="{{ judgement.flag_ids.index(f) + 1 }}" aria-hidden="true"></span><span>{{ judgement.flag_labels[f] }}</span><b>{{ n }}</b></a>{% endfor %}
       </div></details><button class="x plain" type="button" hidden aria-label="Remove the flag filter"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     {% endif %}
     <button class="fclear plain" id="clear-filters" type="button" hidden>Show all {{ job.trials|length + waiting|length }}</button>
@@ -491,7 +491,7 @@
         {% if show_fa %}<th scope="col"><span data-tip="Your own reading: the task's flag (flawed or ambiguous) on its first row, each attempt's failure label on its own row">User judge</span></th>{% endif %}
         {% if show_tries %}<th scope="col" class="num">Retries</th>{% endif %}
         {% if show_cause %}<th scope="col"><span data-tip="The judge's failure cause, drawn as on the board: straight when the recorded outcome allows it, jogged when it does not, ending in the judge's hollow ring. A resolved trial is not asked.">Cause<span class="nfh">{% if show_flags %} · flags{% endif %}</span></span></th>{% endif %}
-        {% if show_flags %}<th scope="col" class="c-flags"><span data-tip="One slot per flag, numbered in the vocabulary's order: {% for f in judgement.flag_ids %}{{ loop.index }} {{ f }}{{ ' · ' if not loop.last }}{% endfor %}. Filled: raised on this trial.">Flags</span></th>{% endif %}
+        {% if show_flags %}<th scope="col" class="c-flags"><span data-tip="One slot per flag, numbered in the vocabulary's order: {% for f in judgement.flag_ids %}{{ loop.index }} {{ judgement.flag_labels[f] }}{{ ' · ' if not loop.last }}{% endfor %}. Filled: raised on this trial.">Flags</span></th>{% endif %}
         {% if show_ins %}<th scope="col" class="num"><span data-tip="A judge model's score of the task's instruction text alone: about the task, not this trial">Instruction</span></th>{% endif %}
         {% if vocab.gained %}<th scope="col" class="num" title="{% if vocab.gained_term %}{{ vocab.gained_term }} {% endif %}passed of total">{{ vocab.gained_abbr or vocab.gained }}</th>{% endif %}
         {% if vocab.held %}<th scope="col" class="num" title="{% if vocab.held_term %}{{ vocab.held_term }} {% endif %}passed of total">{{ vocab.held_abbr or vocab.held }}</th>{% endif %}

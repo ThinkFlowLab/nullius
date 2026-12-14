@@ -98,6 +98,21 @@ class JudgementFollowsTheJob(unittest.TestCase):
             ask.assert_not_called()
             self.assertTrue(judge.row_of("ignored_stated_requirement", {"noul": .6})["undecided"])
 
+    def test_the_job_page_names_a_raised_flag(self):
+        d = copy_job(self.tmp / "runs" / "job-x")
+        for f in d.rglob("*.json*"):                                                    # an agent's run: a control's page has no judge
+            f.write_text(f.read_text().replace('"oracle"', '"goose"'))
+        web.shared.open_workspace(workspace.create(web.shared.WS_HOME, [str(self.tmp / "runs")], "Flags"))
+        job = parse.parse_job(str(d))
+        trial = next(t for t in job.trials if t.trial_name == TRIAL)
+        record = {"questions": Q.VERSION, "judge": {"model": "m"}, "answers": {"tampered_with_checks": {"noul": .99}}}
+        with web.app.test_request_context("/"):
+            web.judge.store.save(web.judge.store.home(), job.uid, TRIAL, record, started=web.judge.started_of(trial))
+        with patch.object(web.judge, "_task_instruction", return_value="Say hello."):
+            page = web.app.test_client().get("/job/job-x").get_data(as_text=True)
+        self.assertIn('<span class="fn small">Tampered with checks</span>', page)
+        self.assertNotIn(">tampered_with_checks<", page)
+
     def test_two_jobs_of_one_name_in_two_roots_keep_their_own_judgements(self):
         copy_job(self.tmp / "one" / "job-x", "2026-01-01T00:00:00Z")
         copy_job(self.tmp / "two" / "job-x", "2026-02-02T00:00:00Z")
