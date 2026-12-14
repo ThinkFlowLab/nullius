@@ -684,6 +684,31 @@ class LeaderboardBrowser(unittest.TestCase):
         self.assertGreater(self.page.evaluate("document.querySelector('[data-chart=\"radars-capabilities\"]').getAnimations({subtree:true}).length"), 0)
         self.assertFalse(self.errors)
 
+    def test_a_scatter_name_without_room_waits_for_hover_or_focus(self):
+        agents = [r["agent"] for r in service.document([], never_run="show")["rows"]]
+        self.jobs[:] = [self.run_of(agent, 5 + i % 2, 10, dur_agent=60 + i) for i, agent in enumerate(agents)]
+        self.open('/leaderboard')
+        shown = """() => [...document.querySelectorAll('#lb-scatter g[data-select]')].map(g => {
+            const box = e => e.getBoundingClientRect(), names = [...g.querySelectorAll('.lb-name, .lb-version')].filter(t => getComputedStyle(t).visibility === 'visible').map(box);
+            return {mark: box(g.querySelector('[data-node="tile"]')), names}; })"""
+        hit = lambda a, b: a["left"] < b["right"] and b["left"] < a["right"] and a["top"] < b["bottom"] and b["top"] < a["bottom"]
+        points = self.page.evaluate(shown)
+        self.assertGreater(len(points), 10)
+        named = [p for p in points if p["names"]]
+        self.assertLess(len(named), len(points))                        # crowded: some marks go unnamed
+        for p in named:
+            for q in points:
+                if q is not p:
+                    self.assertFalse(any(hit(n, q["mark"]) or any(hit(n, m) for m in q["names"]) for n in p["names"]))
+        spare = self.page.locator('#lb-scatter g.lb-spare').first
+        spare.locator('[data-node="tile"]').hover(force=True)
+        expect(spare.locator('.lb-name')).to_be_visible()
+        self.page.mouse.move(0, 0)
+        self.page.keyboard.press('Shift')                               # the keyboard's focus names it too
+        spare.focus()
+        expect(spare.locator('.lb-name')).to_be_visible()
+        self.assertFalse(self.errors)
+
     def test_best_compares_each_axis_with_the_highest_agent_shown(self):
         self.jobs.append(self.run_of("opencode", 0, 2))
         self.open("/leaderboard")

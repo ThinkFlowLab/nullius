@@ -400,23 +400,23 @@
     for(let i=0,v;(v=fx.lo+i*fx.step)<=fx.hi+1e-6;i++)plot.append(svg('line',{x1:X(v),x2:X(v),y1:PL.t,y2:PL.b,class:'lb-grid','data-node':'gx'+i}),svg('text',{x:X(v),y:PL.b+18,'text-anchor':'middle','data-node':'tx'+i},time?v.toFixed(places(fx.step)):'$'+v.toFixed(Math.max(1,places(fx.step)))));
     if(shared)plot.append(svg('text',{x:PL.l+10,y:PL.t+20,class:'lb-better','data-node':'better'},'BETTER'));
     plot.append(svg('text',{x:PL.l-34,y:PL.t-14,'data-node':'ylabel'},`${data.suite?'Suite':'Overall'}, ${measureName()}`),svg('text',{x:(PL.l+PL.r)/2,y:PL.b+36,'text-anchor':'middle','data-node':'xlabel'},`${time?'Minutes':'Cost'} per attempt`));
-    /* each name sits beside its own logo, on whichever side is free of other logos and names */
+    /* each name sits beside its own logo, on whichever side is free of other logos and names; with none free it is shown only on hover and focus */
     const under=r=>r.version_label;
     const R=13, H=27, spots=points.map(r=>({r,x:X(x(r)),y:Y(headline(r))})), taken=spots.map(s=>({x:s.x-R,y:s.y-R,w:2*R,h:2*R}));
     const clash=(a,b)=>a.x<b.x+b.w+4&&b.x<a.x+a.w+4&&a.y<b.y+b.h+2&&b.y<a.y+a.h+2;
     const ordered=[...spots].sort((a,b)=>(a.r.key===selected)-(b.r.key===selected));
     const placed=new Map();
-    [...spots].sort((a,b)=>a.y-b.y).forEach(s=>{
+    [...spots].sort((a,b)=>(b.r.key===selected)-(a.r.key===selected)||a.y-b.y).forEach(s=>{
       const w=Math.max(textWidth(s.r.name),textWidth(under(s.r),400))+3;
       const options=[{x:s.x+R+5,y:s.y-H/2,anchor:'start'},{x:s.x-R-5-w,y:s.y-H/2,anchor:'end'},{x:s.x-w/2,y:s.y-R-2-H,anchor:'middle'},{x:s.x-w/2,y:s.y+R+2,anchor:'middle'},{x:s.x+R+5,y:s.y-H,anchor:'start'},{x:s.x+R+5,y:s.y,anchor:'start'},{x:s.x-R-5-w,y:s.y-H,anchor:'end'},{x:s.x-R-5-w,y:s.y,anchor:'end'}]
         .map(o=>({...o,w,h:H})).filter(o=>o.x>=PL.l+3&&o.x+w<=PL.r-3&&o.y>=PL.t+2&&o.y+H<=PL.b-2&&!(o.x<PL.l+74&&o.y<PL.t+28));
       const own=taken.find(t=>Math.abs(t.x+R-s.x)<.01&&Math.abs(t.y+R-s.y)<.01);
-      const best=options.find(o=>!taken.some(t=>t!==own&&clash(o,t)))||options[0]||{x:s.x+R+5,y:s.y-H/2,anchor:'start',w,h:H};
-      taken.push(best);placed.set(s.r.key,best);
+      const free=options.find(o=>!taken.some(t=>t!==own&&clash(o,t)));
+      if(free)taken.push(free);placed.set(s.r.key,free||{...(options[0]||{x:s.x+R+5,y:s.y-H/2,anchor:'start',w,h:H}),spare:true});
     });
     for(const s of ordered){
       const r=s.r,me=r.key===selected,box=placed.get(r.key),tx=box.anchor==='start'?box.x:box.anchor==='end'?box.x+box.w:box.x+box.w/2;
-      const group=selectable(svg('g',{'data-node':'point:'+r.key,class:`lb-dot${me?' lb-current':''}`}),r.key,s.x,s.y);
+      const group=selectable(svg('g',{'data-node':'point:'+r.key,class:`lb-dot${me?' lb-current':''}${box.spare?' lb-spare':''}`}),r.key,s.x,s.y);
       group.append(svg('title',{},`${label(r)} · ${percent(headline(r))} · ${amount(metric,spent(r))} per attempt`));
       const logo=svg('g',{class:'lb-logo','data-node':'logo'});
       logo.append(svg('rect',{class:'lb-tile',x:s.x-R,y:s.y-R,width:2*R,height:2*R,rx:7,'data-node':'tile'}));
