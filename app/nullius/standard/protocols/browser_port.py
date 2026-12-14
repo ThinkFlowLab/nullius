@@ -6,10 +6,10 @@ sees, and it denies by default: ``tools/list`` shows the tools of ``ALLOWED`` al
 click, type, press a key, go back, choose an option, answer a dialog, wait, list, select and close tabs), with the
 child's own names and schemas, and a call to any other name is refused without reaching the child; so is a
 ``browser_navigate`` to anything but an http or https address, such as a ``javascript:`` one, which would run script in
-the page, and a ``browser_tabs`` call that opens a tab or names an address or another context: its shown schema has no
-``new`` action and no ``url`` or ``isolatedContext``, and a child whose ``browser_tabs`` cannot be shown so fails the
-handshake. One call reaches the child at a time, under the layer's own request ids. Each tool call is one line of the
-call log: ``{tool, start, end, isError}``.
+the page, and a ``browser_tabs`` call that opens a tab or names an address or another context: its shown description
+and schema name no ``new`` action, and the schema no ``url`` or ``isolatedContext``, and a child whose ``browser_tabs``
+cannot be shown so fails the handshake. One call reaches the child at a time, under the layer's own request ids. Each
+tool call is one line of the call log: ``{tool, start, end, isError}``.
 
 The caller names a step budget, a whole number of steps, or none. ``ALLOWED`` says whether each tool acts or reads, or
 for ``browser_tabs`` each action (``ByAction``); an acting call the layer accepts is one step, whether the child then
@@ -69,10 +69,12 @@ ACTS, READS = "acts", "reads"
 @dataclass(frozen=True)
 class ByAction:
     """A tool whose ``action`` argument says whether a call acts or reads (``kinds``), offered for the actions of
-    ``offered`` alone and never with an argument of ``without``; ``tools/list`` shows it trimmed so."""
+    ``offered`` alone and never with an argument of ``without``; ``tools/list`` shows it trimmed so, described as
+    ``description``."""
     kinds: Mapping[str, str]
     offered: tuple[str, ...]
     without: tuple[str, ...]
+    description: str
 
 
 ALLOWED: dict[str, str | ByAction] = {
@@ -80,7 +82,7 @@ ALLOWED: dict[str, str | ByAction] = {
     "browser_press_key": ACTS, "browser_navigate_back": ACTS, "browser_select_option": ACTS,
     "browser_handle_dialog": ACTS, "browser_wait_for": READS,
     "browser_tabs": ByAction({"list": READS, "select": ACTS, "close": ACTS, "new": ACTS}, ("list", "select", "close"),
-                             ("url", "isolatedContext"))}
+                             ("url", "isolatedContext"), "List, close, or select a browser tab.")}
 if any(k not in (ACTS, READS) if isinstance(k, str)
        else not set(k.kinds.values()) <= {ACTS, READS} or not set(k.offered) <= set(k.kinds) for k in ALLOWED.values()):
     raise ImportError("every allowed browser tool, and every action it is offered for, either acts or reads")
@@ -278,8 +280,8 @@ def refusal(name: str, k: str | ByAction, arguments: object) -> Optional[str]:
 
 
 def trimmed(tool: dict, k: ByAction) -> dict:
-    """``tool`` as ``tools/list`` shows it: its ``action`` enum the offered actions alone, in its order, without the
-    properties of ``k.without``; ChildError when its schema is not shaped so."""
+    """``tool`` as ``tools/list`` shows it: described as ``k.description``, its ``action`` enum the offered actions
+    alone, in its order, without the properties of ``k.without``; ChildError when its schema is not shaped so."""
     schema = tool.get("inputSchema")
     props = schema.get("properties") if isinstance(schema, dict) else None
     action = props.get("action") if isinstance(props, dict) else None
@@ -292,7 +294,7 @@ def trimmed(tool: dict, k: ByAction) -> dict:
     assert isinstance(schema, dict) and isinstance(props, dict) and isinstance(action, dict)
     shown = {n: {**action, "enum": [a for a in enum if a in k.offered]} if n == "action" else p
              for n, p in props.items() if n not in k.without}
-    return {**tool, "inputSchema": {**schema, "properties": shown}}
+    return {**tool, "description": k.description, "inputSchema": {**schema, "properties": shown}}
 
 
 def web_address(url: object) -> Optional[str]:

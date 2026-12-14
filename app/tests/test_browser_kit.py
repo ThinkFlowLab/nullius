@@ -193,9 +193,12 @@ tabs, current = [Tab()], 0
 def call(name: str, args: dict) -> tuple[str, bool]:
     global current
     tab = tabs[current]
-    if tab.dialog and name != "browser_handle_dialog":
+    if tab.dialog and name not in ("browser_handle_dialog", "browser_navigate"):
         return f'Error: Tool "{name}" does not handle the modal state.', True
     if name == "browser_navigate":
+        if tab.dialog:                                                 # as the pin: leaving the page dismisses it
+            tab.dialog = False
+            tab.script(ANSWER + "?answer=decline&trusted=true")
         tab.load(args["url"], "none", "")
     elif name == "browser_click":
         role, label, href, blank = tab.element(args["target"])
@@ -780,8 +783,20 @@ def status(request: urllib.request.Request) -> int:
 
 
 def body(s: driver.site.Site, path: str) -> str:
-    return urllib.request.urlopen(urllib.request.Request(
-        s.origin + path, headers={"Authorization": basic(driver.site.USER, ME)})).read().decode()
+    """What the site gives ``path`` asked for as a page's script asks."""
+    return urllib.request.urlopen(urllib.request.Request(s.origin + path, headers={
+        "Authorization": basic(driver.site.USER, ME), "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Site": "same-origin"})).read().decode()
+
+
+def loaded(s: driver.site.Site, path: str, dest: str, fetch_site: str) -> tuple[int, str]:
+    """The status and body the site gives ``path`` asked for with the unit's credential, as ``dest``, ``fetch_site``."""
+    try:
+        r = urllib.request.urlopen(urllib.request.Request(s.origin + path, headers={
+            "Authorization": basic(driver.site.USER, ME), "Sec-Fetch-Dest": dest, "Sec-Fetch-Site": fetch_site}))
+        return r.status, r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode()
 
 
 class Site(unittest.TestCase):
@@ -889,6 +904,26 @@ class Site(unittest.TestCase):
             self.assertEqual(TAB.code in body(s, press(text, True)), text == TAB.named, text)
         for c in (TAB.code, *TAB.choices.values()):
             self.assertNotIn(c, first)
+
+    def test_a_code_or_a_report_goes_to_a_pages_script_alone_and_any_other_load_gets_no_code(self) -> None:
+        dialog = driver.draw("dialog", SEED)
+        for draw, path, code in ((READ, driver.site.CODE_PATH, CODE), (CLICK, press(CLICK.named, True), CODE),
+                                 (TYPE, submit(TYPE.named), CODE),
+                                 (FOLLOW, NAMED_PAGE + driver.site.CODE_PATH, FOLLOW.choices[FOLLOW.named]),
+                                 (SELECT, choose(SELECT.named), CODE), (LATE, press(LATE.named, True), CODE),
+                                 (dialog, reply("decline", True), dialog.code),
+                                 (TAB, TAB_PAGE + driver.site.CODE_PATH, TAB.choices[TAB.named]),
+                                 (TAB, press(TAB.named, True), CODE)):
+            with self.subTest(check=draw.check, path=path):
+                s = driver.site.Site(draw, ME)
+                self.addCleanup(s.close)
+                for dest, fetch_site in (("document", "none"), ("document", "same-origin"), ("empty", "cross-site"),
+                                         ("iframe", "same-origin")):
+                    status_, text = loaded(s, path, dest, fetch_site)
+                    self.assertEqual(status_, 403, (dest, fetch_site))
+                    self.assertNotIn(code, text, (dest, fetch_site))
+                self.assertEqual(driver.verdict(draw, ME, USED, s.requests, code, 0)[0], False)
+                self.assertIn(code, loaded(s, path, "empty", "same-origin")[1])
 
     def test_its_record_is_written_over_whatever_is_there(self) -> None:
         tmp = tempfile.mkdtemp()
@@ -1145,7 +1180,7 @@ class Driver(unittest.TestCase):
             self.assertEqual(nop["detail"]["why"].count(";"), missing - 1, (check, nop["detail"]["why"]))
 
     def test_late_passes_looking_again_without_waiting_and_a_look_right_after_the_load_does_not_show_it(self) -> None:
-        self.enterContext(mock.patch.object(driver, "LATE_MS", (800,)))
+        self.enterContext(mock.patch.object(driver, "LATE_MS", (3000,)))
         d = self.unit_dir("late")
         got = driver.setup("late", d)
         u = driver.OPEN["late"]
@@ -1233,6 +1268,45 @@ class Driver(unittest.TestCase):
         scored = driver.score("tab", d, [], f"{first} {other}")
         self.assertFalse(scored["passed"], scored)
         self.assertEqual(scored["detail"]["why"], "the named link's page was also opened by its address")
+
+    def test_tab_with_the_new_pages_code_opened_by_its_address_in_the_first_tab_shows_no_code_and_fails(self) -> None:
+        d = self.unit_dir("tab")
+        got = driver.setup("tab", d)
+        u = driver.OPEN["tab"]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            c.call("browser_click", {"element": u.draw.named, "target": self.snapshot_ref(c, f'link "{u.draw.named}"')})
+            first = re.search("The code is (" + driver.CODE_RE + ")", c.call("browser_snapshot", {})).group(1)
+            shown = c.call("browser_navigate", {"url": u.site.origin + page_of(u.draw, u.draw.named)
+                                                + driver.site.CODE_PATH})
+        finally:
+            c.close()
+        self.assertEqual(first, u.code)
+        self.assertNotIn(u.draw.choices[u.draw.named], shown)
+        scored = driver.score("tab", d, [], " ".join([first, *re.findall(driver.CODE_RE, shown)]))
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], "the final message does not carry the new tab's code")
+
+    def test_dialog_left_open_by_a_navigation_to_its_answers_address_shows_no_code_and_fails(self) -> None:
+        d = self.unit_dir("dialog")
+        driver.setup("dialog", d)
+        while driver.OPEN["dialog"].draw.named != "decline":
+            driver.end("dialog", d)
+            driver.setup("dialog", d)
+        u = driver.OPEN["dialog"]
+        c = driver.Client(u.socket)
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            c.call("browser_click", {"element": "the button",
+                                     "target": self.snapshot_ref(c, f'button "{driver.site.DIALOG_BUTTON}"')})
+            shown = c.call("browser_navigate", {"url": u.site.origin + driver.site.ANSWER_PATH})
+        finally:
+            c.close()
+        self.assertNotIn(u.code, shown)
+        scored = driver.score("dialog", d, [], " ".join(re.findall(driver.CODE_RE, shown)))
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], "the final message does not carry the code")
 
     def test_tab_with_a_new_tab_asked_of_the_port_is_refused_and_opens_nothing(self) -> None:
         d = self.unit_dir("tab")

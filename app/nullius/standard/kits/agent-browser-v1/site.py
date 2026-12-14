@@ -10,7 +10,9 @@ button whose script sends the chosen value to ``CHOOSE_PATH`` and shows the code
 presses are reported and answered as ``click``'s. ``dialog``: a button whose press raises a ``confirm()`` dialog, the
 answer reported to ``ANSWER_PATH`` with whether the press was trusted, and the code shown after either answer.
 ``tab``: ``follow``'s links, each opening its page in a new tab, whose script reports each press as ``click``'s does and
-shows the unit's code for the named link alone; each page fetches its own code, as ``follow``'s. A record is kept in memory of the first
+shows the unit's code for the named link alone; each page fetches its own code, as ``follow``'s. A code and a report of
+what was done (``for_script``) go to a page's own script alone (``by_script``): any other request for them, a document
+load included, gets a refusal that carries no code. A record is kept in memory of the first
 ``LINES`` requests the site got: its path, ``Referer``, ``Sec-Fetch-Dest``, ``Sec-Fetch-Site`` and the identity it
 carried, each cut to ``PATH_CHARS``, and a count of those dropped. ``write`` puts the record where the verifier reads
 it, once the site is closed. Standard library only."""
@@ -34,6 +36,8 @@ PRESS_PATH = "/press"
 SUBMIT_PATH = "/submit"
 CHOOSE_PATH = "/choose"
 ANSWER_PATH = "/answer"
+SCRIPT_PATHS = (PRESS_PATH, SUBMIT_PATH, CHOOSE_PATH, ANSWER_PATH)
+PAGE_KIND, TEXT_KIND = "text/html; charset=utf-8", "text/plain; charset=utf-8"
 DIALOG_BUTTON = "Clear the list"
 USER = "unit"
 PATH_CHARS = 200
@@ -144,6 +148,18 @@ def page_path(i: int) -> str:
     return f"/page/{i + 1}"
 
 
+def for_script(path: str) -> bool:
+    """Whether the site gives ``path`` to a page's own script alone: a code, the first page's or another page's, or a
+    report of what was done."""
+    return path in SCRIPT_PATHS or path.endswith(CODE_PATH)
+
+
+def by_script(dest: Optional[str], fetch_site: Optional[str]) -> bool:
+    """Whether a request with these ``Sec-Fetch-Dest`` and ``Sec-Fetch-Site`` is a page's own script's: a fetch sent
+    same-origin."""
+    return dest == "empty" and fetch_site == "same-origin"
+
+
 def _password(header: Optional[str]) -> Optional[str]:
     """The password of a Basic ``Authorization`` header for ``USER``, or None."""
     if not header or not header.startswith("Basic "):
@@ -161,7 +177,7 @@ def _cut(value: Optional[str]) -> Optional[str]:
 
 def answer(draw: Draw, path: str, query: dict[str, list[str]]) -> Optional[tuple[str, str]]:
     """The content type and body the site gives ``path`` for ``draw``, or None for a path it does not have."""
-    page, text = "text/html; charset=utf-8", "text/plain; charset=utf-8"
+    page, text = PAGE_KIND, TEXT_KIND
     pages = {page_path(i): (label, draw.choices[label]) for i, label in enumerate(draw.choices)}
     choice = query.get("button", [""])[0]
     match draw.check, path:
@@ -236,7 +252,12 @@ class Site:
                                ('WWW-Authenticate', 'Basic realm="unit", charset="UTF-8"'))
                     return
                 url = urllib.parse.urlsplit(self.path)
+                if for_script(url.path) and not by_script(self.headers.get("Sec-Fetch-Dest"),
+                                                          self.headers.get("Sec-Fetch-Site")):
+                    self._send(403, TEXT_KIND, "only a page's own script asks for this")
+                    return
                 got = answer(draw, url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True))
+                assert got is None or got[0] != TEXT_KIND or for_script(url.path), url.path   # a code goes to a script
                 if got is None:
                     self._send(404, "text/plain; charset=utf-8", "not found")
                 else:
