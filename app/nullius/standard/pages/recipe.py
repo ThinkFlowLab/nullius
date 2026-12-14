@@ -203,7 +203,8 @@ def _bench_page(b: dict) -> dict:
         """One control on one dataset: its record, that record as units, what the units with issues did,
         and the cuts' counts where it has no record."""
         row = status[dataset][c["key"]]
-        got = prove.outcomes(row["proven"] or row["failed"], c["expect"])
+        got = prove.outcomes(row["proven"] or row["failed"], c["expect"],
+                             kind=b["score"]["kind"], failed=not bool(row["proven"]))
         return dict(c, from_cuts=cuts[dataset].get(c["key"]), outcomes=got, why=prove.why(got),
                     **{k: row[k] for k in ("proven", "short", "failed")})
 

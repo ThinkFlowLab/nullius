@@ -277,7 +277,9 @@ def control_check(bench: dict, ds: dict, which: str, *, limit: Optional[int], jo
     if n and not within:
         problems.append(f"{'pass rate' if bench['score']['kind'] == 'pass' else 'mean score'} {value:.4f}, expected {bound.replace('_', ' ')} {expected}")
     rec = {"ok": not problems, "passed": f"{top}/{n}", "value": round(value, 4), "expect": {bound: expected},
-           "units": n, "job": os.path.basename(job_dir), "problems": problems}
+           "units": n, "job": os.path.basename(job_dir), "problems": problems,
+           "counts": {"zero": sum(v == 0 for v in values), "full": top,
+                      "errored": errored, "unscored": unscored}}
     ran_with = _options_of(cfg) if cfg else (options or {})
     if ran_with:
         rec["options"] = ran_with
@@ -532,7 +534,7 @@ def _merged(proven: dict, got: Dict[str, dict], selection_scope: bool = False) -
         for name, r in checks.items():
             if not r["ok"]:
                 cur.pop(name, None)
-                failed[name] = {k: r[k] for k in ("passed", "value", "expect", "units", "limit", "shard", "selection") if k in r}
+                failed[name] = {k: r[k] for k in ("passed", "value", "expect", "units", "limit", "shard", "selection", "counts") if k in r}
                 failed[name]["problems"] = list(r.get("problems") or [])[:3]
                 continue
             failed.pop(name, None)
@@ -629,16 +631,21 @@ _SCORED = re.compile(r"^(\d+)/(\d+)$")
 _ENDED = re.compile(r"^(\d+) unit\(s\) ended ")
 
 
-def outcomes(record: Optional[dict], expect: Optional[dict] = None) -> Optional[dict]:
+def outcomes(record: Optional[dict], expect: Optional[dict] = None, *,
+             kind: Optional[str] = None, failed: bool = False) -> Optional[dict]:
     """One control record as its units: ``{"passed", "issues", "scored",
     "ended", "met"}``. Passed are the units that behaved as the control asks -
     at the full mark where it asks for everything, scoring nothing where it
     asks for nothing - and the rest have issues, from one of two causes:
     ``scored``, a score the control does not expect, or ``ended``, a unit that
-    ended in an error or with no score at all (``control_check`` counts those in
-    ``problems``). ``met`` is the control's bound over all of them, which it can
-    hold while single units have issues. None for a record that counts no units,
-    as the units check's does: it checks one listing."""
+    ended in an error or with no score at all. New records keep anonymous
+    ``counts`` even when problem details must be removed. Older records can
+    establish a binary pass count or a zero mean, but a positive graded mean
+    does not say how many scores were zero. A failed record with missing problem
+    details cannot establish error counts.
+    Unknown counts are None, leaving only ``met``, the control's bound over all
+    units, which it can hold while single units have issues. None for a record
+    that counts no units, as the units check's does: it checks one listing."""
     if not record:
         return None
     fraction = _SCORED.match(record.get("passed") or "")
@@ -646,12 +653,25 @@ def outcomes(record: Optional[dict], expect: Optional[dict] = None) -> Optional[
         return None
     top, units = int(fraction.group(1)), record.get("units") or int(fraction.group(2))
     (bound, expected), = (record.get("expect") or expect or {"at_least": 1}).items()
-    ended = sum(int(m.group(1)) for m in map(_ENDED.match, record.get("problems") or []) if m)
-    scored = top if bound == "at_most" else max(units - top - ended, 0)
     value = record.get("value")
-    return {"passed": max(units - scored - ended, 0), "issues": min(scored + ended, units),
-            "scored": scored, "ended": ended,
-            "met": value is None or (value <= expected if bound == "at_most" else value >= expected)}
+    met = value is None or (value <= expected if bound == "at_most" else value >= expected)
+    counts = record.get("counts")
+    if counts is not None:
+        ended = counts["errored"] + counts["unscored"]
+        passed = counts["zero"] if bound == "at_most" else counts["full"]
+        scored = units - passed - ended
+    else:
+        problems = record.get("problems") or []
+        # A saved failure's details may be redacted or truncated before its error counts.
+        known = not failed or (bool(problems) and all(_ENDED.match(p) or p.startswith(("pass rate ", "mean score "))
+                                                     for p in problems))
+        if not known or (bound == "at_most" and kind != "pass" and value != 0):
+            return {"passed": None, "issues": None, "scored": None, "ended": None, "met": met}
+        ended = sum(int(m.group(1)) for m in map(_ENDED.match, problems) if m)
+        scored = top if bound == "at_most" else max(units - top - ended, 0)
+        passed = max(units - scored - ended, 0)
+    return {"passed": passed, "issues": min(scored + ended, units),
+            "scored": scored, "ended": ended, "met": met}
 
 
 def why(got: Optional[dict]) -> str:
@@ -668,7 +688,8 @@ def from_cuts(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, Dict[
     cut, says}}}}``, each count the units of the one cut that is named. The cuts
     overlap, so a count is never added to another, and none of this is a run of
     the whole: it is evidence from a part of it, which a page says it reads that
-    way. The largest count of each is the one kept. ``every``: ``status(bench)``."""
+    way. The largest count of each is the one kept. A failed cut whose counts
+    cannot be read is named under ``unknown`` instead. ``every``: ``status(bench)``."""
     labels = {d["id"]: d.get("label") or d["id"] for d in bench["datasets"]}
     out: Dict[str, Dict[str, dict]] = {d["id"]: {} for d in bench["datasets"]}
     for ds in bench["datasets"]:
@@ -680,10 +701,16 @@ def from_cuts(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, Dict[
             if own.get("proven") or own.get("failed"):
                 continue
             record = row.get("proven") or row.get("failed")
-            got = outcomes(record, row.get("expect"))
+            got = outcomes(record, row.get("expect"), kind=bench.get("score", {}).get("kind"),
+                           failed=not bool(row.get("proven")))
             if not got:
                 continue
             seen = out[whole].get(check) or {}
+            if got["passed"] is None:
+                if row.get("failed"):
+                    seen.setdefault("unknown", {"cut": labels[ds["id"]]})
+                    out[whole][check] = seen
+                continue
             if got["passed"] > (seen.get("passed") or {}).get("count", 0):
                 seen["passed"] = {"count": got["passed"], "cut": labels[ds["id"]]}
             if got["issues"] > (seen.get("issues") or {}).get("count", 0):

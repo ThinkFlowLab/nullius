@@ -282,6 +282,40 @@ class BenchmarkPage(PageCase):
         self.assertIn("165 passed</span>", gaia)
         self.assertNotIn("passed on", gaia)
 
+    def test_old_graded_nop_records_show_the_bound_without_inventing_pass_counts(self):
+        for key, label, value, bound in (("clawmark", "No accounts", "0.0557", "0.1"),
+                                          ("osworld2", "All tasks", "0.0021", "0.01")):
+            with self.subTest(benchmark=key):
+                row = re.search(r'<th scope="row">%s<.*?</tr>' % re.escape(label), self.page_html(key), re.S).group(0)
+                self.assertIn(f'{value} ≤ {bound}</span>', row)
+                self.assertNotIn(' passed</span>', row)
+
+    def test_private_failed_proofs_keep_errors_visible_with_or_without_numeric_counts(self):
+        from nullius.standard.pages import recipe
+        original = recipe._bench_page
+        rec = {"passed": "0/2", "units": 2, "value": 0.0, "expect": {"at_most": 0.0}, "problems": []}
+
+        def private(b):
+            return original(dict(b, proven={"test_small": {"failed": {"nop": rec}}}) if b["key"] == "osworld1" else b)
+
+        with patch.object(recipe, "_bench_page", side_effect=private):
+            for counted in (False, True):
+                with self.subTest(counted=counted):
+                    if counted:
+                        rec["counts"] = {"zero": 1, "full": 0, "errored": 1, "unscored": 0}
+                    html = self.page_html("osworld1")
+                    small = re.search(r'<th scope="row">Small<.*?</tr>', html, re.S).group(0)
+                    parent = re.search(r'<th scope="row">All tasks<.*?</tr>', html, re.S).group(0)
+                    self.assertIn('not proven</span>', small)
+                    self.assertNotIn('2 passed</span>', small)
+                    if counted:
+                        self.assertIn('1 passed</span>', small)
+                        self.assertIn('1 issue</span>', small)
+                        self.assertIn('1 issue on Small</span>', parent)
+                    else:
+                        self.assertNotIn(' passed</span>', small)
+                        self.assertIn('check failed on Small</span>', parent)
+
     def test_a_benchmark_on_both_runners_opens_the_builder(self):
         self.assertEqual(self.route_case("swe-bench-verified"), "multi-route")
         html, text = self.page_html("swe-bench-verified"), self.page("swe-bench-verified")

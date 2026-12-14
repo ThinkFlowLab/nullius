@@ -75,16 +75,28 @@ class Declared(unittest.TestCase):
         # at most: the units that scored nothing, less those that ended before a score; at least: those at the full mark.
         # Each issue has one of two causes, and the bound over all of them is a verdict of its own: held here, missed below.
         self.assertEqual(prove.outcomes({"passed": "0/39", "units": 39, "value": 0.0, "expect": {"at_most": 0.0},
-                                         "problems": ["5 unit(s) ended in an error before the score"]}),
+                                         "problems": ["5 unit(s) ended in an error before the score"]}, kind="pass", failed=True),
                          {"passed": 34, "issues": 5, "scored": 0, "ended": 5, "met": True})
         self.assertEqual(prove.outcomes({"passed": "1871/2000", "units": 2000, "value": 0.9355,
                                          "expect": {"at_least": 0.93}}),
                          {"passed": 1871, "issues": 129, "scored": 129, "ended": 0, "met": True})
         self.assertEqual(prove.outcomes({"passed": "5/39", "units": 39, "value": 0.1282, "expect": {"at_most": 0.0},
-                                         "problems": ["pass rate 0.1282, expected at most 0.0"]}),
+                                         "problems": ["pass rate 0.1282, expected at most 0.0"]}, kind="pass", failed=True),
                          {"passed": 34, "issues": 5, "scored": 5, "ended": 0, "met": False})
         self.assertIsNone(prove.outcomes({"passed": "39 ids, the same twice, unique", "units": 39}))
         self.assertIsNone(prove.outcomes(None))                          # a check that counts no units has none
+
+    def test_old_records_do_not_invent_zero_scores_or_missing_error_counts(self):
+        rec = {"passed": "0/2", "units": 2, "value": 0.25, "expect": {"at_most": 0.3}}
+        got = prove.outcomes(rec, kind="score")
+        self.assertIsNone(got["passed"])
+        self.assertIsNone(got["issues"])
+        self.assertTrue(got["met"])
+        rec.update(value=0.0, expect={"at_most": 0.0}, problems=[])
+        b = {"score": {"kind": "pass"}, "datasets": [{"id": "all"}, {"id": "cut", "label": "Cut", "subset_of": "all"}]}
+        every = {"all": {"nop": {}}, "cut": {"nop": {"failed": rec}}}
+        self.assertIsNone(prove.outcomes(rec, kind="pass", failed=True)["passed"])
+        self.assertEqual(prove.from_cuts(b, every)["all"]["nop"], {"unknown": {"cut": "Cut"}})
 
     def test_a_run_still_names_the_list_it_runs(self):
         b = definitions.get("benchmark", "osworld1@044bc33")
