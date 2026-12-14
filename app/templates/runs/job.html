@@ -329,16 +329,16 @@
           {% if g.lane == 'gutter' %}
           {% set tip = {'not_asked': r.label ~ ': never asked a failure cause, so nothing to reconcile.',
                         'not_judged': g.n ~ ' ' ~ r.label ~ ' not judged yet: no record.',
-                        'gated': g.n ~ ' ' ~ r.label ~ ' read as ' ~ (g.cause or '') ~ ', below the ' ~ lanes.threshold ~ ' confidence gate: noise, counted apart and never ranked.',
+                        'gated': g.n ~ ' ' ~ r.label ~ ' read as ' ~ (judgement.cause_labels[g.cause] if g.cause else '') ~ ', below the ' ~ lanes.threshold ~ ' confidence gate: noise, counted apart and never ranked.',
                         'suggestion': g.n ~ ' ' ~ r.label ~ ' read as suggesting ' ~ (LABELS.get(g.suggests, g.suggests) or '') ~ ': no claim to test; experimental, never written back.',
                         'not_comparable': g.n ~ ' ' ~ r.label ~ ': no claim to test, and the pick names no label.'}[g.status] %}
           <div class="ll"><span class="na" data-tip="{{ tip }}">{% if STUB.get(g.status) %}<svg class="key" viewBox="0 0 16 10" aria-hidden="true">{{ KEY[STUB[g.status]]|safe }}</svg>{% endif %}{{ g.word }}{% if r.lines|length > 1 %}<b>{{ g.n }}</b>{% endif %}</span></div>
           {% else %}
           {% set side = 'a' if g.lane == 'agree' else 'd' %}
-          {% set tip = g.n ~ ' ' ~ r.label ~ ' read as ' ~ g.cause ~ ' · ' ~ g.status_label ~ '. Filters to ' ~ ('that trial.' if g.n == 1 else 'those trials.') %}
+          {% set tip = g.n ~ ' ' ~ r.label ~ ' read as ' ~ judgement.cause_labels[g.cause] ~ ' · ' ~ g.status_label ~ '. Filters to ' ~ ('that trial.' if g.n == 1 else 'those trials.') %}
           <div class="ll hl" data-o="{{ r.outcome }}" data-c="{{ g.cause }}" data-s="{{ g.status }}"><span class="cx {{ side }}{{ ' jog' if side == 'd' }}" aria-hidden="true"></span><a
             class="cn {{ side }} fx hl" href="{{ url_for('job', job_id=job.job_id, outcome=r.outcome, cause=g.cause, status=g.status) }}" data-o="{{ r.outcome }}" data-c="{{ g.cause }}" data-s="{{ g.status }}"
-            data-sl="{{ g.status_label }}" aria-label="{{ tip }}" data-tip="{{ tip }}"><i class="rg" aria-hidden="true"></i><span>{{ g.cause }}</span><b>{{ g.n }}</b></a></div>
+            data-sl="{{ g.status_label }}" aria-label="{{ tip }}" data-tip="{{ tip }}"><i class="rg" aria-hidden="true"></i><span class="small">{{ judgement.cause_labels[g.cause] }}</span><b>{{ g.n }}</b></a></div>
           {% endif %}
           {% endfor %}
         </div>
@@ -429,7 +429,7 @@
     {% if judgement and judgement.causes %}
     <div class="facet j" data-k="c"><details><summary class="fsum"><span class="k">Judge cause</span><span class="v">All</span><span class="car"><svg class="ic" aria-hidden="true"><use href="#i-chevron-down"/></svg></span></summary>
       <div class="fmenu" id="judge-filters">
-        {% for cause, n in judgement.causes %}<a class="fx" data-c="{{ cause }}" href="{{ url_for('job', job_id=job.job_id, cause=cause) }}"><span class="mono">{{ cause }}</span><b>{{ n }}</b></a>{% endfor %}
+        {% for cause, n in judgement.causes %}<a class="fx" data-c="{{ cause }}" href="{{ url_for('job', job_id=job.job_id, cause=cause) }}"><span>{{ judgement.cause_labels[cause] }}</span><b>{{ n }}</b></a>{% endfor %}
       </div></details><button class="x plain" type="button" hidden aria-label="Remove the judge cause filter"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     {% endif %}
     {% if judgement and judgement.flags %}
@@ -561,7 +561,7 @@
         {% if show_tries %}<td class="num run-retries">{% if t.n_retries %}{{ t.n_retries }}{% if job.retries %}<span class="faint">/{{ job.retries }}</span>{% endif %}{% else %}<span class="faint">0{{ '/' ~ job.retries if job.retries }}</span>{% endif %}</td>{% endif %}
         {% if show_cause %}<td>
           {%- if t.outcome == 'resolved' %}<span class="rc" data-tip="A resolved trial is never asked a failure cause"><span class="na">not asked</span></span>
-          {%- elif jr and jr.cause %}<span class="rc" data-tip="Recorded {{ t.outcome_label }}; the judge reads {{ jr.cause }}{% if status in GLYPH %} · {{ {'agree': 'Agree', 'disagree': 'Disagree', 'other': 'Cause outside the list', 'gated': 'Below threshold', 'suggestion': 'Suggested', 'not_comparable': 'Not comparable'}[status] }}{% endif %}"><svg class="kg" viewBox="0 0 22 14" aria-hidden="true">{{ (GLYPH.get(status) or GLYPH['agree'])|safe }}</svg><span class="ctag">{{ jr.cause }}</span></span>
+          {%- elif jr and jr.cause %}<span class="rc" data-tip="Recorded {{ t.outcome_label }}; the judge reads {{ judgement.cause_labels[jr.cause] }}{% if status in GLYPH %} · {{ {'agree': 'Agree', 'disagree': 'Disagree', 'other': 'Cause outside the list', 'gated': 'Below threshold', 'suggestion': 'Suggested', 'not_comparable': 'Not comparable'}[status] }}{% endif %}"><svg class="kg" viewBox="0 0 22 14" aria-hidden="true">{{ (GLYPH.get(status) or GLYPH['agree'])|safe }}</svg><span class="ctag small">{{ judgement.cause_labels[jr.cause] }}</span></span>
           {%- else %}<span class="rc"><span class="na">not judged</span></span>{% endif %}
           {%- if show_flags and jr %}{{ slots(jr, ' nf') }}{% endif %}</td>{% endif %}
         {% if show_flags %}<td class="c-flags">{% if jr %}{{ slots(jr, '') }}{% endif %}</td>{% endif %}

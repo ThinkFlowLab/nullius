@@ -380,7 +380,7 @@ def job_summary(job) -> dict:
     per trial (`by_trial`) so a chip's count is exactly the rows its filter
     shows. `flag_ids` is every flag in the vocabulary's order - a flag's
     number on the page is its place here, raised or not - `flag_labels`
-    their names, and `lanes` is
+    and `cause_labels` their names, and `lanes` is
     the board's record -> judge lanes (`nullius.judge.lanes`), whose status
     for each trial is also in `by_trial`."""
     d, uid, old = store.home(), job_key(job), old_of(job)
@@ -411,7 +411,8 @@ def job_summary(job) -> dict:
             "flags": sorted(raised.items(), key=lambda kv: (-kv[1], kv[0])), "by_trial": by_trial,
             "truncation": store.truncation_report(d, uid, old=old) if judged else None,
             "unresolved": sum(1 for t in job.trials if t.outcome != "resolved"),
-            "flag_ids": flag_ids, "flag_labels": {q: Q.label_of(q) for q in flag_ids}, "lanes": board, "llm": _llm_count(d, job)}
+            "flag_ids": flag_ids, "flag_labels": {q: Q.label_of(q) for q in flag_ids},
+            "cause_labels": {c: Q.choice_label(c) for c in causes}, "lanes": board, "llm": _llm_count(d, job)}
 
 
 def _llm_count(d, job) -> dict:
