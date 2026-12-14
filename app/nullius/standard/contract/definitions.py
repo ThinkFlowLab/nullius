@@ -351,7 +351,7 @@ def offers_of(d: dict) -> List[str]:
     runs it. A Module, the ports of its kind."""
     if d.get("_kind") == "module" or str(d.get("schema", "")) == KINDS["module"]["schema"]:
         return [p for p in ports.PORTS if ports.family(p) == "module" and p.split(".", 1)[1].split("/")[0] == d.get("kind")]
-    st = d.get("start") or {}
+    st = d.get("start") if isinstance(d.get("start"), dict) else {}
     way = "acp" if "acp" in st else "cli" if "command" in st else None
     if way is None:
         return []
@@ -363,7 +363,7 @@ def offers_of(d: dict) -> List[str]:
 
 def _lacks(d: dict) -> List[str]:
     """``lacks``: for a way its start names, the agent ports that way cannot be given, as its own code shows."""
-    lacks, st = d.get("lacks"), d.get("start") or {}
+    lacks, st = d.get("lacks"), d.get("start") if isinstance(d.get("start"), dict) else {}
     if lacks is None:
         return []
     has = {"acp": "acp" in st, "cli": "command" in st}
@@ -2110,7 +2110,7 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append(f"datasets[{i}].environment: one of environments ({', '.join(envs) or 'none declared'})")
         if d.get("proven") is not None and not isinstance(d.get("proven"), dict):
             bad.append("proven: an object, per dataset, written by cli prove")
-    elif kind == "agent" and "driver" in (d.get("start") or {}):
+    elif kind == "agent" and isinstance(d.get("start"), dict) and "driver" in d["start"]:
         bad += _driver_agent(d)
     elif kind == "agent":
         if "prepare_image" in d:
@@ -2119,7 +2119,7 @@ def problems(d: dict, kind: str) -> List[str]:
             bad += ["prepare." + p for p in step_problems(d["prepare"], collect=False)]
             if isinstance(d["prepare"], dict):
                 bad += _command("prepare.run", d["prepare"].get("run"), {"here", "install"})
-        st = d.get("start") or {}
+        st = d.get("start") if isinstance(d.get("start"), dict) else {}
         if "acp" not in st and "command" not in st:
             bad.append("start: acp, command (its own CLI), or both")
         if "acp" in st:
@@ -2155,7 +2155,7 @@ def problems(d: dict, kind: str) -> List[str]:
     else:
         if not _KEY.match(str(d.get("kind", ""))):
             bad.append("kind: what kind of Module (memory, ...)")
-        bad += _command("start.command", (d.get("start") or {}).get("command"), {"here", "install"})
+        bad += _command("start.command", (d.get("start") if isinstance(d.get("start"), dict) else {}).get("command"), {"here", "install"})
         bad += _proven(d)
         bad += _install(d)
         bad += _env(d.get("env"))
@@ -2318,7 +2318,7 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
     bad = [f"{said(kind)} {key}: {p}" for p in found]
     if isinstance(d, dict) and d.get("key") != key:
         bad.append(f"{said(kind)} {key}: key {d.get('key')!r} is not its folder's name")
-    if kind == "agent" and isinstance(d, dict) and "driver" in (d.get("start") or {}):
+    if kind == "agent" and isinstance(d, dict) and isinstance(d.get("start"), dict) and "driver" in d["start"]:
         bad.append(f"{said(kind)} {key}: start.driver: only an entry of a benchmark's {AGENTS_FILE}")
     if bad:
         return None, bad
