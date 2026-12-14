@@ -187,7 +187,7 @@ def _first_line(text: str, width: int = 96) -> str:
 def _latency_lines(latency: dict) -> list:
     """A trial's or a job's latency as the pages' Latency table says it, under its name: a line a measure, indented
     as its row is; none when no call was timed."""
-    rows = [f"    {'  ' * depth}{label}: {x['n']} call{'' if x['n'] == 1 else 's'} · mean {parse.lasted(x['mean'])} · "
+    rows = [f"    {'  ' * depth}{label}: {parse.count(x['n'])} call{'' if x['n'] == 1 else 's'} · mean {parse.lasted(x['mean'])} · "
             f"p50 {parse.lasted(x['p50'])} · p99 {parse.lasted(x['p99'])}" for key, label, depth in parse.LATENCY if (x := latency.get(key))]
     return ["  latency:", *rows] if rows else []
 
@@ -199,7 +199,7 @@ def _role_lines(rows: list) -> list:
     for r in rows:
         timed = "".join(f" · mean {name} {NO_VALUE if r[key] is None else parse.lasted(r[key])}"        # no call took it: its cell's dash
                         for key, name in (("ttft", "TTFT"), ("duration", "duration")))
-        out.append(f"    {'  ' * r['depth']}{r['label']}: {r['calls']} call{'' if r['calls'] == 1 else 's'} · input {r['input']} · "
+        out.append(f"    {'  ' * r['depth']}{r['label']}: {parse.count(r['calls'])} call{'' if r['calls'] == 1 else 's'} · input {r['input']} · "
                    f"output {r['output']} · cost {NO_VALUE if r['cost_usd'] is None else '$%.4f' % r['cost_usd']}{timed}")
     return out
 
