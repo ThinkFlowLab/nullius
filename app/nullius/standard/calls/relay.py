@@ -410,6 +410,8 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
             got = json.loads(body)
         except ValueError:
             return {}
+        if not isinstance(got, dict):            # a list (a rerank server's), a number, null: no reply to read
+            return {}
         if "choices" in got:
             m = ((got.get("choices") or [{}])[0].get("message")) or {}
             calls = [{"name": (c.get("function") or {}).get("name"), "arguments": _cut((c.get("function") or {}).get("arguments"), limit)}

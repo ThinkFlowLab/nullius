@@ -18,7 +18,7 @@
     "For non-commercial use (CC BY-NC 4.0)."
   ],
   "upstream_limitations": [
-    "Journalist task 5 never gets its day-2 database update: the container has no sqlite3.",
+    "Journalist tasks 4 and 5 never get their day-2 database update: the container has no sqlite3.",
     "4 product management tasks (1, 3, 5, 7) have checkers that read Office files with packages ClawMark does not install: they find nothing in them.",
     "The container image installs mcporter, the Notion server, caldav, Whisper and PyMuPDF at their latest versions: an image built later can differ.",
     "An agent that does nothing scores 0.06 on the 3 tasks without accounts: some checkers pass when a file or a draft is left unchanged.",

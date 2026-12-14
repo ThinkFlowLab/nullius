@@ -220,13 +220,15 @@ class RunsByLaunch(unittest.TestCase):
 
     def test_a_run_ended_before_its_job_was_written_reads_its_own_state(self):
         """Stopped while its base image was made, or its part died there and the run was stopped at its question:
-        the job's folder holds no job. "not in this workspace" stays for a folder elsewhere, or one holding a job."""
+        the job's folder holds no job. Stopped before it made one: no folder, and no look read its feed. "not in this
+        workspace" stays for a job written, its folder elsewhere, or one holding a job."""
         from nullius import progress
         plan = execution.Plan(name="nop-0919", script="", runner="standard", jobs=[{"name": f"nop-0919-{c}", "agent": c} for c in ("nop", "oracle")],
                               parts=[{"id": c, "label": c, "script": "true"} for c in ("nop", "oracle")])
         died = {"part": 1, "ends": {"nop": {"rc": 137, "at": 2.0, "label": "nop"}}}
-        for record, folder, says in (({}, "progress", "stopped"), (died, "progress", "failed"),
-                                     ({}, None, "not in this workspace"), ({}, "job", "not in this workspace")):
+        fed = {"feeds": {"nop-0919-nop": 812}}
+        for record, folder, says in (({}, "progress", "stopped"), (died, "progress", "failed"), ({}, None, "stopped"),
+                                     (fed, None, "not in this workspace"), ({}, "job", "not in this workspace")):
             with self.subTest(says, folder=folder), tempfile.TemporaryDirectory() as root:
                 ex = execution.Execution(plan, root=root, record={"id": "r4", "state": "stopped", "launched": "nop", "started": 1.0,
                                                                    "finished": 2.0, **record})
@@ -243,7 +245,9 @@ class RunsByLaunch(unittest.TestCase):
                 block = next(b for b in blocks(html) if 'data-launch="run:r4"' in b)
                 self.assertIn(f'<span class="la-state {says.replace(" ", "-")}">', block)
                 self.assertIn(f"Task checks incomplete: nop {says}, oracle not run.", text_of(block))
-                if folder == "progress":
+                if says == "not in this workspace":
+                    self.assertNotIn('<a href="/job/nop-0919-nop?workspace=active">Open', block)
+                else:
                     self.assertIn('<a href="/job/nop-0919-nop?workspace=active">Open', block)
                     self.assertIn(f'id="execution-state">{says}</span>', page)
 
