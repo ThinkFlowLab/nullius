@@ -3,18 +3,22 @@ server ``browser`` on a Unix socket, which the session reaches through ``compute
 
 The browser is the pinned Playwright MCP (``playwright``), a child over stdio. The layer is the only server the agent
 sees, and it denies by default: ``tools/list`` shows the tools of ``ALLOWED`` alone (open an address, look at the page,
-click, type, press a key, go back), with the child's own names and schemas, and a call to any other name is refused
-without reaching the child; so is a ``browser_navigate`` to anything but an http or https address, such as a
-``javascript:`` one, which would run script in the page. One call reaches the child at a time,
-under the layer's own request ids. Each tool call is one line of the call log: ``{tool, start, end, isError}``.
+click, type, press a key, go back, choose an option, answer a dialog, wait, list, select and close tabs), with the
+child's own names and schemas, and a call to any other name is refused without reaching the child; so is a
+``browser_navigate`` to anything but an http or https address, such as a ``javascript:`` one, which would run script in
+the page, and a ``browser_tabs`` call that opens a tab or names an address or another context: its shown schema has no
+``new`` action and no ``url`` or ``isolatedContext``, and a child whose ``browser_tabs`` cannot be shown so fails the
+handshake. One call reaches the child at a time, under the layer's own request ids. Each tool call is one line of the
+call log: ``{tool, start, end, isError}``.
 
-The caller names a step budget, a whole number of steps, or none. ``ALLOWED`` says whether each tool acts or reads; an
-acting call the layer accepts is one step, whether the child then answers, succeeds or fails, and a call the layer
-refuses takes none. With a budget, ``initialize``'s ``instructions`` say it, every acting answer gets one more content
-item, ``{"steps_left": n}``, after the child's own, and once the steps are used up every acting call, whatever its
-arguments, is refused before the child and counted in ``Browser.past``, while a reading call is still answered. Given a
-path, the layer rewrites the progress file there whole at each change: ``{steps, steps_limit, ended}``, ``ended`` being
-``steps`` once the call that took the last step has been answered. Without a budget no answer changes.
+The caller names a step budget, a whole number of steps, or none. ``ALLOWED`` says whether each tool acts or reads, or
+for ``browser_tabs`` each action (``ByAction``); an acting call the layer accepts is one step, whether the child then
+answers, succeeds or fails, and a call the layer refuses takes none. With a budget, ``initialize``'s ``instructions``
+say it, every acting answer gets one more content item, ``{"steps_left": n}``, after the child's own, and once the
+steps are used up every acting call, whatever its arguments, is refused before the child and counted in
+``Browser.past``, while a reading call is still answered. Given a path, the layer rewrites the progress file there
+whole at each change: ``{steps, steps_limit, ended}``, ``ended`` being ``steps`` once the call that took the last step
+has been answered. Without a budget no answer changes.
 
 The caller names the credential the browser gives one origin when that origin asks for it (a kit's identity of its
 unit's browser, or none); it reaches the child in a configuration file of the unit's folder, never on its command line,
@@ -60,13 +64,29 @@ from nullius.standard.requirements.network_requirements import machine_addresses
 
 NAME = "browser"
 ACTS, READS = "acts", "reads"
-ALLOWED = {"browser_navigate": ACTS, "browser_snapshot": READS, "browser_click": ACTS, "browser_type": ACTS,
-           "browser_press_key": ACTS, "browser_navigate_back": ACTS}
-if any(kind not in (ACTS, READS) for kind in ALLOWED.values()):
-    raise ImportError("every allowed browser tool either acts or reads")
+
+
+@dataclass(frozen=True)
+class ByAction:
+    """A tool whose ``action`` argument says whether a call acts or reads (``kinds``), offered for the actions of
+    ``offered`` alone and never with an argument of ``without``; ``tools/list`` shows it trimmed so."""
+    kinds: Mapping[str, str]
+    offered: tuple[str, ...]
+    without: tuple[str, ...]
+
+
+ALLOWED: dict[str, str | ByAction] = {
+    "browser_navigate": ACTS, "browser_snapshot": READS, "browser_click": ACTS, "browser_type": ACTS,
+    "browser_press_key": ACTS, "browser_navigate_back": ACTS, "browser_select_option": ACTS,
+    "browser_handle_dialog": ACTS, "browser_wait_for": READS,
+    "browser_tabs": ByAction({"list": READS, "select": ACTS, "close": ACTS, "new": ACTS}, ("list", "select", "close"),
+                             ("url", "isolatedContext"))}
+if any(k not in (ACTS, READS) if isinstance(k, str)
+       else not set(k.kinds.values()) <= {ACTS, READS} or not set(k.offered) <= set(k.kinds) for k in ALLOWED.values()):
+    raise ImportError("every allowed browser tool, and every action it is offered for, either acts or reads")
 WEB = ("http://", "https://")
 LINE_BYTES = port.LINE_BYTES
-CALL_SECONDS = 90                                    # above Playwright's own 60 s navigation timeout
+CALL_SECONDS = 90                                    # above Playwright's own 60 s navigation and 30 s wait caps
 CLOSE_SECONDS = 10
 GONE = object()                                      # the child's output ended
 OVER = object()                                      # a line of the child's over LINE_BYTES
@@ -238,6 +258,41 @@ def playwright(install: str, folder: str, credential: Optional[Credential],
 def failed(text: str) -> dict:
     """A failed result of the layer's own."""
     return {"result": {"content": [{"type": "text", "text": text}], "isError": True}}
+
+
+def kind_of(k: str | ByAction, arguments: object) -> Optional[str]:
+    """Whether a call with ``arguments`` of a tool of kind ``k`` acts or reads; None for an action it does not know."""
+    if isinstance(k, str):
+        return k
+    action = arguments.get("action") if isinstance(arguments, dict) else None
+    return k.kinds.get(action) if isinstance(action, str) else None
+
+
+def refusal(name: str, k: str | ByAction, arguments: object) -> Optional[str]:
+    """Why a call of ``name`` with ``arguments`` is not offered, or None when it is."""
+    if isinstance(k, str) or (isinstance(arguments, dict) and arguments.get("action") in k.offered
+                              and not any(a in arguments for a in k.without)):
+        return None
+    return (f"{name} takes the action {', '.join(k.offered[:-1])} or {k.offered[-1]} and neither "
+            f"{' nor '.join(k.without)}: {', '.join(a for a in k.kinds if a not in k.offered)} is not offered")
+
+
+def trimmed(tool: dict, k: ByAction) -> dict:
+    """``tool`` as ``tools/list`` shows it: its ``action`` enum the offered actions alone, in its order, without the
+    properties of ``k.without``; ChildError when its schema is not shaped so."""
+    schema = tool.get("inputSchema")
+    props = schema.get("properties") if isinstance(schema, dict) else None
+    action = props.get("action") if isinstance(props, dict) else None
+    enum = action.get("enum") if isinstance(action, dict) else None
+    required = schema.get("required", []) if isinstance(schema, dict) else None
+    if not isinstance(enum, list) or not set(k.offered) <= set(enum) or not isinstance(required, list) \
+            or any(a in required for a in k.without):
+        raise ChildError(f"the browser's server's {tool.get('name')} has no action enum of {', '.join(k.offered)} "
+                         f"with {', '.join(k.without)} optional: {json.dumps(schema)[:300]}")
+    assert isinstance(schema, dict) and isinstance(props, dict) and isinstance(action, dict)
+    shown = {n: {**action, "enum": [a for a in enum if a in k.offered]} if n == "action" else p
+             for n, p in props.items() if n not in k.without}
+    return {**tool, "inputSchema": {**schema, "properties": shown}}
 
 
 def web_address(url: object) -> Optional[str]:
@@ -425,7 +480,7 @@ class Browser:
             raise ValueError(f"a step budget is a whole number of steps from 1, not {steps!r}")
         if progress is not None and steps is None:
             raise ValueError("a progress file needs a step budget")
-        self.allowed: Mapping[str, str] = ALLOWED
+        self.allowed: Mapping[str, str | ByAction] = ALLOWED
         self.call_seconds, self.lock = call_seconds, threading.Lock()
         self.steps, self.progress = steps, progress
         self.counted = threading.Lock()              # the counts and the progress file; never held across a call
@@ -466,18 +521,32 @@ class Browser:
         missing = sorted(set(self.allowed) - {t["name"] for t in shown})
         if missing:
             raise ChildError(f"the browser's server has no {', '.join(missing)}")
-        return shown
+        return [t if isinstance(k := self.allowed[t["name"]], str) else trimmed(t, k) for t in shown]
+
+    def _tools(self, kind: str) -> str:
+        """The allowed tools, and a tool's offered actions, of ``kind``, for the layer's messages."""
+        named = []
+        for name, k in self.allowed.items():
+            actions = [] if isinstance(k, str) else [a for a in k.offered if k.kinds[a] == kind]
+            if k == kind or actions:
+                named.append(name + (f" to {' or '.join(actions)}" if actions else ""))
+        return ", ".join(named)
 
     def instructions(self) -> str:
-        acting = ", ".join(t for t, kind in self.allowed.items() if kind == ACTS)
-        reading = ", ".join(t for t, kind in self.allowed.items() if kind == READS)
+        acting, reading = self._tools(ACTS), self._tools(READS)
         return (f"There are {self.steps} steps in all. Each call of {acting} is one step, whether it succeeds or "
-                f"fails, and its answer ends with steps_left. {reading} takes no step. Once the steps are used up, "
-                f"every call that takes a step is refused, and {reading} is still answered.")
+                f"fails, and its answer ends with steps_left. {reading} take no step. Once the steps are used up, "
+                f"every call that takes a step is refused, and {reading} are still answered.")
 
     def call(self, name: str, arguments: object) -> dict:
         """The child's ``result`` or ``error`` for one allowed call, or a failed result of the layer's own."""
-        acting = self.steps is not None and self.allowed[name] == ACTS
+        k = self.allowed[name]
+        acting = self.steps is not None and kind_of(k, arguments) == ACTS
+        refused = refusal(name, k, arguments)
+        if refused is not None:
+            if acting and self._count_past():
+                return self._used_up()
+            return failed(refused)
         if name == "browser_navigate":
             url = web_address(arguments.get("url") if isinstance(arguments, dict) else None)
             if url is None:
@@ -512,7 +581,7 @@ class Browser:
 
     def _used_up(self) -> dict:
         return failed("the steps are used up: no call that takes a step is taken any more; "
-                      + ", ".join(t for t, kind in self.allowed.items() if kind == READS) + " still answers")
+                      + self._tools(READS) + " still answer")
 
     def _count_past(self) -> bool:
         """Whether the steps are used up, an acting call then counted past without a step."""

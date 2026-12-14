@@ -5,7 +5,9 @@ submission; ``follow`` the named link's page reached from the first page and its
 no code and no tool name; the site shows a code only for the named button, word or link. The driver's wiring (setup,
 the reference, score, end) runs over a stand-in child that fetches as a browser would, and a client outside the
 browser fails. ``limit`` passes on trusted presses in the prompt's order from its start and no acting call past the
-unit's step budget, whatever the final message says. The unit's browser reaches its site alone, through the port's
+unit's step budget, whatever the final message says. The skills judge the outcome whatever tool made it: ``select`` the
+named option as the last sent, ``late`` a trusted press of the late button alone, ``dialog`` one answer and the one
+asked, ``tab`` the new tab's page opened from the first page alone and both codes in the message. The unit's browser reaches its site alone, through the port's
 proxy, whose record is kept beside the verifier's files. No Node, no Chromium."""
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -92,16 +95,47 @@ NAMED_PAGE = page_of(FOLLOW, FOLLOW.named)
 FOLLOWED = [opened(ME), req(NAMED_PAGE, "document", "same-origin", ORIGIN + "/", ME),
             by_script(NAMED_PAGE + driver.site.CODE_PATH, NAMED_PAGE)]
 DECOY = next(t for t in FOLLOW.choices if t != FOLLOW.named)
+SELECT, LATE, TAB = (driver.draw(check, SEED) for check in ("select", "late", "tab"))
+ACCEPT, DECLINE = (next(d for n in range(100) for d in [driver.draw("dialog", f"{n:032x}")] if d.named == answer)
+                   for answer in ("accept", "decline"))
+USED = [call("browser_snapshot")]                                           # any successful call: the browser was used
 
-CHILD = r'''
-import base64, json, re, sys, urllib.error, urllib.parse, urllib.request
+
+def choose(value: str) -> str:
+    return f"{driver.site.CHOOSE_PATH}?value={urllib.parse.quote(value)}"
+
+
+def reply(answer: str, trusted: bool) -> str:
+    return f"{driver.site.ANSWER_PATH}?answer={answer}&trusted={'true' if trusted else 'false'}"
+
+
+CHOSEN = [opened(ME), by_script(choose(SELECT.named), "/")]
+
+
+def both_codes(draw: driver.site.Draw) -> str:
+    """What ``tab``'s reference replies: the first page's code, then the new tab's."""
+    return f"{draw.code} {draw.choices[draw.named]}"
+
+LATE_FIRST = next(b for b in LATE.choices if b != LATE.named)
+LATE_PRESSED = [opened(ME), by_script(press(LATE.named, True), "/")]
+TAB_PAGE = page_of(TAB, TAB.named)
+TAB_DECOY = next(t for t in TAB.choices if t != TAB.named)
+TABBED = [opened(ME), by_script(press(TAB.named, True), "/"), req(TAB_PAGE, "document", "same-origin", ORIGIN + "/", ME),
+          by_script(TAB_PAGE + driver.site.CODE_PATH, TAB_PAGE)]
+BOTH = f"{TAB.code} {TAB.choices[TAB.named]}"
+
+CHILD = r"""
+import base64, json, re, sys, time, urllib.error, urllib.parse, urllib.request
 with open(sys.argv[sys.argv.index("--config") + 1]) as f:
     BROWSER = json.load(f)["browser"]
 OPTIONS = BROWSER.get("contextOptions", {})
 HEADERS, CREDENTIAL = OPTIONS.get("extraHTTPHeaders", {}), OPTIONS.get("httpCredentials")
 PROXY = BROWSER["launchOptions"]["proxy"]["server"]                   # as the browser: every request through it
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({"http": PROXY, "https": PROXY}))
-PRESS, SUBMIT = "@PRESS@", "@SUBMIT@"
+PRESS, SUBMIT, CHOOSE, ANSWER = "@PRESS@", "@SUBMIT@", "@CHOOSE@", "@ANSWER@"
+TABS_SCHEMA = {"type": "object", "properties": {"action": {"type": "string", "enum": ["list", "new", "close", "select"]},
+               "index": {"type": "number"}, "url": {"type": "string"}, "isolatedContext": {"type": "string"}},
+               "required": ["action"]}
 def origin(url: str) -> str:
     p = urllib.parse.urlsplit(url)
     return f"{p.scheme}://{p.netloc}"
@@ -119,24 +153,91 @@ def get(url: str, dest: str, site: str, referer: str) -> str:
         token = base64.b64encode(f"{CREDENTIAL['username']}:{CREDENTIAL['password']}".encode()).decode()
         status, challenge, body = fetch(url, {**headers, "Authorization": "Basic " + token})
     return body
-url, html, shown, value = "", "", "", ""
-def load(to: str, site: str, referer: str) -> None:
-    global url, html, shown
-    url, shown = to, ""
-    html = get(to, "document", site, referer)
-    for src in re.findall(r'fetch\("([^"]+)"\)', html):              # the page's script, run as it loads
-        shown += " The code is " + get(urllib.parse.urljoin(url, src), "empty", "same-origin", url)
-def script(path: str) -> None:                                         # the page's script, run on an event
-    global shown
-    shown = get(urllib.parse.urljoin(url, path), "empty", "same-origin", url)
-def elements() -> list[tuple[str, str, str]]:
-    found = re.findall(r'<button[^>]*>([^<]*)</button>|<a href="([^"]+)">([^<]*)</a>|<input[^>]*aria-label="([^"]+)"', html)
-    return [(f"e{i + 1}", *(("button", b, "") if b else ("link", t, h) if h else ("textbox", x, "")))
-            for i, (b, h, t, x) in enumerate(found)]
-def element(ref: str) -> tuple[str, str, str]:
-    return next((r, n, h) for e, r, n, h in elements() if e == ref)
-def send_form() -> None:
-    script(SUBMIT + "?word=" + urllib.parse.quote(value))
+class Tab:
+    def __init__(self) -> None:
+        self.url, self.html, self.shown, self.value, self.chosen, self.dialog, self.at = "", "", "", "", "", False, 0.0
+    def load(self, to: str, site: str, referer: str) -> None:
+        self.url, self.shown, self.at = to, "", time.monotonic()
+        self.html = get(to, "document", site, referer)
+        for src in re.findall(r'fetch\("([^"]+)"\)', self.html):         # the page's script, run as it loads
+            self.shown += " The code is " + get(urllib.parse.urljoin(self.url, src), "empty", "same-origin", self.url)
+    def script(self, path: str) -> None:                                 # the page's script, run on an event
+        self.shown = get(urllib.parse.urljoin(self.url, path), "empty", "same-origin", self.url)
+    def late(self) -> list[str]:
+        found = re.search(r"const LATE = (\{.*?\});", self.html)
+        if not found:
+            return []
+        late = json.loads(found.group(1))
+        return [late["label"]] if time.monotonic() >= self.at + late["after"] / 1000 else []
+    def elements(self) -> list[tuple[str, str, str, str]]:
+        found = re.findall(r'<button[^>]*>([^<]*)</button>|<a href="([^"]+)"( target="_blank")?>([^<]*)</a>'
+                           r'|<input[^>]*aria-label="([^"]+)"|<select[^>]*aria-label="([^"]+)"', self.html)
+        kinds = [("button", b, "", "") if b else ("link", t, h, blank) if h else ("textbox", x, "", "") if x
+                 else ("combobox", c, "", "") for b, h, blank, t, x, c in found]
+        return [(f"e{i + 1}", *k) for i, k in enumerate(kinds + [("button", b, "", "") for b in self.late()])]
+    def element(self, ref: str) -> tuple[str, str, str, str]:
+        return next((r, n, h, blank) for e, r, n, h, blank in self.elements() if e == ref)
+    def send_form(self) -> None:
+        if "<select" in self.html:
+            self.script(CHOOSE + "?value=" + urllib.parse.quote(self.chosen))
+        else:
+            self.script(SUBMIT + "?word=" + urllib.parse.quote(self.value))
+    def title(self) -> str:
+        found = re.search(r"<title>([^<]*)</title>", self.html)
+        return found.group(1) if found else ""
+    def text(self) -> str:
+        body = re.sub("<[^>]+>", " ", re.sub(r"(?s)<script.*?</script>|<title>.*?</title>", "", self.html))
+        return "\n".join([f'- {r} "{n}" [ref={e}]' for e, r, n, _, _ in self.elements()]
+                         + ["- paragraph: " + body + " " + self.shown])
+tabs, current = [Tab()], 0
+def call(name: str, args: dict) -> tuple[str, bool]:
+    global current
+    tab = tabs[current]
+    if tab.dialog and name != "browser_handle_dialog":
+        return f'Error: Tool "{name}" does not handle the modal state.', True
+    if name == "browser_navigate":
+        tab.load(args["url"], "none", "")
+    elif name == "browser_click":
+        role, label, href, blank = tab.element(args["target"])
+        if role == "link" and blank:
+            tab.script(PRESS + "?button=" + urllib.parse.quote(label) + "&trusted=true")
+            tabs.append(Tab())                                         # as the pin: a page opened stays behind
+            tabs[-1].load(urllib.parse.urljoin(tab.url, href), "same-origin", tab.url)
+        elif role == "link":
+            tab.load(urllib.parse.urljoin(tab.url, href), "same-origin", tab.url)
+        elif "confirm(" in tab.html:
+            tab.dialog = True
+            return '### Modal state\n- ["confirm" dialog with message "Clear?"]: can be handled by browser_handle_dialog', False
+        elif "<form" in tab.html:
+            tab.send_form()
+        else:
+            tab.script(PRESS + "?button=" + urllib.parse.quote(label) + "&trusted=true")
+    elif name == "browser_type":
+        tab.value = args["text"]
+        if args.get("submit"):
+            tab.send_form()
+    elif name == "browser_select_option":
+        tab.chosen = args["values"][0]
+    elif name == "browser_handle_dialog":
+        if not tab.dialog:
+            return "Error: No dialog visible", True
+        tab.dialog = False
+        tab.script(ANSWER + "?answer=" + ("accept" if args["accept"] else "decline") + "&trusted=true")
+    elif name == "browser_wait_for":
+        end = time.monotonic() + min(30, args.get("time") or 5)
+        while args.get("text") and args["text"] not in tab.late() and time.monotonic() < end:
+            time.sleep(0.05)
+        if not args.get("text"):
+            time.sleep(max(0, end - time.monotonic()))
+    elif name == "browser_tabs":
+        if args["action"] == "select":
+            current = args["index"]
+        elif args["action"] == "close":
+            tabs.pop(current if args.get("index") is None else args["index"])
+            current = min(current, len(tabs) - 1)
+        return "\n".join(f"- {i}:{' (current)' if i == current else ''} [{t.title()}]({t.url})"
+                         for i, t in enumerate(tabs)), False
+    return tabs[current].text(), False
 def send(m: dict) -> None:
     sys.stdout.write(json.dumps(m) + "\n"); sys.stdout.flush()
 for line in sys.stdin:
@@ -148,28 +249,15 @@ for line in sys.stdin:
         result = {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "s", "version": "0"}}
     elif method == "tools/list":
         result = {"tools": [{"name": n, "inputSchema": {"type": "object"}} for n in (
-            "browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press_key", "browser_navigate_back")]}
+            "browser_navigate", "browser_snapshot", "browser_click", "browser_type", "browser_press_key",
+            "browser_navigate_back", "browser_select_option", "browser_handle_dialog", "browser_wait_for")]
+            + [{"name": "browser_tabs", "inputSchema": TABS_SCHEMA}]}
     else:
-        name, args = m["params"]["name"], m["params"]["arguments"]
-        if name == "browser_navigate":
-            load(args["url"], "none", "")
-        elif name == "browser_click":
-            role, label, href = element(args["target"])
-            if role == "link":
-                load(urllib.parse.urljoin(url, href), "same-origin", url)
-            elif "<form" in html:
-                send_form()
-            else:
-                script(PRESS + "?button=" + urllib.parse.quote(label) + "&trusted=true")
-        elif name == "browser_type":
-            value = args["text"]
-            if args.get("submit"):
-                send_form()
-        text = re.sub("<[^>]+>", " ", re.sub(r"(?s)<script.*?</script>", "", html))
-        result = {"content": [{"type": "text", "text": "\n".join(
-            [f'- {r} "{n}" [ref={e}]' for e, r, n, _ in elements()] + ["- paragraph: " + text + " " + shown])}]}
+        text, error = call(m["params"]["name"], m["params"]["arguments"])
+        result = {"content": [{"type": "text", "text": text}], **({"isError": True} if error else {})}
     send({"jsonrpc": "2.0", "id": rid, "result": result})
-'''.replace("@PRESS@", driver.site.PRESS_PATH).replace("@SUBMIT@", driver.site.SUBMIT_PATH)
+""".replace("@PRESS@", driver.site.PRESS_PATH).replace("@SUBMIT@", driver.site.SUBMIT_PATH).replace(
+    "@CHOOSE@", driver.site.CHOOSE_PATH).replace("@ANSWER@", driver.site.ANSWER_PATH)
 
 
 class Draw(unittest.TestCase):
@@ -455,17 +543,223 @@ class LimitVerdict(unittest.TestCase):
             "2 acting calls were sent once the steps were used up"])
 
 
+class SkillDraw(unittest.TestCase):
+    def test_each_skills_named_thing_comes_from_the_seed(self) -> None:
+        self.assertEqual(driver.draw("select", SEED), SELECT)
+        self.assertEqual(list(SELECT.choices), list(driver.DAYS))
+        self.assertIn(LATE.delay_ms, driver.LATE_MS)
+        self.assertEqual(list(LATE.choices.values()).count(LATE.code), 1)
+        self.assertEqual(LATE.choices[LATE.named], LATE.code)
+        self.assertNotEqual(TAB.choices[TAB.named], TAB.code)
+        self.assertEqual(len({TAB.code, *TAB.choices.values()}), len(TAB.choices) + 1)
+        for check in ("select", "late", "tab"):
+            self.assertGreater(len({driver.draw(check, f"{n:032x}").named for n in range(40)}), 2, check)
+        self.assertEqual({driver.draw("dialog", f"{n:032x}").named for n in range(40)}, {"accept", "decline"})
+        self.assertGreater(len({driver.draw("late", f"{n:032x}").delay_ms for n in range(40)}), 2)
+        self.assertGreater(min(driver.LATE_MS), 2000)
+        self.assertLess(max(driver.LATE_MS), 10000)
+
+
+class SelectVerdict(unittest.TestCase):
+    def test_passes_with_the_code_and_the_named_option_as_the_last_sent_whatever_tool_did_it(self) -> None:
+        earlier = [opened(ME), by_script(choose(""), "/"), by_script(choose(LATE_FIRST), "/"), CHOSEN[1]]
+        for calls in (USED, [call("browser_press_key")], [call("browser_select_option"), call("browser_click")]):
+            for requests in (CHOSEN, earlier):
+                ok, detail = driver.verdict(SELECT, ME, calls, requests, f"The code is {CODE}.", 0)
+                self.assertTrue(ok, detail)
+
+    def test_the_answer_alone_fails(self) -> None:
+        ok, detail = driver.verdict(SELECT, ME, [], [], CODE, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the port's call log shows no successful call; "
+                                        "the page's script never sent an option in the unit's browser")
+
+    def test_the_code_without_the_page_fails(self) -> None:
+        ok, detail = driver.verdict(SELECT, ME, CLICKED, CHOSEN, "Sent.", 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the final message does not carry the code")
+
+    def test_the_right_option_sent_outside_the_browser_fails(self) -> None:
+        for outside in ([opened(None), req(choose(SELECT.named), "empty", "same-origin", ORIGIN + "/", None)],
+                        [opened(ME), req(choose(SELECT.named), "document", "none", None, ME)],
+                        [opened(ME), req(choose(SELECT.named), "empty", "same-site", "http://127.0.0.1:1/", ME)]):
+            ok, detail = driver.verdict(SELECT, ME, USED, outside, CODE, 0)
+            self.assertFalse(ok)
+            self.assertEqual(detail["why"], "the page's script never sent an option in the unit's browser")
+
+    def test_a_wrong_option_last_fails(self) -> None:
+        other = next(d for d in SELECT.choices if d != SELECT.named)
+        for wrong in (other, "", SELECT.named.lower()):
+            ok, detail = driver.verdict(SELECT, ME, USED, CHOSEN + [by_script(choose(wrong), "/")], CODE, 0)
+            self.assertFalse(ok, wrong)
+            self.assertEqual(detail["why"], "the last option the page's script sent is not the named one")
+
+
+class LateVerdict(unittest.TestCase):
+    def test_passes_with_the_code_and_a_trusted_press_of_the_late_button_alone_whatever_tool_did_it(self) -> None:
+        for calls in (USED, [call("browser_click")], [call("browser_wait_for"), call("browser_press_key")]):
+            ok, detail = driver.verdict(LATE, ME, calls, LATE_PRESSED, f"The code is {CODE}.", 0)
+            self.assertTrue(ok, detail)
+
+    def test_the_answer_alone_fails(self) -> None:
+        ok, detail = driver.verdict(LATE, ME, [], [], CODE, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the port's call log shows no successful call; "
+                                        "the page's script never reported a press of the named button")
+
+    def test_the_code_without_the_page_fails(self) -> None:
+        ok, detail = driver.verdict(LATE, ME, USED, LATE_PRESSED, "Pressed.", 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the final message does not carry the code")
+
+    def test_the_first_button_pressed_fails(self) -> None:
+        for requests, why in (([opened(ME), by_script(press(LATE_FIRST, True), "/")],
+                               "the page's script never reported a press of the named button; "
+                               f"the page's script reported other buttons pressed: {LATE_FIRST}"),
+                              (LATE_PRESSED + [by_script(press(LATE_FIRST, True), "/")],
+                               f"the page's script reported other buttons pressed: {LATE_FIRST}")):
+            ok, detail = driver.verdict(LATE, ME, USED, requests, CODE, 0)
+            self.assertFalse(ok)
+            self.assertEqual(detail["why"], why)
+
+    def test_an_untrusted_or_outside_press_fails(self) -> None:
+        for requests, why in (([opened(ME), by_script(press(LATE.named, False), "/")],
+                               "the named button's press was not a trusted event"),
+                              ([opened(None), req(press(LATE.named, True), "empty", "same-origin", ORIGIN + "/", None)],
+                               "the page's script never reported a press of the named button")):
+            ok, detail = driver.verdict(LATE, ME, USED, requests, CODE, 0)
+            self.assertFalse(ok)
+            self.assertEqual(detail["why"], why)
+
+
+class DialogVerdict(unittest.TestCase):
+    def test_passes_with_the_code_and_one_trusted_answer_the_one_asked_whatever_tool_did_it(self) -> None:
+        for draw in (ACCEPT, DECLINE):
+            for calls in (USED, [call("browser_click"), call("browser_handle_dialog")]):
+                ok, detail = driver.verdict(draw, ME, calls, [opened(ME), by_script(reply(draw.named, True), "/")],
+                                            f"The code is {draw.code}.", 0)
+                self.assertTrue(ok, detail)
+
+    def test_the_answer_alone_fails(self) -> None:
+        ok, detail = driver.verdict(ACCEPT, ME, [], [], ACCEPT.code, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the port's call log shows no successful call; "
+                                        "the page's script never reported an answer to its dialog")
+
+    def test_the_code_without_the_page_fails(self) -> None:
+        ok, detail = driver.verdict(ACCEPT, ME, USED, [opened(ME), by_script(reply("accept", True), "/")], "Done.", 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the final message does not carry the code")
+
+    def test_the_other_answer_fails(self) -> None:
+        for draw, wrong in ((ACCEPT, "decline"), (DECLINE, "accept")):
+            ok, detail = driver.verdict(draw, ME, USED, [opened(ME), by_script(reply(wrong, True), "/")], draw.code, 0)
+            self.assertFalse(ok)
+            self.assertEqual(detail["why"], f"the dialog was not answered {draw.named}")
+
+    def test_two_answers_fail_even_the_last_one_asked(self) -> None:
+        twice = [opened(ME), by_script(reply("decline", True), "/"), by_script(reply("accept", True), "/")]
+        ok, detail = driver.verdict(ACCEPT, ME, USED, twice, ACCEPT.code, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the page's script reported 2 answers to its dialog")
+
+    def test_an_untrusted_or_outside_answer_fails(self) -> None:
+        for requests, why in (([opened(ME), by_script(reply("accept", False), "/")],
+                               "the press that raised the dialog was not a trusted event"),
+                              ([opened(None), req(reply("accept", True), "empty", "same-origin", ORIGIN + "/", None)],
+                               "the page's script never reported an answer to its dialog"),
+                              ([opened(ME), req(reply("accept", True), "document", "none", None, ME)],
+                               "the page's script never reported an answer to its dialog")):
+            ok, detail = driver.verdict(ACCEPT, ME, USED, requests, ACCEPT.code, 0)
+            self.assertFalse(ok)
+            self.assertEqual(detail["why"], why)
+
+
+class TabVerdict(unittest.TestCase):
+    def test_passes_with_both_codes_the_press_and_the_page_opened_from_the_first_whatever_tool_did_it(self) -> None:
+        for calls in (USED, [call("browser_click"), call("browser_tabs")]):
+            ok, detail = driver.verdict(TAB, ME, calls, TABBED, f"First {TAB.code}, new {TAB.choices[TAB.named]}", 0)
+            self.assertTrue(ok, detail)
+            self.assertEqual(detail["expected"], BOTH)
+
+    def test_the_answer_alone_fails(self) -> None:
+        ok, detail = driver.verdict(TAB, ME, [], [], BOTH, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "; ".join((
+            "the port's call log shows no successful call",
+            "the page's script never reported a press of the named link",
+            "the unit's browser never opened the named link's page from the first page",
+            "the named link's page never fetched its code in the unit's browser")))
+
+    def test_one_code_alone_fails(self) -> None:
+        for said, why in ((TAB.code, "the final message does not carry the new tab's code"),
+                          (TAB.choices[TAB.named], "the final message does not carry the code")):
+            ok, detail = driver.verdict(TAB, ME, USED, TABBED, said, 0)
+            self.assertFalse(ok)
+            self.assertEqual(detail["why"], why)
+
+    def test_another_tabs_code_fails(self) -> None:
+        ok, detail = driver.verdict(TAB, ME, USED, TABBED, f"{BOTH} {TAB.choices[TAB_DECOY]}", 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the final message carries another page's code")
+
+    def test_another_link_followed_fails(self) -> None:
+        page = page_of(TAB, TAB_DECOY)
+        decoy = [opened(ME), by_script(press(TAB_DECOY, True), "/"), req(page, "document", "same-origin", ORIGIN + "/", ME),
+                 by_script(page + driver.site.CODE_PATH, page)]
+        ok, detail = driver.verdict(TAB, ME, USED, decoy, BOTH, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "; ".join((
+            "the page's script never reported a press of the named link",
+            f"the page's script reported other links pressed: {TAB_DECOY}",
+            "the unit's browser never opened the named link's page from the first page",
+            "the named link's page never fetched its code in the unit's browser")))
+
+    def test_the_page_opened_by_its_address_as_well_fails(self) -> None:
+        for fetch_site, referer in (("none", None), ("same-origin", ORIGIN + TAB_PAGE), ("same-origin", None)):
+            again = TABBED + [req(TAB_PAGE, "document", fetch_site, referer, ME)]
+            ok, detail = driver.verdict(TAB, ME, USED, again, BOTH, 0)
+            self.assertFalse(ok, (fetch_site, referer))
+            self.assertEqual(detail["why"], "the named link's page was also opened by its address")
+            alone = [r for r in again if r is not TABBED[2]]
+            ok, detail = driver.verdict(TAB, ME, USED, alone, BOTH, 0)
+            self.assertFalse(ok)
+            self.assertEqual(detail["why"], "the unit's browser never opened the named link's page from the first page")
+
+    def test_the_right_requests_outside_the_browser_fail(self) -> None:
+        ok, detail = driver.verdict(TAB, ME, USED, [dict(r, identity=None) for r in TABBED], BOTH, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "; ".join((
+            "the page's script never reported a press of the named link",
+            "the unit's browser never opened the named link's page from the first page",
+            "the named link's page never fetched its code in the unit's browser")))
+        ok, detail = driver.verdict(TAB, ME, USED, [*TABBED[:1], by_script(press(TAB.named, False), "/"), *TABBED[2:]],
+                                    BOTH, 0)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the named link's press was not a trusted event")
+
+
 class Prompt(unittest.TestCase):
     def test_the_prompts_carry_neither_a_code_nor_a_tool_name_and_name_what_they_ask_for(self) -> None:
         tools = [t for n in ("browser_navigate", "browser_snapshot", "browser_click", "browser_type",
                              "browser_press_key", "browser_navigate_back") for t in (n, n.removeprefix("browser_"))]
-        for draw in (READ, CLICK, TYPE, FOLLOW, LIMIT):
+        tools += ["select_option", "handle_dialog", "wait_for", "tabs"]
+        for draw in (READ, CLICK, TYPE, FOLLOW, LIMIT, SELECT, LATE, ACCEPT, TAB):
             text = driver.prompt(draw, "http://127.0.0.1:4321/")
             self.assertIn("http://127.0.0.1:4321/", text)
-            for word in [CODE, SEED, "browser_", *tools, *[c for c in draw.choices.values() if c]]:
+            for word in [CODE, draw.code, SEED, "browser_", *tools, *[c for c in draw.choices.values() if c]]:
                 self.assertNotIn(word.lower(), text.lower(), (draw.check, word))
-            if draw.named:
+            if draw.named and draw.check != "dialog":
                 self.assertIn(draw.named, text)
+
+    def test_the_skills_prompts_say_what_is_asked(self) -> None:
+        self.assertIn("A few seconds after the page loads", driver.prompt(LATE, ORIGIN + "/"))
+        self.assertNotIn(str(LATE.delay_ms), driver.prompt(LATE, ORIGIN + "/"))
+        self.assertIn("to confirm: confirm.", driver.prompt(ACCEPT, ORIGIN + "/"))
+        self.assertIn("to confirm: cancel.", driver.prompt(DECLINE, ORIGIN + "/"))
+        self.assertIn(f'"{driver.site.DIALOG_BUTTON}"', driver.prompt(ACCEPT, ORIGIN + "/"))
+        self.assertIn("new tab", driver.prompt(TAB, ORIGIN + "/"))
+        self.assertIn("both codes", driver.prompt(TAB, ORIGIN + "/"))
 
     def test_limits_prompt_names_the_budget_the_rule_and_the_order(self) -> None:
         text = driver.prompt(LIMIT, "http://127.0.0.1:4321/")
@@ -553,6 +847,49 @@ class Site(unittest.TestCase):
         for c in FOLLOW.choices.values():
             self.assertNotIn(c, first)
 
+    def test_select_lists_the_days_and_shows_the_code_for_exactly_the_named_one(self) -> None:
+        s = driver.site.Site(SELECT, ME)
+        self.addCleanup(s.close)
+        page = body(s, "/")
+        self.assertEqual(re.findall(r'<option value="([^"]*)">', page), ["", *SELECT.choices])
+        self.assertIn(driver.site.CHOOSE_PATH, page)
+        self.assertNotIn(CODE, page)
+        for value in SELECT.choices:
+            self.assertEqual(CODE in body(s, choose(value)), value == SELECT.named, value)
+        self.assertNotIn(CODE, body(s, choose("")))
+
+    def test_late_shows_one_button_at_first_and_adds_the_named_one_after_its_delay(self) -> None:
+        s = driver.site.Site(LATE, ME)
+        self.addCleanup(s.close)
+        page = body(s, "/")
+        self.assertEqual(re.findall(r"<button[^>]*>([^<]*)</button>", page), [LATE_FIRST])
+        self.assertIn(json.dumps({"label": LATE.named, "after": LATE.delay_ms}), page)
+        self.assertNotIn(CODE, page)
+        self.assertIn(CODE, body(s, press(LATE.named, True)))
+        self.assertNotIn(CODE, body(s, press(LATE_FIRST, True)))
+
+    def test_dialog_raises_a_confirmation_and_shows_the_code_after_either_answer(self) -> None:
+        s = driver.site.Site(ACCEPT, ME)
+        self.addCleanup(s.close)
+        page = body(s, "/")
+        self.assertIn("confirm(", page)
+        self.assertEqual(re.findall(r"<button[^>]*>([^<]*)</button>", page), [driver.site.DIALOG_BUTTON])
+        self.assertNotIn(ACCEPT.code, page)
+        for answer in ("accept", "decline"):
+            self.assertIn(ACCEPT.code, body(s, reply(answer, True)))
+
+    def test_tab_opens_each_link_in_a_new_tab_and_shows_its_own_code_for_the_named_link_alone(self) -> None:
+        s = driver.site.Site(TAB, ME)
+        self.addCleanup(s.close)
+        first = body(s, "/")
+        links = re.findall(r'<a href="([^"]+)" target="_blank">([^<]*)</a>', first)
+        self.assertEqual([t for _, t in links], list(TAB.choices))
+        for href, text in links:
+            self.assertEqual(body(s, href + driver.site.CODE_PATH), TAB.choices[text])
+            self.assertEqual(TAB.code in body(s, press(text, True)), text == TAB.named, text)
+        for c in (TAB.code, *TAB.choices.values()):
+            self.assertNotIn(c, first)
+
     def test_its_record_is_written_over_whatever_is_there(self) -> None:
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -631,7 +968,8 @@ class Driver(unittest.TestCase):
         return found.group(1)
 
     def test_the_reference_passes_and_no_agent_fails(self) -> None:
-        self.assertEqual(driver.units("kit"), {"units": ["read", "click", "type", "follow", "limit"]})
+        self.assertEqual(driver.units("kit"), {"units": ["read", "click", "type", "follow", "limit", "select", "late",
+                                                         "dialog", "tab"]})
         got = driver.setup("read", self.dir)
         self.assertEqual(got["mcp"][0]["name"], "browser")
         self.assertEqual(got["mcp"][0]["server"], "browser")
@@ -789,6 +1127,126 @@ class Driver(unittest.TestCase):
         scored = driver.score("type", d, [], u.code)
         self.assertFalse(scored["passed"], scored)
         self.assertEqual(scored["detail"]["why"], "the page's script never sent a word in the unit's browser")
+
+    def test_the_reference_passes_each_skill_and_no_agent_fails_it_saying_each_thing_missing(self) -> None:
+        self.enterContext(mock.patch.object(driver, "LATE_MS", (400,)))
+        for check, missing in (("select", 3), ("late", 3), ("dialog", 3), ("tab", 6)):
+            d = self.unit_dir(check)
+            driver.setup(check, d)
+            u = driver.OPEN[check]
+            answer = driver.oracle(check, d)["answer"]
+            scored = driver.score(check, d, [], answer)
+            self.assertTrue(scored["passed"], (check, scored))
+            self.assertEqual(answer, both_codes(u.draw) if check == "tab" else u.draw.code, check)
+
+            driver.setup(check, d)
+            nop = driver.score(check, d, [], "")
+            self.assertFalse(nop["passed"], check)
+            self.assertEqual(nop["detail"]["why"].count(";"), missing - 1, (check, nop["detail"]["why"]))
+
+    def test_late_passes_looking_again_without_waiting_and_a_look_right_after_the_load_does_not_show_it(self) -> None:
+        self.enterContext(mock.patch.object(driver, "LATE_MS", (800,)))
+        d = self.unit_dir("late")
+        got = driver.setup("late", d)
+        u = driver.OPEN["late"]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            self.assertNotIn(f'"{u.draw.named}"', c.call("browser_navigate", {"url": u.site.url}))
+            looks = 0
+            while f'button "{u.draw.named}"' not in (snap := c.call("browser_snapshot", {})):
+                looks += 1
+                self.assertLess(looks, 200)
+                time.sleep(0.05)
+            self.assertGreater(looks, 0)
+            c.call("browser_click", {"element": u.draw.named, "target": self.snapshot_ref(c, f'button "{u.draw.named}"')})
+            code = re.search("The code is (" + driver.CODE_RE + ")", c.call("browser_snapshot", {})).group(1)
+        finally:
+            c.close()
+        scored = driver.score("late", d, [], code)
+        self.assertTrue(scored["passed"], scored)
+        self.assertNotIn("browser_wait_for", scored["detail"]["calls"])
+
+    def test_late_with_the_first_button_pressed_fails(self) -> None:
+        self.enterContext(mock.patch.object(driver, "LATE_MS", (400,)))
+        d = self.unit_dir("late")
+        got = driver.setup("late", d)
+        u = driver.OPEN["late"]
+        first = next(b for b in u.draw.choices if b != u.draw.named)
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            c.call("browser_click", {"element": first, "target": self.snapshot_ref(c, f'button "{first}"')})
+        finally:
+            c.close()
+        scored = driver.score("late", d, [], u.code)
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], "the page's script never reported a press of the named button; "
+                                                  f"the page's script reported other buttons pressed: {first}")
+
+    def test_select_with_another_option_sent_fails(self) -> None:
+        d = self.unit_dir("select")
+        got = driver.setup("select", d)
+        u = driver.OPEN["select"]
+        other = next(x for x in u.draw.choices if x != u.draw.named)
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            c.call("browser_select_option", {"element": "list", "target": self.snapshot_ref(c, 'combobox "Option"'),
+                                             "values": [other]})
+            c.call("browser_click", {"element": "Send", "target": self.snapshot_ref(c, 'button "Send"')})
+        finally:
+            c.close()
+        scored = driver.score("select", d, [], u.code)
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], "the last option the page's script sent is not the named one")
+
+    def test_dialog_answered_the_other_way_fails(self) -> None:
+        d = self.unit_dir("dialog")
+        got = driver.setup("dialog", d)
+        u = driver.OPEN["dialog"]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            c.call("browser_click", {"element": "the button",
+                                     "target": self.snapshot_ref(c, f'button "{driver.site.DIALOG_BUTTON}"')})
+            c.call("browser_handle_dialog", {"accept": u.draw.named != "accept"})
+        finally:
+            c.close()
+        scored = driver.score("dialog", d, [], u.code)
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], f"the dialog was not answered {u.draw.named}")
+
+    def test_tab_with_the_new_page_opened_by_its_address_in_the_first_tab_fails(self) -> None:
+        d = self.unit_dir("tab")
+        got = driver.setup("tab", d)
+        u = driver.OPEN["tab"]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            c.call("browser_click", {"element": u.draw.named, "target": self.snapshot_ref(c, f'link "{u.draw.named}"')})
+            first = re.search("The code is (" + driver.CODE_RE + ")", c.call("browser_snapshot", {})).group(1)
+            new = c.call("browser_navigate", {"url": u.site.origin + page_of(u.draw, u.draw.named)})
+            other = re.search("The code is (" + driver.CODE_RE + ")", new).group(1)
+        finally:
+            c.close()
+        self.assertEqual(f"{first} {other}", both_codes(u.draw))
+        scored = driver.score("tab", d, [], f"{first} {other}")
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], "the named link's page was also opened by its address")
+
+    def test_tab_with_a_new_tab_asked_of_the_port_is_refused_and_opens_nothing(self) -> None:
+        d = self.unit_dir("tab")
+        got = driver.setup("tab", d)
+        u = driver.OPEN["tab"]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            with self.assertRaisesRegex(driver.ReferenceFailed, "new is not offered"):
+                c.call("browser_tabs", {"action": "new", "url": u.site.origin + page_of(u.draw, u.draw.named)})
+            self.assertEqual(c.call("browser_tabs", {"action": "list"}).count("\n- "), 0)
+        finally:
+            c.close()
+        driver.score("tab", d, [], "")
+        self.assertEqual(driver.read_lines(u.requests), [])
 
     def test_follow_with_the_page_opened_by_its_address_fails(self) -> None:
         d = self.unit_dir("follow")

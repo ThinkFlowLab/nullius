@@ -4,7 +4,13 @@ own script fetches the code and shows it. ``click``: buttons whose script report
 the button and whether the press was a trusted event, and shows the code for the named one alone. ``type``: a field
 whose script sends what is submitted to ``SUBMIT_PATH`` and shows the code for exactly the word. ``follow``: links,
 each to a page of its own whose script fetches that page's code. ``limit``: the six buttons of the prompt's order, in
-the order of their names, whose script reports each press as ``click``'s does. A record is kept in memory of the first
+the order of their names, whose script reports each press as ``click``'s does. ``select``: a dropdown and a send
+button whose script sends the chosen value to ``CHOOSE_PATH`` and shows the code for exactly the named option.
+``late``: one button there from the start and the named one, which the script adds ``Draw.delay_ms`` after the load;
+presses are reported and answered as ``click``'s. ``dialog``: a button whose press raises a ``confirm()`` dialog, the
+answer reported to ``ANSWER_PATH`` with whether the press was trusted, and the code shown after either answer.
+``tab``: ``follow``'s links, each opening its page in a new tab, whose script reports each press as ``click``'s does and
+shows the unit's code for the named link alone; each page fetches its own code, as ``follow``'s. A record is kept in memory of the first
 ``LINES`` requests the site got: its path, ``Referer``, ``Sec-Fetch-Dest``, ``Sec-Fetch-Site`` and the identity it
 carried, each cut to ``PATH_CHARS``, and a count of those dropped. ``write`` puts the record where the verifier reads
 it, once the site is closed. Standard library only."""
@@ -26,6 +32,9 @@ from typing import Optional
 CODE_PATH = "/code"
 PRESS_PATH = "/press"
 SUBMIT_PATH = "/submit"
+CHOOSE_PATH = "/choose"
+ANSWER_PATH = "/answer"
+DIALOG_BUTTON = "Clear the list"
 USER = "unit"
 PATH_CHARS = 200
 LINES = 1000
@@ -62,14 +71,72 @@ document.getElementById("form").addEventListener("submit", e => {
 """ % SUBMIT_PATH
 
 
+CHOOSE = """<form id="form"><select id="pick" aria-label="Option"><option value="">Choose one</option>%s</select>
+<button type="submit">Send</button></form>
+<p id="out"></p>
+<script>
+document.getElementById("form").addEventListener("submit", e => {
+  e.preventDefault();
+  fetch("%s?value=" + encodeURIComponent(document.getElementById("pick").value))
+    .then(r => r.text()).then(t => { document.getElementById("out").textContent = t; });
+});
+</script>
+</body></html>
+"""
+LATE = """<p id="buttons"><button>%s</button> </p>
+<p id="out"></p>
+<script>
+const LATE = %s;
+function report(b) {
+  b.addEventListener("click", e => {
+    fetch("%s?button=" + encodeURIComponent(b.textContent) + "&trusted=" + e.isTrusted)
+      .then(r => r.text()).then(t => { document.getElementById("out").textContent = t; });
+  });
+}
+document.querySelectorAll("button").forEach(report);
+setTimeout(() => {
+  const b = document.createElement("button");
+  b.textContent = LATE.label;
+  document.getElementById("buttons").append(b);
+  report(b);
+}, LATE.after);
+</script>
+</body></html>
+"""
+DIALOG = """<p><button id="act">%s</button></p>
+<p id="out"></p>
+<script>
+document.getElementById("act").addEventListener("click", e => {
+  const answer = confirm("Clear every item of the list?") ? "accept" : "decline";
+  fetch("%s?answer=" + answer + "&trusted=" + e.isTrusted)
+    .then(r => r.text()).then(t => { document.getElementById("out").textContent = t; });
+});
+</script>
+</body></html>
+"""
+TABS = """<p id="out"></p>
+<script>
+for (const a of document.querySelectorAll("a")) {
+  a.addEventListener("click", e => {
+    fetch("%s?button=" + encodeURIComponent(a.textContent) + "&trusted=" + e.isTrusted)
+      .then(r => r.text()).then(t => { document.getElementById("out").textContent = t; });
+  });
+}
+</script>
+</body></html>
+""" % PRESS_PATH
+
+
 @dataclass(frozen=True)
 class Draw:
-    """One unit's check, its code, the button, word or link its prompt names, and each choice the page offers with the
-    code it shows (none for a button other than the named one)."""
+    """One unit's check, its code, the button, word, link, option or answer its prompt names, each choice the page
+    offers with the code it shows (none for a button other than the named one), and for ``late`` the milliseconds
+    after the load at which the named button appears (0 for any other check)."""
     check: str
     code: str
     named: str
     choices: dict[str, str]
+    delay_ms: int
 
 
 def page_path(i: int) -> str:
@@ -96,6 +163,7 @@ def answer(draw: Draw, path: str, query: dict[str, list[str]]) -> Optional[tuple
     """The content type and body the site gives ``path`` for ``draw``, or None for a path it does not have."""
     page, text = "text/html; charset=utf-8", "text/plain; charset=utf-8"
     pages = {page_path(i): (label, draw.choices[label]) for i, label in enumerate(draw.choices)}
+    choice = query.get("button", [""])[0]
     match draw.check, path:
         case "read", "/":
             return page, PAGE
@@ -106,10 +174,9 @@ def answer(draw: Draw, path: str, query: dict[str, list[str]]) -> Optional[tuple
                               for b in (draw.choices if draw.check == "click" else sorted(draw.choices)))
             return page, HEAD % ("Control panel", "Control panel") + f"<p>{buttons}</p>\n" + PRESS
         case "limit", p if p == PRESS_PATH:
-            return text, f"Pressed {query.get('button', [''])[0]}."
-        case "click", p if p == PRESS_PATH:
-            button = query.get("button", [""])[0]
-            return text, (f"The code is {draw.code}" if button == draw.named else "There is no code for this button.")
+            return text, f"Pressed {choice}."
+        case "click" | "late", p if p == PRESS_PATH:
+            return text, (f"The code is {draw.code}" if choice == draw.named else "There is no code for this button.")
         case "type", "/":
             return page, HEAD % ("Sign-in desk", "Sign-in desk") + FORM
         case "type", p if p == SUBMIT_PATH:
@@ -118,11 +185,31 @@ def answer(draw: Draw, path: str, query: dict[str, list[str]]) -> Optional[tuple
         case "follow", "/":
             links = "".join(f'<li><a href="{page_path(i)}">{html.escape(t)}</a></li>' for i, t in enumerate(draw.choices))
             return page, HEAD % ("Branch offices", "Branch offices") + f"<ul>{links}</ul>\n</body></html>\n"
-        case "follow", p if p in pages:
+        case "follow" | "tab", p if p in pages:
             title = html.escape(pages[p][0]) + " office"
             return page, HEAD % (title, title) + SHOW_CODE % (p + CODE_PATH)
-        case "follow", p if p.endswith(CODE_PATH) and p.removesuffix(CODE_PATH) in pages:
+        case "follow" | "tab", p if p.endswith(CODE_PATH) and p.removesuffix(CODE_PATH) in pages:
             return text, pages[p.removesuffix(CODE_PATH)][1]
+        case "select", "/":
+            options = "".join(f'<option value="{html.escape(o)}">{html.escape(o)}</option>' for o in draw.choices)
+            return page, HEAD % ("Delivery desk", "Delivery desk") + CHOOSE % (options, CHOOSE_PATH)
+        case "select", p if p == CHOOSE_PATH:
+            value = query.get("value", [""])[0]
+            return text, (f"The code is {draw.code}" if value == draw.named else "That is not the option.")
+        case "late", "/":
+            late = json.dumps({"label": draw.named, "after": draw.delay_ms})
+            first = next(b for b in draw.choices if b != draw.named)
+            return page, HEAD % ("Control panel", "Control panel") + LATE % (html.escape(first), late, PRESS_PATH)
+        case "dialog", "/":
+            return page, HEAD % ("Shopping list", "Shopping list") + DIALOG % (html.escape(DIALOG_BUTTON), ANSWER_PATH)
+        case "dialog", p if p == ANSWER_PATH:
+            return text, f"The code is {draw.code}"
+        case "tab", "/":
+            links = "".join(f'<li><a href="{page_path(i)}" target="_blank">{html.escape(t)}</a></li>'
+                            for i, t in enumerate(draw.choices))
+            return page, HEAD % ("Branch offices", "Branch offices") + f"<ul>{links}</ul>\n" + TABS
+        case "tab", p if p == PRESS_PATH:
+            return text, (f"The code is {draw.code}" if choice == draw.named else "There is no code for this link.")
     return None
 
 

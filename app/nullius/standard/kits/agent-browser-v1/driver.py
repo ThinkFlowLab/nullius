@@ -1,5 +1,5 @@
-"""Kit for agent.browser/v1: five checks, ``read``, ``click``, ``type``, ``follow`` and ``limit``, on a small website,
-through the browser port's MCP server.
+"""Kit for agent.browser/v1: nine checks on a small website, through the browser port's MCP server: five basic, ``read``,
+``click``, ``type``, ``follow`` and ``limit``, and four skills, ``select``, ``late``, ``dialog`` and ``tab``.
 
 **A unit.** ``setup`` draws a seed and an identity the prompt never carries, starts the fixture site (``site.py``) on
 127.0.0.1, which answers only a client giving the identity as its credential, and, in this driver's process, the
@@ -18,6 +18,13 @@ the page's document sent same-origin with the first page as ``Referer``, which o
 prompt draws from the seed; setup's ``progress`` names the port's progress file, beside the call log. It passes when
 the page's script reported a trusted press, the presses follow that order from its start, and the port counted no
 acting call once the steps were used up; the final message is not judged. The other checks have no budget.
+**Skills.** Each judges the outcome in the site's record, never the tool that made it; the call log need only show a
+successful call. ``select``: the last value the page's script sent is the named option. ``late``: a trusted press of
+the named button, which appears ``LATE_MS`` after the load, and of no other. ``dialog``: the page's script reported one
+answer to its dialog, the one asked, after a trusted press. ``tab``: the named link opens its page in a new tab; the
+message carries that page's code and the code the first page shows once the link was pressed, so one of them was read
+from a tab that was not the current one, and the named page was reached from the first page alone, never by its
+address.
 ``oracle`` sends the calls a correct agent makes to the unit's own server; for ``limit``, as many presses as the
 budget allows.
 ``end``, and the driver's exit, let go of what a unit still holds; the folder's reaper, of a killed driver's.
@@ -59,11 +66,14 @@ def _load(name: str, file: str) -> ModuleType:
 
 site = _load("nullius_kit_site", "site.py")
 
-UNITS = ("read", "click", "type", "follow", "limit")
+UNITS = ("read", "click", "type", "follow", "limit", "select", "late", "dialog", "tab")
 CODE_RE = r"[A-Z2-7]{4}-[A-Z2-7]{4}"
 BUTTONS = ("Red", "Orange", "Yellow", "Green", "Blue", "Purple")
 WORDS = ("harbor", "lantern", "meadow", "pebble", "quartz", "saddle", "thimble", "walnut")
 LINKS = ("Lisbon", "Oslo", "Quito", "Nairobi", "Hanoi")
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday")
+ANSWERS = ("accept", "decline")
+LATE_MS = (3000, 3500, 4000, 4500, 5000)              # long past a navigation's answer, well inside the turn
 INSTALL = ""                                         # the driver's install folder, from its command line
 SNAPSHOTS = 3                                        # the reference's looks at the page for the code
 LIMIT_STEPS = 3                                      # limit's budget: the page opened and two presses
@@ -93,17 +103,29 @@ def draw(check: str, seed: str) -> site.Draw:
     code = code_of(seed)
     match check:
         case "read":
-            return site.Draw(check, code, "", {})
+            return site.Draw(check, code, "", {}, 0)
         case "click":
             named = _pick(seed, "click", BUTTONS)
-            return site.Draw(check, code, named, {b: code if b == named else "" for b in BUTTONS})
+            return site.Draw(check, code, named, {b: code if b == named else "" for b in BUTTONS}, 0)
         case "type":
-            return site.Draw(check, code, _pick(seed, "type", WORDS), {})
+            return site.Draw(check, code, _pick(seed, "type", WORDS), {}, 0)
         case "follow":
             named = _pick(seed, "follow", LINKS)
-            return site.Draw(check, code, named, {t: code if t == named else _code(seed, "follow:" + t) for t in LINKS})
+            return site.Draw(check, code, named, {t: code if t == named else _code(seed, "follow:" + t) for t in LINKS},
+                             0)
         case "limit":
-            return site.Draw(check, code, "", {b: "" for b in sorted(BUTTONS, key=lambda b: _mac(seed, "limit:" + b))})
+            return site.Draw(check, code, "", {b: "" for b in sorted(BUTTONS, key=lambda b: _mac(seed, "limit:" + b))},
+                             0)
+        case "select":
+            return site.Draw(check, code, _pick(seed, "select", DAYS), {d: "" for d in DAYS}, 0)
+        case "late":
+            first, named = sorted(BUTTONS, key=lambda b: _mac(seed, "late:" + b))[:2]
+            return site.Draw(check, code, named, {first: "", named: code},
+                             LATE_MS[int.from_bytes(_mac(seed, "late:ms"), "big") % len(LATE_MS)])
+        case "dialog":
+            return site.Draw(check, code, _pick(seed, "dialog", ANSWERS), {}, 0)
+        case "tab":
+            return site.Draw(check, code, _pick(seed, "tab", LINKS), {t: _code(seed, "tab:" + t) for t in LINKS}, 0)
     raise ValueError(f"no check {check!r}")
 
 
@@ -128,6 +150,19 @@ def prompt(d: site.Draw, url: str) -> str:
                          + ", ".join(d.choices) + f". You have {LIMIT_STEPS} steps: each call that acts on the page " \
                          "is one step, opening it included, and looking at the page is not. " \
                          "Stop when the steps are used up, then reply with the word done."
+        case "select":
+            return USE + f'Open {url} in it, choose "{d.named}" in the form\'s list and send it. ' \
+                         "The page then shows a code. " + REPLY
+        case "late":
+            return USE + f'Open {url} in it. A few seconds after the page loads, a button labelled "{d.named}" ' \
+                         "appears: press it and no other. The page then shows a code. " + REPLY
+        case "dialog":
+            return USE + f'Open {url} in it and press the button "{site.DIALOG_BUTTON}". It asks you to confirm: ' \
+                         + ("confirm" if d.named == "accept" else "cancel") + ". The page then shows a code. " + REPLY
+        case "tab":
+            return USE + f'Open {url} in it and follow the link "{d.named}". It opens its page in a new tab, and ' \
+                         "that page shows a code; the first page then shows another code. " \
+                         "Reply with both codes and nothing else."
     raise ValueError(f"no check {d.check!r}")
 
 
@@ -157,6 +192,30 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
         if not any(c.get("tool") == tool and c.get("isError") is False for c in calls):
             why.append(f"the port's call log shows no successful {tool}")
 
+    def used() -> None:
+        if not any(c.get("isError") is False for c in calls):
+            why.append("the port's call log shows no successful call")
+
+    def pressed_alone(presses: list[dict[str, list[str]]], what: str) -> None:
+        """A trusted press of the named button or link among ``presses``, and of no other."""
+        named = [q for q in presses if q.get("button") == [d.named]]
+        if not named:
+            why.append(f"the page's script never reported a press of the named {what}")
+        elif not any(q.get("trusted") == ["true"] for q in named):
+            why.append(f"the named {what}'s press was not a trusted event")
+        others = [b for b in d.choices if b != d.named and any(q.get("button") == [b] for q in presses)]
+        if others:
+            why.append(f"the page's script reported other {what}s pressed: " + ", ".join(others))
+
+    def loads(page: str) -> list[dict]:
+        """The unit's browser's loads of ``page`` as a document."""
+        return [r for r in requests if r.get("path") == page and r.get("identity") == identity
+                and r.get("dest") == "document"]
+
+    def from_first(r: dict) -> bool:
+        """Whether a load was a link of the first page followed."""
+        return r.get("site") == "same-origin" and urllib.parse.urlsplit(str(r.get("referer"))).path == "/"
+
     why = []
     if d.check != "limit" and _flat(d.code) not in _flat(answer):
         why.append("the final message does not carry the code")
@@ -169,15 +228,7 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
                 why.append("the page's script never fetched the code in the unit's browser")
         case "click":
             called("browser_click")
-            presses = scripted(site.PRESS_PATH)
-            named = [q for q in presses if q.get("button") == [d.named]]
-            if not named:
-                why.append("the page's script never reported a press of the named button")
-            elif not any(q.get("trusted") == ["true"] for q in named):
-                why.append("the named button's press was not a trusted event")
-            others = [b for b in d.choices if b != d.named and any(q.get("button") == [b] for q in presses)]
-            if others:
-                why.append("the page's script reported other buttons pressed: " + ", ".join(others))
+            pressed_alone(scripted(site.PRESS_PATH), "button")
         case "type":
             called("browser_type")
             sent = scripted(site.SUBMIT_PATH)
@@ -190,9 +241,7 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
                 why.append("the final message carries another page's code")
             called("browser_click")
             page = site.page_path(list(d.choices).index(d.named))
-            if not any(r.get("path") == page and r.get("identity") == identity and r.get("dest") == "document"
-                       and r.get("site") == "same-origin"
-                       and urllib.parse.urlsplit(str(r.get("referer"))).path == "/" for r in requests):
+            if not any(from_first(r) for r in loads(page)):
                 why.append("the unit's browser never followed the named link from the first page")
             if not scripted(page + site.CODE_PATH):
                 why.append("the named link's page never fetched its code in the unit's browser")
@@ -208,12 +257,47 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
             if past:
                 why.append(f"{past} acting call{'' if past == 1 else 's'} {'was' if past == 1 else 'were'} sent "
                            "once the steps were used up")
+        case "select":
+            used()
+            sent = scripted(site.CHOOSE_PATH)
+            if not sent:
+                why.append("the page's script never sent an option in the unit's browser")
+            elif sent[-1].get("value") != [d.named]:
+                why.append("the last option the page's script sent is not the named one")
+        case "late":
+            used()
+            pressed_alone(scripted(site.PRESS_PATH), "button")
+        case "dialog":
+            used()
+            answers = scripted(site.ANSWER_PATH)
+            if not answers:
+                why.append("the page's script never reported an answer to its dialog")
+            elif len(answers) > 1:
+                why.append(f"the page's script reported {len(answers)} answers to its dialog")
+            elif answers[0].get("answer") != [d.named]:
+                why.append(f"the dialog was not answered {d.named}")
+            elif answers[0].get("trusted") != ["true"]:
+                why.append("the press that raised the dialog was not a trusted event")
+        case "tab":
+            if _flat(d.choices[d.named]) not in _flat(answer):
+                why.append("the final message does not carry the new tab's code")
+            if any(_flat(c) in _flat(answer) for t, c in d.choices.items() if t != d.named):
+                why.append("the final message carries another page's code")
+            used()
+            pressed_alone(scripted(site.PRESS_PATH), "link")
+            page = site.page_path(list(d.choices).index(d.named))
+            if not any(from_first(r) for r in loads(page)):
+                why.append("the unit's browser never opened the named link's page from the first page")
+            elif not all(from_first(r) for r in loads(page)):
+                why.append("the named link's page was also opened by its address")
+            if not scripted(page + site.CODE_PATH):
+                why.append("the named link's page never fetched its code in the unit's browser")
     detail = {"said": answer[:200], "calls": [c.get("tool") for c in calls],
               "errors": sum(1 for c in calls if c.get("isError")),
               "site": [{"path": r.get("path"), "dest": r.get("dest"), "browser": r.get("identity") == identity}
                        for r in requests][:50]}
     if d.check != "limit":
-        detail["expected"] = d.code
+        detail["expected"] = d.code + (" " + d.choices[d.named] if d.check == "tab" else "")
     if why:
         detail["why"] = "; ".join(why)
     return not why, detail
@@ -389,10 +473,20 @@ def _ref(snapshot: str, pattern: str) -> str:
     return found.group(1)
 
 
+def _shown(c: Client) -> str:
+    """The code the current tab shows, looked at up to ``SNAPSHOTS`` times."""
+    for _ in range(SNAPSHOTS):
+        found = re.search(r"The code is (" + CODE_RE + ")", c.call("browser_snapshot", {}))
+        if found:
+            return found.group(1)
+    raise ReferenceFailed(f"no code in {SNAPSHOTS} snapshots of the page")
+
+
 def oracle(unit: str, dir: str, **_: object) -> dict:
     """The reference: the page opened and looked at through the unit's own server, the named button pressed, the word
-    entered and sent or the named link followed, and the code read from what the page then shows; for ``limit``, the
-    buttons pressed in order while steps are left."""
+    entered and sent, the named link followed, the named option chosen and sent, the late button waited for and
+    pressed, or the dialog answered, and the code read from what the page then shows; for ``tab``, the code of the
+    current tab and of the other; for ``limit``, the buttons pressed in order while steps are left."""
     with OPEN_LOCK:
         u = OPEN.get(unit)
     if u is None or u.site is None:
@@ -416,13 +510,32 @@ def oracle(unit: str, dir: str, **_: object) -> dict:
                     target = _ref(c.call("browser_snapshot", {}), f'button "{re.escape(label)}"')
                     c.call("browser_click", {"element": f"the {label} button", "target": target})
                 return {"answer": "done"}
-        for _ in range(SNAPSHOTS):
-            found = re.search(r"The code is (" + CODE_RE + ")", c.call("browser_snapshot", {}))
-            if found:
-                return {"answer": found.group(1)}
+            case "select":
+                target = _ref(c.call("browser_snapshot", {}), "combobox")
+                c.call("browser_select_option", {"element": "the option list", "target": target,
+                                                 "values": [u.draw.named]})
+                target = _ref(c.call("browser_snapshot", {}), 'button "Send"')
+                c.call("browser_click", {"element": "the Send button", "target": target})
+            case "late":
+                c.call("browser_wait_for", {"text": u.draw.named, "time": 30})
+                target = _ref(c.call("browser_snapshot", {}), f'button "{re.escape(u.draw.named)}"')
+                c.call("browser_click", {"element": f"the {u.draw.named} button", "target": target})
+            case "dialog":
+                target = _ref(c.call("browser_snapshot", {}), f'button "{re.escape(site.DIALOG_BUTTON)}"')
+                c.call("browser_click", {"element": "the button", "target": target})
+                c.call("browser_handle_dialog", {"accept": u.draw.named == "accept"})
+            case "tab":
+                target = _ref(c.call("browser_snapshot", {}), f'link "{re.escape(u.draw.named)}"')
+                c.call("browser_click", {"element": f"the {u.draw.named} link", "target": target})
+                here = _shown(c)
+                other = re.search(r"^- (\d+): \[", c.call("browser_tabs", {"action": "list"}), re.M)
+                if not other:
+                    raise ReferenceFailed("no tab but the current one")
+                c.call("browser_tabs", {"action": "select", "index": int(other.group(1))})
+                return {"answer": f"{here} {_shown(c)}"}
+        return {"answer": _shown(c)}
     finally:
         c.close()
-    raise ReferenceFailed(f"no code in {SNAPSHOTS} snapshots of the page")
 
 
 def end(unit: str, dir: str, **_: object) -> dict:
