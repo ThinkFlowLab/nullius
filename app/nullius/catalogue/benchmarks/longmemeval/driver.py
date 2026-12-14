@@ -170,11 +170,18 @@ def describe(dataset, **_):
 
 def setup(unit, dir):
     q = entry(unit)
-    dates = q.get("haystack_dates") or [""] * len(q["haystack_session_ids"])
+    ids, histories, dates = (q.get(k) for k in ("haystack_session_ids", "haystack_sessions", "haystack_dates"))
+    if not all(isinstance(v, list) for v in (ids, histories, dates)) or not len(ids) == len(histories) == len(dates):
+        raise ValueError("invalid history: session ids, histories and dates must be aligned lists")
     sessions = []
-    for sid, turns, date in zip(q["haystack_session_ids"], q["haystack_sessions"], dates):
-        ts = [{"role": t.get("role") or "user", "text": str(t.get("content") or "")} for t in turns]
-        sessions.append({"id": str(sid), "date": date or "", "turns": ts,
+    for sid, turns, date in zip(ids, histories, dates):
+        if not isinstance(sid, str) or not sid or not isinstance(date, str) or not date.strip():
+            raise ValueError("invalid history: each session needs its original id and date")
+        if not isinstance(turns, list) or any(not isinstance(t, dict) or t.get("role") not in ("user", "assistant")
+                                             or not isinstance(t.get("content"), str) for t in turns):
+            raise ValueError("invalid history: each turn needs a user or assistant role and text content")
+        ts = [{"role": t["role"], "text": t["content"]} for t in turns]
+        sessions.append({"id": sid, "date": date, "turns": ts,
                          "text": f"Session Date: {date}\n" + "\n".join(f"{t['role']}: {t['text']}" for t in ts)})
     ask = {"id": unit, "question": q["question"]}
     if q.get("question_date"):

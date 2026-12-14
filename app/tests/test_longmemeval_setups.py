@@ -148,7 +148,7 @@ def _fake_upstream(root):
 
 
 class Driver(unittest.TestCase):
-    def run_driver(self, reqs, options, keep=None, questions=None, files=None):
+    def run_driver(self, reqs, options, keep=None, questions=None, files=None, entries=None):
         with tempfile.TemporaryDirectory() as tmp:
             t = keep or tmp
             up, ws = os.path.join(t, "up"), os.path.join(t, "ws")
@@ -156,7 +156,7 @@ class Driver(unittest.TestCase):
             _fake_upstream(up)
             data = os.path.join(t, "data.json")
             with open(data, "w") as f:
-                json.dump([{"question_id": q, "question_type": t, "question": "Q?", "answer": "A", "question_date": "",
+                json.dump(entries if entries is not None else [{"question_id": q, "question_type": t, "question": "Q?", "answer": "A", "question_date": "",
                             "haystack_session_ids": [], "haystack_dates": [], "haystack_sessions": []}
                            for q, t in (questions or [("q1", "multi-session")])], f)
             env = dict(os.environ, NULLIUS_UPSTREAM=up, NULLIUS_DATASET=data,
@@ -165,6 +165,47 @@ class Driver(unittest.TestCase):
             lines = "".join(json.dumps(r if r["op"] == "units" else dict(r, dir=ws)) + "\n" for r in reqs)
             out = subprocess.run([sys.executable, DRIVER], input=lines, capture_output=True, text=True, env=env, timeout=60)
             return [json.loads(ln) for ln in out.stdout.splitlines()]
+
+    def test_memory_setup_preserves_history_without_grader_fields(self):
+        q = {"question_id": "q1", "question_type": "knowledge-update", "question": "Which city?",
+             "question_date": "2023/06/01 (Thu) 10:00", "answer": "HIDDEN ANSWER",
+             "answer_session_ids": ["s2"], "haystack_session_ids": ["s1", "s2"],
+             "haystack_dates": ["2023/01/01 (Sun) 09:00", "2023/05/01 (Mon) 09:00"],
+             "haystack_sessions": [[{"role": "user", "content": "I moved to Paris.", "has_answer": True}],
+                                   [{"role": "assistant", "content": "You now live in Rome."}]]}
+        got = self.run_driver([{"op": "setup", "unit": "q1"}], {}, entries=[q])[0]
+        self.assertNotIn("error", got)
+        self.assertEqual(got["memory"]["recall"], [{"id": "q1", "question": q["question"], "date": q["question_date"]}])
+        sessions = got["memory"]["add"]
+        self.assertEqual([s["id"] for s in sessions], q["haystack_session_ids"])
+        self.assertEqual([s["date"] for s in sessions], q["haystack_dates"])
+        self.assertEqual(sessions[1]["turns"], [{"role": "assistant", "text": "You now live in Rome."}])
+        self.assertNotIn("HIDDEN ANSWER", json.dumps(got))
+        self.assertNotIn("has_answer", json.dumps(got))
+        self.assertNotIn("answer_session_ids", json.dumps(got))
+
+    def test_memory_setup_refuses_lost_sessions_dates_and_speaker_fabrication(self):
+        base = {"question_id": "q1", "question_type": "multi-session", "question": "Q?", "answer": "A",
+                "question_date": "2023/06/01 (Thu) 10:00", "haystack_session_ids": ["s1", "s2"],
+                "haystack_dates": ["2023/01/01 (Sun) 09:00", "2023/05/01 (Mon) 09:00"],
+                "haystack_sessions": [[{"role": "user", "content": "first"}],
+                                      [{"role": "assistant", "content": "second"}]]}
+        changes = [{"haystack_dates": [base["haystack_dates"][0]]}, {"haystack_dates": []},
+                   {"haystack_sessions": base["haystack_sessions"][:1]},
+                   {"haystack_sessions": [[{"content": "first"}], base["haystack_sessions"][1]]},
+                   {"haystack_sessions": [[{"role": "system", "content": "first"}], base["haystack_sessions"][1]]},
+                   {"haystack_dates": ["", base["haystack_dates"][1]]}]
+        for change in changes:
+            with self.subTest(change=change):
+                got = self.run_driver([{"op": "setup", "unit": "q1"}], {}, entries=[dict(base, **change)])[0]
+                self.assertIn("error", got)
+                self.assertIn("invalid history", got["error"])
+
+        # The cleaned upstream has repeated session ids. Preserve every occurrence in order.
+        repeated = dict(base, haystack_session_ids=["s1", "s1"])
+        got = self.run_driver([{"op": "setup", "unit": "q1"}], {}, entries=[repeated])[0]
+        self.assertEqual([s["id"] for s in got["memory"]["add"]], ["s1", "s1"])
+        self.assertEqual([s["turns"][0]["text"] for s in got["memory"]["add"]], ["first", "second"])
 
     def test_describe_gives_question_text_and_respects_the_type_filter(self):
         for kind in ("all", "knowledge-update"):
