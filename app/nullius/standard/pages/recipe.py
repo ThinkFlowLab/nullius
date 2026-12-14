@@ -190,12 +190,21 @@ def _bench_page(b: dict) -> dict:
     each with its ``proven`` record on that dataset (None: not proven), and
     ``proofs``, the units and leak checks the same way (``prove.status``).
     ``beyond_whole``: a cut whose checks hold what its whole does not
-    (``prove.beyond_whole``). ``carried``: per check, the cut that failed it
-    where this list has no record of its own (``prove.carried``), never a
-    record of a run on this list."""
+    (``prove.beyond_whole``). A control also carries ``outcomes``, its record
+    as units passed and units with issues (``prove.outcomes``), and
+    ``from_cuts``, the same counts from one named cut where this list has no
+    record of its own (``prove.from_cuts``), which is never a run of it."""
     status = prove.status(b)
     beyond = prove.beyond_whole(b, status)
-    carried = prove.carried(b, status)
+    cuts = prove.from_cuts(b, status)
+
+    def control_view(dataset: str, c: dict) -> dict:
+        """One control on one dataset: its record, that record as units, and the cuts' counts where it has no record."""
+        row = status[dataset][c["key"]]
+        return dict(c, from_cuts=cuts[dataset].get(c["key"]),
+                    outcomes=prove.outcomes(row["proven"] or row["failed"], c["expect"]),
+                    **{k: row[k] for k in ("proven", "short", "failed")})
+
     controls = [{**{k: c[k] for k in ("key", "label", "source", "from", "expect")}, "must": prove.must_score(c["expect"])}
                 for c in (definitions.control(b, w) for w in definitions.CONTROLS) if c]
     versioned = definitions.version_of(b) is not None
@@ -259,11 +268,7 @@ def _bench_page(b: dict) -> dict:
                           "subset_of": d.get("subset_of") or "",
                           # a cut checked where its whole is not, or failing: its proofs are its own, so a page shows them
                           "beyond_whole": beyond[d["id"]],
-                          # a check a cut of it failed, where it has no record of its own: shown as not proven, never as a run
-                          "carried": carried[d["id"]],
-                          "controls": [dict(c, carried=carried[d["id"]].get(c["key"]),
-                                            **{k: status[d["id"]][c["key"]][k] for k in ("proven", "short", "failed")})
-                                       for c in controls],
+                          "controls": [control_view(d["id"], c) for c in controls],
                           "selections": prove.selections_of(b, d["id"]),
                           "proofs": {k: status[d["id"]][k]["proven"] for k in ("units", "leak")},
                           "failed": {k: status[d["id"]][k]["failed"] for k in ("units", "leak") if status[d["id"]][k]["failed"]},

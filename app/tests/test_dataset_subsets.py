@@ -57,29 +57,29 @@ class Declared(unittest.TestCase):
                 self.assertEqual([x["subset_of"] for x in recipe._bench_page(b)["datasets"]],
                                  ["test_all" if x.get("subset_of") else "" for x in b["datasets"]])
 
-    def test_a_cuts_failed_check_carries_up_to_the_list_it_is_cut_from(self):
+    def test_a_list_never_run_takes_the_counts_of_the_cuts_that_were(self):
         b = definitions.get("benchmark", "osworld1")
         every = prove.status(b)
         self.assertIsNone(every["test_all"]["nop"]["proven"])            # All tasks never ran the nop
         self.assertIsNone(every["test_all"]["nop"]["failed"])
-        got = prove.carried(b, every)
-        self.assertEqual(got["test_all"]["nop"]["cut"], "Small")         # Small's 39 tasks are its own
-        self.assertIn("5 unit(s) ended in an error", got["test_all"]["nop"]["says"])
-        self.assertEqual(list(got["test_all"]), ["nop"])                 # the cuts that passed carry nothing
-        self.assertEqual(got["test_small"], {})                          # and a cut carries nothing at all
-        older = definitions.get("benchmark", "osworld1@044bc33")         # there every cut passed its nop
-        self.assertEqual(prove.carried(older, prove.status(older))["test_all"], {})
+        got = prove.from_cuts(b, every)
+        self.assertEqual(got["test_all"]["nop"]["passed"],               # one cut's own units, never a sum of the cuts
+                         {"count": 360, "cut": "Without Google Drive"})
+        self.assertEqual(got["test_all"]["nop"]["issues"]["count"], 5)
+        self.assertEqual(got["test_all"]["nop"]["issues"]["cut"], "Small")
+        self.assertEqual(got["test_small"], {})                          # a cut takes nothing from another
+        gaia = definitions.get("benchmark", "gaia")                      # All levels ran its own: it takes nothing
+        self.assertEqual(prove.from_cuts(gaia, prove.status(gaia))["gaia-validation"], {})
 
-    def test_a_carried_check_says_how_much_of_the_cut_ran_and_leaves_a_whole_its_own_record(self):
-        # no shipped record covers part of a cut, or fails on a whole and a cut at once: both lists are made here
-        made = {"datasets": [{"id": "all", "label": "All", "units": 10},
-                             {"id": "small", "label": "Small", "subset_of": "all", "units": 4}],
-                "proven": {"small": {"failed": {"leak": {"passed": "2/4", "limit": 4, "problems": ["the reference showed"]}}}}}
-        self.assertEqual(prove.carried(made, prove.status(made))["all"]["leak"],
-                         {"cut": "Small", "says": "2/4 · the reference showed · over the first 4"})
-        own = copy.deepcopy(made)                                        # the whole failed it too, over its own units
-        own["proven"]["all"] = {"failed": {"leak": {"passed": "9/10"}}}
-        self.assertEqual(prove.carried(own, prove.status(own))["all"], {})
+    def test_a_control_record_counts_the_units_that_behaved_as_it_asks(self):
+        # at most: the units that scored nothing, less those that ended before a score; at least: those at the full mark
+        self.assertEqual(prove.outcomes({"passed": "0/39", "units": 39, "expect": {"at_most": 0.0},
+                                         "problems": ["5 unit(s) ended in an error before the score"]}),
+                         {"passed": 34, "issues": 5})
+        self.assertEqual(prove.outcomes({"passed": "1871/2000", "units": 2000, "expect": {"at_least": 0.93}}),
+                         {"passed": 1871, "issues": 129})
+        self.assertIsNone(prove.outcomes({"passed": "39 ids, the same twice, unique", "units": 39}))
+        self.assertIsNone(prove.outcomes(None))                          # a check that counts no units has none
 
     def test_a_run_still_names_the_list_it_runs(self):
         b = definitions.get("benchmark", "osworld1@044bc33")

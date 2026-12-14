@@ -624,25 +624,57 @@ def beyond_whole(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, bo
     return out
 
 
-def carried(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, Dict[str, dict]]:
-    """Per list, the checks a list cut from it failed while it has no record of
-    its own: ``{dataset: {check: {"cut": its label, "says": what went wrong}}}``.
-    A cut holds units of its whole, so a check that failed over them cannot come
-    back clean over the whole either. A pass does not carry, since it says
-    nothing about the units the cut leaves out, and neither does ``units``,
-    which checks one listing rather than the units in it. The first cut that
-    failed a check is the one named. ``every``: ``status(bench)``."""
+_SCORED = re.compile(r"^(\d+)/(\d+)$")
+# control_check writes a count of the units that ended before a score into problems
+_ENDED = re.compile(r"^(\d+) unit\(s\) ended ")
+
+
+def outcomes(record: Optional[dict], expect: Optional[dict] = None) -> Optional[Dict[str, int]]:
+    """One control record as its units: ``{"passed": n, "issues": n}``. Passed
+    are the units that behaved as the control asks - at the full mark where it
+    asks for everything, scoring nothing where it asks for nothing - and issues
+    are the rest, the units that ended in an error or with no score among them
+    (``control_check`` counts those in ``problems``). None for a record that
+    counts no units, as the units check's does: it checks one listing."""
+    if not record:
+        return None
+    scored = _SCORED.match(record.get("passed") or "")
+    if not scored:
+        return None
+    top, units = int(scored.group(1)), record.get("units") or int(scored.group(2))
+    bound = next(iter(record.get("expect") or expect or {"at_least": 1}))
+    ended = sum(int(m.group(1)) for m in map(_ENDED.match, record.get("problems") or []) if m)
+    passed = top if bound == "at_least" else max(units - top - ended, 0)
+    return {"passed": passed, "issues": max(units - passed, 0)}
+
+
+def from_cuts(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, Dict[str, dict]]:
+    """Per list, what the lists cut from it recorded for a control it has no
+    record of: ``{dataset: {control: {"passed": {count, cut}, "issues": {count,
+    cut, says}}}}``, each count the units of the one cut that is named. The cuts
+    overlap, so a count is never added to another, and none of this is a run of
+    the whole: it is evidence from a part of it, which a page says it reads that
+    way. The largest count of each is the one kept. ``every``: ``status(bench)``."""
     labels = {d["id"]: d.get("label") or d["id"] for d in bench["datasets"]}
     out: Dict[str, Dict[str, dict]] = {d["id"]: {} for d in bench["datasets"]}
     for ds in bench["datasets"]:
         whole = ds.get("subset_of") or ""
         if whole not in out:
             continue
-        for check, row in every[ds["id"]].items():
-            own = (every.get(whole) or {}).get(check) or {}
-            if check == "units" or not row.get("failed") or own.get("proven") or own.get("failed") or check in out[whole]:
+        for check in definitions.CONTROLS:
+            row, own = every[ds["id"]].get(check) or {}, (every.get(whole) or {}).get(check) or {}
+            if own.get("proven") or own.get("failed"):
                 continue
-            bad = row["failed"]
-            says = [bad.get("passed"), *(bad.get("problems") or []), f"over the first {bad['limit']}" if bad.get("limit") else ""]
-            out[whole][check] = {"cut": labels[ds["id"]], "says": " · ".join(filter(None, says))}
+            record = row.get("proven") or row.get("failed")
+            got = outcomes(record, row.get("expect"))
+            if not got:
+                continue
+            seen = out[whole].get(check) or {}
+            if got["passed"] > (seen.get("passed") or {}).get("count", 0):
+                seen["passed"] = {"count": got["passed"], "cut": labels[ds["id"]]}
+            if got["issues"] > (seen.get("issues") or {}).get("count", 0):
+                seen["issues"] = {"count": got["issues"], "cut": labels[ds["id"]],
+                                  "says": " · ".join(record.get("problems") or [])}
+            if seen:
+                out[whole][check] = seen
     return out
