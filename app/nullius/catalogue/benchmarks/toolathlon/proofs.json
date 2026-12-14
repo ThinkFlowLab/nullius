@@ -7,8 +7,8 @@
       "proven": {
         "no-accounts": {
           "units": {
-            "units": 22,
-            "passed": "22 ids, the same twice, unique"
+            "units": 23,
+            "passed": "23 ids, the same twice, unique"
           }
         }
       }
@@ -17,8 +17,8 @@
       "proven": {
         "no-accounts": {
           "units": {
-            "units": 22,
-            "passed": "22 ids, the same twice, unique"
+            "units": 23,
+            "passed": "23 ids, the same twice, unique"
           }
         }
       }

@@ -10,7 +10,7 @@ Long tasks across real applications (files, spreadsheets, papers, the web) throu
 <tr><th>Category</th><td>Tool use</td></tr>
 <tr><th>Origin</th><td><a href="https://github.com/hkust-nlp/Toolathlon#citing-us">Official</a></td></tr>
 <tr><th>Runs on</th><td>Nullius</td></tr>
-<tr><th>Tasks</th><td>22</td></tr>
+<tr><th>Tasks</th><td>23</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2510.25726">The Tool Decathlon: Benchmarking Language Agents for Diverse, Realistic, and Long-Horizon Task Execution</a>, arXiv · 2025</td></tr>
 <tr><th>Needs</th><td>nothing</td></tr>
 </tbody></table>
@@ -19,7 +19,7 @@ Long tasks across real applications (files, spreadsheets, papers, the web) throu
 
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
-| Tasks without accounts | `no-accounts` | 22 | GitHub [hkust-nlp/Toolathlon](https://github.com/hkust-nlp/Toolathlon/tree/0a14f4ef43e77f9611ad95bcd88dc5df6fc15c34) | Each task's own evaluator, in its container after the agent: passed or failed. |
+| Tasks without accounts | `no-accounts` | 23 | GitHub [hkust-nlp/Toolathlon](https://github.com/hkust-nlp/Toolathlon/tree/0a14f4ef43e77f9611ad95bcd88dc5df6fc15c34) | Each task's own evaluator, in its container after the agent: passed or failed. |
 
 ## On the standard
 
@@ -62,7 +62,7 @@ No control.
 
 ## Nullius limitations
 
-- Only the 22 tasks that need no account are offered. The other 86 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts, or the Canvas, mail, WooCommerce and Kubernetes apps the upstream deploys: scores do not compare with the upstream's 108-task rates.
+- Only the 23 tasks that need no account are offered. The other 85 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts, or the Canvas, mail, WooCommerce and Kubernetes apps the upstream deploys: scores do not compare with the upstream's 108-task rates.
 - Only the upstream's own agent runs the tasks: catalogue agents and the upstream's Claude Agent SDK loop are not offered.
 
 ## Cite

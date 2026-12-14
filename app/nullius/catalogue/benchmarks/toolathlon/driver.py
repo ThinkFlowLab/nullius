@@ -75,12 +75,14 @@ def _load(path):
 
 
 # The tasks whose MCP servers, local tools, preprocess and evaluator need no account of a third-party service
-# (configs/token_key_session_example.py left as shipped) and no app of global_preparation/deploy_containers.sh
+# (configs/token_key_session_example.py left as shipped) and no app of global_preparation/deploy_containers.sh.
+# nvidia-stock-analysis names a web_search server that configs/mcp_servers lacks: the runner skips it, so no Serper key.
 NO_ACCOUNTS = ("arrange-workspace", "cooking-guidance", "courses-ta-hws", "detect-revised-terms", "dietary-health",
                "excel-data-transformation", "excel-market-research", "find-alita-paper", "imagenet",
-               "interview-report", "invoice-org", "latex-prompt-box", "paper-checker", "ppt-analysis",
-               "privacy-desensitization", "reimbursement-form-filler", "sales-accounting", "shopping-helper",
-               "stock-build-position", "travel-exchange", "university-course-selection", "yahoo-analysis")
+               "interview-report", "invoice-org", "latex-prompt-box", "nvidia-stock-analysis", "paper-checker",
+               "ppt-analysis", "privacy-desensitization", "reimbursement-form-filler", "sales-accounting",
+               "shopping-helper", "stock-build-position", "travel-exchange", "university-course-selection",
+               "yahoo-analysis")
 
 
 def _all():

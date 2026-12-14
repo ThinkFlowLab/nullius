@@ -33,7 +33,7 @@
       "id": "no-accounts",
       "label": "Tasks without accounts",
       "summary": "The tasks that need no account on a third-party service and no local app.",
-      "units": 22
+      "units": 23
     }
   ],
   "units": {

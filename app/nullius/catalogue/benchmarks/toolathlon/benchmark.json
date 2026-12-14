@@ -18,14 +18,14 @@
     "The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google."
   ],
   "limitations": [
-    "Only the 22 tasks that need no account are offered. The other 86 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts, or the Canvas, mail, WooCommerce and Kubernetes apps the upstream deploys: scores do not compare with the upstream's 108-task rates.",
+    "Only the 23 tasks that need no account are offered. The other 85 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts, or the Canvas, mail, WooCommerce and Kubernetes apps the upstream deploys: scores do not compare with the upstream's 108-task rates.",
     "Only the upstream's own agent runs the tasks: catalogue agents and the upstream's Claude Agent SDK loop are not offered."
   ],
   "datasets": [
     {
       "key": "no-accounts",
       "title": "Tasks without accounts",
-      "tasks": 22,
+      "tasks": 23,
       "official": "https://github.com/hkust-nlp/Toolathlon",
       "source": "GitHub",
       "registry": "",
@@ -36,7 +36,7 @@
   ],
   "citation": "@article{li2025toolathlon,\n      title={The Tool Decathlon: Benchmarking Language Agents for Diverse, Realistic, and Long-Horizon Task Execution}, \n      author={Junlong Li and Wenshuo Zhao and Jian Zhao and Weihao Zeng and Haoze Wu and Xiaochen Wang and Rui Ge and Yuxuan Cao and Yuzhen Huang and Wei Liu and Junteng Liu and Zhaochen Su and Yiyang Guo and Fan Zhou and Lueyang Zhang and Juan Michelini and Xingyao Wang and Xiang Yue and Shuyan Zhou and Graham Neubig and Junxian He},\n      year={2025},\n      eprint={2510.25726},\n      archivePrefix={arXiv},\n      primaryClass={cs.CL},\n      url={https://arxiv.org/abs/2510.25726}, \n}",
   "citation_source": "https://github.com/hkust-nlp/Toolathlon#citing-us",
-  "task_count": 22,
+  "task_count": 23,
   "evidence": [
     {
       "label": "Failure",
