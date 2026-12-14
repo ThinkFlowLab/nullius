@@ -28,6 +28,11 @@ only the listed destinations, ``host:port`` each, a ``*.domain`` standing for
 that domain's subdomains; an empty list lets nothing through. A destination not
 listed is refused before its name is resolved, so a refused name asks no DNS.
 
+A caller may also name destinations off the public web (``--local``), an
+address and port each, such as a site it serves on the loopback: a request
+naming one exactly as listed is let through to it, before the tier and the
+public rule, and every other address off the public web is still refused.
+
 Run as a file on its own (``python3 egress.py --listen 0.0.0.0:3128``),
 mounted alone into the base image: it imports nothing of this application. One
 JSON line per request on its output (``allowed`` or ``refused``, host and
@@ -51,6 +56,7 @@ from urllib.parse import urlsplit
 HEAD_LIMIT = 65536
 ALLOW: Optional[List[str]] = None       # the run's tier: the only destinations let through; None for any public one
 HOP = ("connection", "proxy-connection", "keep-alive", "proxy-authorization", "te", "trailer", "upgrade")
+LOCAL: List[Tuple[str, int]] = []       # (address, port) let through as named, though not public (``--local``)
 REFUSED: tuple = ()     # the machine's own networks, though global (``--refuse``)
 # a destination's name or address as a request may give it: no other character reaches the list, the lookup or the log
 # (a NUL would end the name the lookup reads before the suffix the list read)
@@ -184,15 +190,18 @@ def _serve(conn: socket.socket) -> None:
         except (ValueError, IndexError):
             _reply(conn, "400 Bad Request", "not a proxy request")
             return
-        if ALLOW is not None and not listed(host, port, ALLOW):
-            _say("refused", host=host, port=port, why="not listed")
-            _reply(conn, "403 Forbidden", f"{host}:{port} is not allowed in this run")
-            return
-        found, seen = resolve(host, port)
-        if found is None:
-            _say("refused", host=host, port=port, addresses=seen[:4])
-            _reply(conn, "403 Forbidden", f"{host} is not a public address")
-            return
+        if (host, port) in LOCAL:
+            found = (socket.AF_INET6 if ":" in host else socket.AF_INET, (host, port))
+        else:
+            if ALLOW is not None and not listed(host, port, ALLOW):
+                _say("refused", host=host, port=port, why="not listed")
+                _reply(conn, "403 Forbidden", f"{host}:{port} is not allowed in this run")
+                return
+            found, seen = resolve(host, port)
+            if found is None:
+                _say("refused", host=host, port=port, addresses=seen[:4])
+                _reply(conn, "403 Forbidden", f"{host} is not a public address")
+                return
         family, sockaddr = found
         try:
             up = socket.socket(family, socket.SOCK_STREAM)
@@ -231,8 +240,19 @@ def main(argv=None) -> int:
     ap.add_argument("--listen", required=True, help="address:port to listen on")
     ap.add_argument("--refuse", default="", help="networks to refuse though global, comma-separated")
     ap.add_argument("--allow", help="only these destinations, host:port each, separated by commas; an empty list for none")
+    ap.add_argument("--local", default="", help="destinations off the public web let through as named, address:port "
+                                                "each, separated by commas")
     a = ap.parse_args(argv)
-    global REFUSED, ALLOW
+    global REFUSED, ALLOW, LOCAL
+    LOCAL = []
+    for entry in (x for x in a.local.split(",") if x):
+        address, _, port = entry.rpartition(":")
+        try:
+            LOCAL.append((str(ipaddress.ip_address(address.strip("[]"))), int(port)))
+        except ValueError:
+            ap.error(f"--local takes address:port, not {entry!r}")
+        if not 0 < LOCAL[-1][1] < 65536:
+            ap.error(f"--local takes address:port, not {entry!r}")
     REFUSED = tuple(ipaddress.ip_network(n, strict=False) for n in a.refuse.split(",") if n)
     ALLOW = None if a.allow is None else [x for x in a.allow.split(",") if x]
     host, _, port = a.listen.rpartition(":")
@@ -240,7 +260,7 @@ def main(argv=None) -> int:
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     srv.bind((host, int(port)))
     srv.listen(128)
-    _say("listening", port=int(port))
+    _say("listening", port=srv.getsockname()[1])
     while True:
         conn, _ = srv.accept()
         threading.Thread(target=_serve, args=(conn,), daemon=True).start()

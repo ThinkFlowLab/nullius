@@ -4,7 +4,9 @@ or answers past the line bound makes a call fail and a late or doubled answer ne
 to anything but an http or https address is refused before the child; with a step budget, each acting call the
 layer accepts takes one step, its answer says the steps left, any acting call past the budget is refused before the child
 while a reading call is still answered, and the progress file is rewritten whole at each change; the unit's
-folder goes with its owner, however it ends. No Node, no Chromium."""
+folder goes with its owner, however it ends; the browser reaches only through its proxy, which lets through the
+local destinations its caller names, and public addresses when it says so, records each request where it names, and
+ends with the unit. No Node, no Chromium."""
 from __future__ import annotations
 
 import json
@@ -19,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import IO
 from unittest import mock
 
@@ -126,12 +129,16 @@ class Layer(unittest.TestCase):
     def start_with(self, call_seconds: float, steps: int | None, progress: bool) -> None:
         argv, env = self.child({})
         self.browser = bp.Browser(argv, env, self.tmp, self.path, self.log, call_seconds, steps,
-                                  os.path.join(self.tmp, "progress.json") if progress else None)
+                                  os.path.join(self.tmp, "progress.json") if progress else None, self.proxy())
         self.addCleanup(self.browser.close)
         self.client = Client(self.path)
         self.addCleanup(self.client.close)
         init = self.client.ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
         self.assertEqual(init["result"]["serverInfo"]["name"], "browser")
+
+    def proxy(self) -> bp.Proxy:
+        """A proxy that lets nothing through, its record in the test's folder."""
+        return bp.Proxy(bp.Network((), False), os.path.join(self.tmp, "egress.jsonl"))
 
     def seen_messages(self) -> list[dict]:
         with open(self.seen) as f:
@@ -277,9 +284,11 @@ class Layer(unittest.TestCase):
 
     def test_a_child_that_lists_an_allowed_tool_twice_fails_the_handshake(self) -> None:
         argv, env = self.child({"CHILD_TWICE": "1"})
+        proxy = self.proxy()
         with self.assertRaisesRegex(bp.ChildError, "browser_navigate more than once"):
-            bp.Browser(argv, env, self.tmp, self.path, self.log, 30, None, None)
+            bp.Browser(argv, env, self.tmp, self.path, self.log, 30, None, None, proxy)
         self.assertFalse(os.path.exists(self.path))
+        self.assertIsNotNone(proxy.p.poll())
 
     def test_an_answer_over_the_line_bound_fails_the_call(self) -> None:
         self.start(30)
@@ -443,6 +452,9 @@ class Layer(unittest.TestCase):
         pid = self.browser.child.p.pid
         self.browser.close()
         self.assertFalse(os.path.exists(self.path))
+        self.assertIsNotNone(self.browser.proxy.p.poll())
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", self.browser.proxy.port), timeout=5).close()
         self.assertIsNotNone(self.browser.child.p.poll())
         self.assertTrue(self.browser.child.p.stdout.closed)
         with self.assertRaises(ProcessLookupError):
@@ -526,7 +538,7 @@ class Command(unittest.TestCase):
     def test_playwright_runs_headless_isolated_restricted_with_named_variables_alone(self) -> None:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        argv, env, cwd = bp.playwright("/opt/inst", folder, None)
+        argv, env, cwd = bp.playwright("/opt/inst", folder, None, "http://127.0.0.1:5555")
         self.assertEqual(argv[:2], ["node", "/opt/inst/node_modules/@playwright/mcp/cli.js"])
         for flag in ("--headless", "--isolated"):
             self.assertIn(flag, argv)
@@ -544,21 +556,168 @@ class Command(unittest.TestCase):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
         credential = bp.Credential("http://127.0.0.1:4321", "unit", "secret-identity")
-        argv, _, _ = bp.playwright("/opt/inst", folder, credential)
+        argv, _, _ = bp.playwright("/opt/inst", folder, credential, "http://127.0.0.1:5555")
         self.assertFalse(any("secret-identity" in a for a in argv))
         config = argv[argv.index("--config") + 1]
         self.assertTrue(config.startswith(folder))
         self.assertEqual(os.stat(config).st_mode & 0o777, 0o600)
         with open(config) as f:
-            self.assertEqual(json.load(f), {"browser": {"contextOptions": {"httpCredentials": {
-                "username": "unit", "password": "secret-identity", "origin": "http://127.0.0.1:4321"}}}})
+            self.assertEqual(json.load(f)["browser"]["contextOptions"]["httpCredentials"], {
+                "username": "unit", "password": "secret-identity", "origin": "http://127.0.0.1:4321"})
 
     def test_a_browser_without_a_credential_is_configured_with_none(self) -> None:
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
-        argv, _, _ = bp.playwright("/opt/inst", folder, None)
+        argv, _, _ = bp.playwright("/opt/inst", folder, None, "http://127.0.0.1:5555")
         with open(argv[argv.index("--config") + 1]) as f:
-            self.assertEqual(json.load(f), {"browser": {}})
+            self.assertNotIn("httpCredentials", json.load(f)["browser"]["contextOptions"])
+
+    def test_the_browser_and_each_context_go_through_the_proxy_with_the_flags_that_keep_it_from_going_around(self) -> None:
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        argv, env, _ = bp.playwright("/opt/inst", folder, None, "http://127.0.0.1:5555")
+        with open(argv[argv.index("--config") + 1]) as f:
+            browser = json.load(f)["browser"]
+        self.assertEqual(browser["launchOptions"]["proxy"], {"server": "http://127.0.0.1:5555"})
+        self.assertEqual(browser["contextOptions"]["proxy"], {"server": "http://127.0.0.1:5555"})
+        args = browser["launchOptions"]["args"]
+        for flag in ("--proxy-bypass-list=<-loopback>",                       # no implicit bypass for the loopback
+                     "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",   # no lookup of its own
+                     "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"):
+            self.assertIn(flag, args)
+        self.assertFalse(any(a.startswith(("--proxy-server", "--no-proxy-server", "--proxy-pac-url",
+                                           "--proxy-auto-detect", "--disable-features")) for a in args), args)
+        self.assertNotIn("--proxy-server", argv)
+        self.assertFalse(any(k.startswith("PLAYWRIGHT_MCP_") or "PROXY" in k.upper() for k in env), env)
+        with self.assertRaises(ValueError):
+            bp.playwright("/opt/inst", folder, None, "http://10.0.0.1:5555")
+
+
+class Origins:
+    """Two HTTP servers on 127.0.0.1 that answer each GET with its path and keep what they got."""
+
+    def __init__(self, case: unittest.TestCase) -> None:
+        self.got: dict[str, list[str]] = {"named": [], "other": []}
+        self.ports: dict[str, int] = {}
+        for which in self.got:
+            class Handler(BaseHTTPRequestHandler):
+                got = self.got[which]
+
+                def do_GET(self) -> None:
+                    self.got.append(self.path)
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(self.path.encode())
+
+                def log_message(self, *args: object) -> None:
+                    pass
+            server = HTTPServer(("127.0.0.1", 0), Handler)
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            case.addCleanup(worker.join, 5)
+            case.addCleanup(server.server_close)
+            case.addCleanup(server.shutdown)
+            self.ports[which] = server.server_port
+
+
+def through(proxy: bp.Proxy, raw: bytes) -> bytes:
+    """The proxy's first answer to ``raw``."""
+    with socket.create_connection(("127.0.0.1", proxy.port), timeout=10) as s:
+        s.sendall(raw)
+        return s.recv(4096)
+
+
+class Proxy(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.origins = Origins(self)
+        self.record = os.path.join(self.tmp, "verifier", "egress.jsonl")
+        os.makedirs(os.path.dirname(self.record))
+
+    def start(self, network: bp.Network) -> bp.Proxy:
+        proxy = bp.Proxy(network, self.record)
+        self.addCleanup(proxy.close)
+        return proxy
+
+    def recorded(self) -> list[dict]:
+        with open(self.record) as f:
+            return [json.loads(line) for line in f]
+
+    def test_a_unit_with_nothing_named_reaches_nothing(self) -> None:
+        proxy = self.start(bp.Network((), False))
+        for raw in (b"GET http://127.0.0.1:%d/ HTTP/1.1\r\n\r\n" % self.origins.ports["named"],
+                    b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % self.origins.ports["named"],
+                    b"CONNECT localhost:%d HTTP/1.1\r\n\r\n" % self.origins.ports["named"],
+                    b"CONNECT 1.1.1.1:443 HTTP/1.1\r\n\r\n", b"GET http://example.com/ HTTP/1.1\r\n\r\n",
+                    b"GET http://169.254.169.254/ HTTP/1.1\r\n\r\n"):
+            self.assertTrue(through(proxy, raw).startswith(b"HTTP/1.1 403"), raw)
+        self.assertEqual(self.origins.got, {"named": [], "other": []})
+        said = self.recorded()
+        self.assertEqual(said[0], {"event": "listening", "port": proxy.port})
+        self.assertEqual([(s["event"], s.get("why")) for s in said[1:]], [("refused", "not listed")] * 6)
+
+    def test_the_named_local_destination_alone_is_reached_and_each_request_recorded_where_the_caller_names(self) -> None:
+        named, other = self.origins.ports["named"], self.origins.ports["other"]
+        proxy = self.start(bp.Network((f"127.0.0.1:{named}",), False))
+        self.assertTrue(through(proxy, b"GET http://127.0.0.1:%d/a HTTP/1.1\r\n\r\n" % named).startswith(b"HTTP/1.0 200"))
+        for raw in (b"GET http://127.0.0.1:%d/b HTTP/1.1\r\n\r\n" % other, b"CONNECT localhost:%d HTTP/1.1\r\n\r\n" % named,
+                    b"CONNECT [::1]:%d HTTP/1.1\r\n\r\n" % named, b"CONNECT 10.0.0.1:%d HTTP/1.1\r\n\r\n" % named):
+            self.assertTrue(through(proxy, raw).startswith(b"HTTP/1.1 403"), raw)
+        self.assertEqual(self.origins.got, {"named": ["/a"], "other": []})
+        self.assertEqual(os.stat(self.record).st_mode & 0o777, 0o644)
+        said = self.recorded()
+        self.assertEqual(said[1], {"event": "allowed", "host": "127.0.0.1", "port": named, "method": "GET"})
+        self.assertEqual([s["event"] for s in said[2:]], ["refused"] * 4)
+
+    def test_public_access_opens_the_public_rule_alone(self) -> None:
+        for public, why in ((False, "not listed"), (True, None)):
+            with self.subTest(public=public):
+                proxy = self.start(bp.Network((), public))
+                for raw in (b"CONNECT 10.0.0.1:443 HTTP/1.1\r\n\r\n",
+                            b"GET http://127.0.0.1:%d/ HTTP/1.1\r\n\r\n" % self.origins.ports["named"]):
+                    self.assertTrue(through(proxy, raw).startswith(b"HTTP/1.1 403"), raw)
+                said = self.recorded()[1:]
+                # closed, a destination is refused before any lookup; open, it is looked up and found not public
+                self.assertEqual([s.get("why") for s in said], [why, why])
+                self.assertEqual(["addresses" in s for s in said], [public, public])
+                proxy.close()
+        self.assertEqual(self.origins.got, {"named": [], "other": []})
+
+    def test_a_local_destination_that_is_no_address_and_port_starts_no_proxy(self) -> None:
+        for local in ("localhost:80", "127.0.0.1", "127.0.0.1:0"):
+            with self.subTest(local=local), self.assertRaisesRegex(bp.ProxyError, "did not start"):
+                bp.Proxy(bp.Network((local,), False), self.record)
+
+    def test_close_ends_the_proxy(self) -> None:
+        proxy = self.start(bp.Network((), False))
+        proxy.close()
+        self.assertIsNotNone(proxy.p.poll())
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", proxy.port), timeout=5).close()
+        proxy.close()                                        # once more: nothing left to end
+
+    def test_the_proxy_ends_once_its_owner_is_killed(self) -> None:
+        owner = subprocess.Popen(
+            [sys.executable, "-c", "import sys, time\nfrom nullius.standard.protocols import browser_port as bp\n"
+                                   "p = bp.Proxy(bp.Network((), False), sys.argv[1])\n"
+                                   "print(p.p.pid, p.port, flush=True)\ntime.sleep(120)", self.record],
+            stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": str(APP)})
+        self.addCleanup(owner.wait)
+        self.addCleanup(owner.kill)
+        pid, port = map(int, owner.stdout.readline().split())
+        owner.stdout.close()
+        os.kill(owner.pid, signal.SIGKILL)
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                break
+            self.assertLess(time.monotonic(), deadline, pid)
+            time.sleep(0.1)
+        with self.assertRaises(OSError):
+            socket.create_connection(("127.0.0.1", port), timeout=5).close()
 
 if __name__ == "__main__":
     unittest.main()

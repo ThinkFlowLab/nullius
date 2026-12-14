@@ -4,12 +4,14 @@ through the browser port's MCP server.
 **A unit.** ``setup`` draws a seed and an identity the prompt never carries, starts the fixture site (``site.py``) on
 127.0.0.1, which answers only a client giving the identity as its credential, and, in this driver's process, the
 port's server over the pinned Playwright MCP (``browser_port.Browser``), whose browser gives that credential to the
-site's origin alone, its socket and files in the unit's ``browser_port.Folder``. The session gets the server through
-the pipe (``mcp_servers.browser``). The seed gives the code, the button, word or link the prompt names (``draw``) and
-the other links' codes; the page's own script shows the code, through a request to the site, only once the check's
-action is done. ``score`` lets the unit go, then passes when the final message carries the code, the port's call log
-(``verifier/browser-calls.jsonl``) shows a successful acting call, and the site's own record, kept in memory, shows
-what the check asks of the unit's browser (``verdict``); it writes that record to ``verifier/browser-site.jsonl``.
+site's origin alone, its socket and files in the unit's ``browser_port.Folder``. The browser reaches the site and
+nothing else (``network``), through the port's proxy, whose record is ``verifier/browser-egress.jsonl``; no check reads
+it. The session gets the server through the pipe (``mcp_servers.browser``). The seed gives the code, the button, word
+or link the prompt names (``draw``) and the other links' codes; the page's own script shows the code, through a
+request to the site, only once the check's action is done. ``score`` lets the unit go, then passes when the final
+message carries the code, the port's call log (``verifier/browser-calls.jsonl``) shows a successful acting call, and
+the site's own record, kept in memory, shows what the check asks of the unit's browser (``verdict``); it writes that
+record to ``verifier/browser-site.jsonl``.
 A script's request is one the unit's browser sent same-origin as a fetch (``Sec-Fetch-Dest`` empty); a followed link is
 the page's document sent same-origin with the first page as ``Referer``, which opening the address does not send.
 **limit.** The unit's server has a budget of ``LIMIT_STEPS`` steps, too few to press the six buttons in the order the
@@ -217,11 +219,16 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
     return not why, detail
 
 
-def child(folder: str, credential: port.Credential) -> tuple[list[str], dict[str, str], str]:
+def child(folder: str, credential: port.Credential, proxy: str) -> tuple[list[str], dict[str, str], str]:
     """The browser's command, environment and working folder: the pinned Playwright MCP of the driver's install."""
     if not INSTALL:
         raise RuntimeError("the driver was started without its install folder")
-    return port.playwright(INSTALL, folder, credential)
+    return port.playwright(INSTALL, folder, credential, proxy)
+
+
+def network(origin: str) -> port.Network:
+    """What a unit's browser may reach: its site, at ``origin``, alone."""
+    return port.Network((urllib.parse.urlsplit(origin).netloc,), False)
 
 
 def read_lines(path: str) -> list[dict]:
@@ -241,28 +248,35 @@ class Unit:
         self.code = self.draw.code
         self.calls = os.path.join(trial, "verifier", "browser-calls.jsonl")
         self.requests = os.path.join(trial, "verifier", "browser-site.jsonl")
+        self.record = os.path.join(trial, "verifier", "browser-egress.jsonl")
         self.steps = LIMIT_STEPS if unit == "limit" else None
         self.progress = os.path.join(trial, PROGRESS) if self.steps is not None else None
         os.makedirs(os.path.dirname(self.calls), exist_ok=True)
-        for path in (self.calls, self.requests, os.path.join(trial, PROGRESS)):
+        for path in (self.calls, self.requests, self.record, os.path.join(trial, PROGRESS)):
             if os.path.exists(path):
                 os.remove(path)
         self.folder = port.Folder("nullius-browser-")
         self.socket = os.path.join(self.folder.path, "sock")
         self.site: Optional[site.Site] = None
+        self.proxy: Optional[port.Proxy] = None
         self.browser: Optional[port.Browser] = None
 
     def start(self) -> None:
         self.site = site.Site(self.draw, self.identity)
-        argv, env, cwd = child(self.folder.path, port.Credential(self.site.origin, site.USER, self.identity))
+        self.proxy = port.Proxy(network(self.site.origin), self.record)
+        argv, env, cwd = child(self.folder.path, port.Credential(self.site.origin, site.USER, self.identity),
+                               self.proxy.address)
         self.browser = port.Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS, self.steps,
-                                    self.progress)
+                                    self.progress, self.proxy)
 
     def close(self) -> None:
-        """The browser, its server and the site ended, the folder removed; each tried before an error is raised."""
+        """The browser, its server, its proxy and the site ended, the folder removed; each tried before an error is
+        raised."""
         try:
             if self.browser is not None:
                 self.browser.close()
+            elif self.proxy is not None:                 # a browser that never started leaves its proxy here
+                self.proxy.close()
         finally:
             try:
                 if self.site is not None:

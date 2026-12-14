@@ -623,6 +623,118 @@ class Refusals(unittest.TestCase):
             worker.join(timeout=5)
 
 
+class Origins:
+    """Two HTTP servers on 127.0.0.1 that answer each GET with its path and count what they got."""
+
+    def __init__(self, case: unittest.TestCase) -> None:
+        self.got = {"named": [], "other": []}
+        self.ports = {}
+        for which in self.got:
+            class Handler(BaseHTTPRequestHandler):
+                got = self.got[which]
+
+                def do_GET(self):
+                    self.got.append(self.path)
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(self.path.encode())
+
+                def log_message(self, *args):
+                    pass
+            server = HTTPServer(("127.0.0.1", 0), Handler)
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            case.addCleanup(worker.join, 5)
+            case.addCleanup(server.server_close)
+            case.addCleanup(server.shutdown)
+            self.ports[which] = server.server_port
+
+
+def first_answer(proxy: tuple, raw: bytes) -> bytes:
+    """The proxy's first answer to ``raw``, the connection then closed: a tunnel it opens stays open otherwise."""
+    with socket.create_connection(proxy, timeout=10) as s:
+        s.sendall(raw)
+        return s.recv(4096)
+
+
+class Local(unittest.TestCase):
+    """The opt-in local list: a named destination off the public web is let through as named, every other one is
+    still refused, with or without public access."""
+
+    setUp, ask = Refusals.setUp, Refusals.ask
+
+    def refused_all_but_the_named(self, named: int, other: int) -> list[bytes]:
+        return [b"GET http://127.0.0.1:%d/ HTTP/1.1\r\n\r\n" % other,
+                b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % other,
+                b"GET http://localhost:%d/ HTTP/1.1\r\n\r\n" % named,
+                b"CONNECT [::1]:%d HTTP/1.1\r\n\r\n" % named,
+                b"CONNECT 127.0.0.2:%d HTTP/1.1\r\n\r\n" % named,
+                b"GET http://169.254.169.254/latest/meta-data/ HTTP/1.1\r\n\r\n",
+                b"CONNECT 10.0.0.1:%d HTTP/1.1\r\n\r\n" % named,
+                b"CONNECT 192.168.1.1:443 HTTP/1.1\r\n\r\n",
+                b"GET http://100.100.100.200/ HTTP/1.1\r\n\r\n"]
+
+    def test_a_named_local_destination_is_let_through_and_every_other_local_one_refused(self):
+        o = Origins(self)
+        named, other = o.ports["named"], o.ports["other"]
+        for allow in (None, []):
+            with self.subTest(allow=allow), mock.patch.object(egress, "LOCAL", [("127.0.0.1", named)]), \
+                    mock.patch.object(egress, "ALLOW", allow):
+                got = self.ask(b"GET http://127.0.0.1:%d/page?q=1 HTTP/1.1\r\nHost: elsewhere\r\n\r\n" % named)
+                self.assertTrue(got.startswith(b"HTTP/1.0 200"), got)
+                self.assertTrue(got.endswith(b"/page?q=1"), got)
+                self.assertTrue(first_answer(self.srv.getsockname(), b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % named)
+                                .startswith(b"HTTP/1.1 200 Connection established"))
+                for raw in self.refused_all_but_the_named(named, other):
+                    self.assertTrue(self.ask(raw).startswith(b"HTTP/1.1 403"), raw)
+        self.assertEqual(o.got["other"], [])
+        self.assertEqual(o.got["named"], ["/page?q=1", "/page?q=1"])
+
+    def test_without_the_list_no_local_destination_is_let_through(self):
+        o = Origins(self)
+        for allow in (None, [], ["127.0.0.1:%d" % o.ports["named"]]):
+            with self.subTest(allow=allow), mock.patch.object(egress, "ALLOW", allow):
+                for raw in (b"GET http://127.0.0.1:%d/ HTTP/1.1\r\n\r\n" % o.ports["named"],
+                            b"CONNECT 127.0.0.1:%d HTTP/1.1\r\n\r\n" % o.ports["named"]):
+                    self.assertTrue(self.ask(raw).startswith(b"HTTP/1.1 403"), raw)
+        self.assertEqual(o.got, {"named": [], "other": []})
+
+    def test_a_proxy_says_the_port_it_bound_and_lets_its_local_destination_alone_through(self):
+        o = Origins(self)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            fixed = s.getsockname()[1]
+        for listen, public in (("127.0.0.1:0", False), (f"127.0.0.1:{fixed}", True)):
+            with self.subTest(listen=listen):
+                proxy = subprocess.Popen([sys.executable, egress.__file__, "--listen", listen,
+                                          "--local", f"127.0.0.1:{o.ports['named']}", *([] if public else ["--allow", ""])],
+                                         stdout=subprocess.PIPE, text=True)
+                self.addCleanup(proxy.stdout.close)
+                self.addCleanup(proxy.wait, 10)
+                self.addCleanup(proxy.kill)
+                said = json.loads(proxy.stdout.readline())
+                self.assertEqual(said["event"], "listening")
+                if listen.endswith(":0"):
+                    self.assertNotEqual(said["port"], 0)
+                else:
+                    self.assertEqual(said["port"], fixed)
+                at = ("127.0.0.1", said["port"])
+                self.assertTrue(first_answer(at, b"GET http://127.0.0.1:%d/x HTTP/1.1\r\n\r\n" % o.ports["named"])
+                                .startswith(b"HTTP/1.0 200"))
+                for raw in self.refused_all_but_the_named(o.ports["named"], o.ports["other"]):
+                    self.assertTrue(first_answer(at, raw).startswith(b"HTTP/1.1 403"), raw)
+                self.assertEqual(json.loads(proxy.stdout.readline())["event"], "allowed")
+        self.assertEqual(o.got["other"], [])
+
+    def test_a_local_destination_is_an_address_and_a_port(self):
+        for local in ("localhost:80", "127.0.0.1", "127.0.0.1:0", "127.0.0.1:x", "*.example.org:80"):
+            with self.subTest(local=local):
+                r = subprocess.run([sys.executable, egress.__file__, "--listen", "127.0.0.1:0", "--local", local],
+                                   capture_output=True, text=True, timeout=30)
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertEqual(r.stdout, "")
+
+
 class TerminalBench(unittest.TestCase):
     """The driver's setup, over a made-up upstream: processes are kept for the
     tasks whose tests need a service the agent left running, and only them."""

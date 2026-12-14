@@ -5,7 +5,8 @@ submission; ``follow`` the named link's page reached from the first page and its
 no code and no tool name; the site shows a code only for the named button, word or link. The driver's wiring (setup,
 the reference, score, end) runs over a stand-in child that fetches as a browser would, and a client outside the
 browser fails. ``limit`` passes on trusted presses in the prompt's order from its start and no acting call past the
-unit's step budget, whatever the final message says. No Node, no Chromium."""
+unit's step budget, whatever the final message says. The unit's browser reaches its site alone, through the port's
+proxy, whose record is kept beside the verifier's files. No Node, no Chromium."""
 from __future__ import annotations
 
 import base64
@@ -95,15 +96,18 @@ DECOY = next(t for t in FOLLOW.choices if t != FOLLOW.named)
 CHILD = r'''
 import base64, json, re, sys, urllib.error, urllib.parse, urllib.request
 with open(sys.argv[sys.argv.index("--config") + 1]) as f:
-    OPTIONS = json.load(f)["browser"].get("contextOptions", {})
+    BROWSER = json.load(f)["browser"]
+OPTIONS = BROWSER.get("contextOptions", {})
 HEADERS, CREDENTIAL = OPTIONS.get("extraHTTPHeaders", {}), OPTIONS.get("httpCredentials")
+PROXY = BROWSER["launchOptions"]["proxy"]["server"]                   # as the browser: every request through it
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({"http": PROXY, "https": PROXY}))
 PRESS, SUBMIT = "@PRESS@", "@SUBMIT@"
 def origin(url: str) -> str:
     p = urllib.parse.urlsplit(url)
     return f"{p.scheme}://{p.netloc}"
 def fetch(url: str, headers: dict) -> tuple[int, str, str]:
     try:
-        r = urllib.request.urlopen(urllib.request.Request(url, headers=headers))
+        r = OPENER.open(urllib.request.Request(url, headers=headers))
         return r.status, "", r.read().decode()
     except urllib.error.HTTPError as e:
         return e.code, e.headers.get("WWW-Authenticate") or "", e.read().decode()
@@ -606,8 +610,9 @@ class Driver(unittest.TestCase):
         self.dir = os.path.join(self.tmp, "job", "read__1", "workspace")
         os.makedirs(self.dir)
 
-        def stand_in(folder: str, credential: browser_port.Credential) -> tuple[list[str], dict[str, str], str]:
-            argv, _, cwd = browser_port.playwright("/no-install", folder, credential)
+        def stand_in(folder: str, credential: browser_port.Credential,
+                     proxy: str) -> tuple[list[str], dict[str, str], str]:
+            argv, _, cwd = browser_port.playwright("/no-install", folder, credential, proxy)
             return [sys.executable, child, *argv[2:]], {"PATH": os.environ.get("PATH", "")}, cwd
 
         patcher = mock.patch.object(driver, "child", stand_in)
@@ -819,8 +824,6 @@ class Driver(unittest.TestCase):
             "the page's script never fetched the code in the unit's browser")))
 
     def test_a_page_of_another_origin_never_gets_the_credential_and_a_replay_of_what_it_got_fails(self) -> None:
-        got = driver.setup("read", self.dir)
-        url, code = re.search(r"http://\S+/", got["prompt"]).group(0), driver.OPEN["read"].code
         heard: list[dict[str, str]] = []
 
         class Echo(http.server.BaseHTTPRequestHandler):
@@ -838,6 +841,11 @@ class Driver(unittest.TestCase):
         threading.Thread(target=echo.serve_forever, daemon=True).start()
         self.addCleanup(echo.server_close)
         self.addCleanup(echo.shutdown)
+        site_alone = driver.network
+        with mock.patch.object(driver, "network", lambda origin: browser_port.Network(
+                (*site_alone(origin).local, f"127.0.0.1:{echo.server_address[1]}"), False)):   # the echo reached too
+            got = driver.setup("read", self.dir)
+        url, code = re.search(r"http://\S+/", got["prompt"]).group(0), driver.OPEN["read"].code
         c = driver.Client(got["mcp"][0]["args"][0])
         try:
             c.call("browser_navigate", {"url": f"http://127.0.0.1:{echo.server_address[1]}/"})
@@ -870,6 +878,58 @@ class Driver(unittest.TestCase):
         self.assertIn("never loaded the page", scored["detail"]["why"])
         self.assertEqual([r["path"] for r in driver.read_lines(log)], ["/nothing-here", "/nothing-here"])
 
+    def test_the_units_browser_reaches_its_site_alone_and_the_proxys_record_is_kept_beside_the_verifier_files(self) -> None:
+        heard: list[str] = []
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                heard.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+        got = driver.setup("read", self.dir)
+        u = driver.OPEN["read"]
+        site_port = int(u.site.origin.rsplit(":", 1)[1])
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            for to in (f"http://127.0.0.1:{other.server_address[1]}/", f"http://localhost:{site_port}/",
+                       "http://169.254.169.254/", "http://10.0.0.1/", "http://example.com/"):
+                self.assertNotIn("The code is", c.call("browser_navigate", {"url": to}))
+        finally:
+            c.close()
+        answer = driver.oracle("read", self.dir)["answer"]
+        scored = driver.score("read", self.dir, [], answer)
+        self.assertTrue(scored["passed"], scored)
+        self.assertEqual(heard, [])
+        record = os.path.join(self.tmp, "job", "read__1", "verifier", "browser-egress.jsonl")
+        self.assertEqual(u.record, record)
+        said = driver.read_lines(record)
+        self.assertEqual(said[0]["event"], "listening")
+        allowed = {(x["host"], x["port"]) for x in said if x["event"] == "allowed"}
+        self.assertEqual(allowed, {("127.0.0.1", site_port)})
+        self.assertEqual([(x["host"], x["port"]) for x in said if x["event"] == "refused"],
+                         [("127.0.0.1", other.server_address[1]), ("localhost", site_port), ("169.254.169.254", 80),
+                          ("10.0.0.1", 80), ("example.com", 80)])
+        self.assertEqual(os.stat(record).st_mode & 0o777, 0o644)
+        self.assertIsNotNone(u.browser.proxy.p.poll())                       # score let the unit go, its proxy too
+
+    def test_a_record_left_from_before_is_replaced(self) -> None:
+        record = os.path.join(self.tmp, "job", "read__1", "verifier", "browser-egress.jsonl")
+        os.makedirs(os.path.dirname(record), exist_ok=True)
+        with open(record, "w") as f:
+            f.write(json.dumps({"event": "allowed", "host": "example.com", "port": 80}) + "\n")
+        driver.setup("read", self.dir)
+        driver.end("read", self.dir)
+        self.assertEqual([x["event"] for x in driver.read_lines(record)], ["listening"])
+
     def test_end_closes_the_units_browser_server_and_site(self) -> None:
         got = driver.setup("read", self.dir)
         u = driver.OPEN["read"]
@@ -877,6 +937,7 @@ class Driver(unittest.TestCase):
         self.assertEqual(driver.end("read", self.dir), {})
         self.assertNotIn("read", driver.OPEN)
         self.assertIsNotNone(u.browser.child.p.poll())
+        self.assertIsNotNone(u.browser.proxy.p.poll())
         self.assertFalse(os.path.exists(got["mcp"][0]["args"][0]))
         self.assertFalse(os.path.exists(u.folder.path))
         with self.assertRaises(OSError):
