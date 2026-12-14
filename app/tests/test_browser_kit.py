@@ -46,7 +46,7 @@ ME = "fedcba9876543210fedcba9876543210"
 ORIGIN = "http://127.0.0.1:4321"
 GOOD = [{"tool": "browser_navigate", "start": 1.0, "end": 2.0, "isError": False}]
 SCRIPT = [{"method": "GET", "path": "/", "identity": ME, "dest": "document"},
-          {"method": "GET", "path": driver.site.CODE_PATH, "identity": ME, "dest": "empty"}]
+          {"method": "GET", "path": driver.site.CODE_PATH, "identity": ME, "dest": "empty", "site": "same-origin"}]
 
 
 def call(tool: str) -> dict:
@@ -77,7 +77,7 @@ def submit(word: str) -> str:
     return f"{driver.site.SUBMIT_PATH}?word={urllib.parse.quote(word)}"
 
 
-def page_of(draw: object, text: str) -> str:
+def page_of(draw: driver.site.Draw, text: str) -> str:
     return driver.site.page_path(list(draw.choices).index(text))
 
 
@@ -229,6 +229,11 @@ class Verdict(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never fetched the code in the unit's browser")
 
+    def test_the_code_fetched_by_a_page_of_another_port_is_not_the_scripts_request(self) -> None:
+        ok, detail = driver.verdict(READ, ME, GOOD, [SCRIPT[0], dict(SCRIPT[1], site="same-site")], CODE)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the page's script never fetched the code in the unit's browser")
+
 
 class ClickVerdict(unittest.TestCase):
     def test_passes_with_the_code_a_click_and_a_trusted_press_of_the_named_button_alone(self) -> None:
@@ -268,6 +273,12 @@ class ClickVerdict(unittest.TestCase):
     def test_the_press_address_opened_in_the_browser_is_not_a_press(self) -> None:
         ok, detail = driver.verdict(CLICK, ME, CLICKED, [opened(ME), req(press(CLICK.named, True), "document", "none",
                                                                          None, ME)], CODE)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the page's script never reported a press of the named button")
+
+    def test_the_press_sent_by_a_page_of_another_port_fails(self) -> None:
+        forged = [opened(ME), req(press(CLICK.named, True), "empty", "same-site", "http://127.0.0.1:1/", ME)]
+        ok, detail = driver.verdict(CLICK, ME, CLICKED, forged, CODE)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never reported a press of the named button")
 
@@ -315,6 +326,12 @@ class TypeVerdict(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never sent a word in the unit's browser")
 
+    def test_the_word_sent_by_a_page_of_another_port_fails(self) -> None:
+        forged = [opened(ME), req(submit(TYPE.named), "empty", "same-site", "http://127.0.0.1:1/", ME)]
+        ok, detail = driver.verdict(TYPE, ME, TYPED, forged, CODE)
+        self.assertFalse(ok)
+        self.assertEqual(detail["why"], "the page's script never sent a word in the unit's browser")
+
 
 class FollowVerdict(unittest.TestCase):
     def test_passes_with_the_code_a_click_the_link_followed_and_its_pages_script(self) -> None:
@@ -344,7 +361,8 @@ class FollowVerdict(unittest.TestCase):
 
     def test_the_page_opened_by_its_address_fails(self) -> None:
         for fetch_site, referer in (("none", None), ("same-origin", None), ("none", ORIGIN + "/"),
-                                    ("same-origin", ORIGIN + page_of(FOLLOW, DECOY)), ("cross-site", ORIGIN + "/")):
+                                    ("same-origin", ORIGIN + page_of(FOLLOW, DECOY)), ("cross-site", ORIGIN + "/"),
+                                    ("same-site", "http://127.0.0.1:1/")):
             by_address = [opened(ME), req(NAMED_PAGE, "document", fetch_site, referer, ME), FOLLOWED[2]]
             ok, detail = driver.verdict(FOLLOW, ME, CLICKED, by_address, CODE)
             self.assertFalse(ok, (fetch_site, referer))
@@ -393,7 +411,7 @@ def status(request: urllib.request.Request) -> int:
         return e.code
 
 
-def body(s: object, path: str) -> str:
+def body(s: driver.site.Site, path: str) -> str:
     return urllib.request.urlopen(urllib.request.Request(
         s.origin + path, headers={"Authorization": basic(driver.site.USER, ME)})).read().decode()
 
@@ -467,12 +485,17 @@ class Site(unittest.TestCase):
         with open(target) as f:
             self.assertEqual(f.read(), "kept\n")
 
-    def test_its_record_cuts_a_long_path_and_referer(self) -> None:
+    def test_its_record_cuts_long_fields_and_a_cut_identity_is_still_refused(self) -> None:
         s = driver.site.Site(READ, ME)
         self.addCleanup(s.close)
-        self.assertEqual(status(urllib.request.Request(s.url + "x" * 5000, headers={"Referer": "y" * 5000})), 401)
-        self.assertEqual([r["path"] for r in s.requests], ["/" + "x" * (driver.site.PATH_CHARS - 1)])
-        self.assertEqual([r["referer"] for r in s.requests], ["y" * driver.site.PATH_CHARS])
+        long = ME + "z" * 5000
+        self.assertEqual(status(urllib.request.Request(s.url + "x" * 5000, headers={
+            "Referer": "y" * 5000, "Sec-Fetch-Site": "s" * 5000, "Sec-Fetch-Dest": "d" * 5000,
+            "Authorization": basic(driver.site.USER, long)})), 401)
+        cut = driver.site.PATH_CHARS
+        self.assertEqual([(r["path"], r["referer"], r["site"], r["dest"], r["identity"]) for r in s.requests],
+                         [("/" + "x" * (cut - 1), "y" * cut, "s" * cut, "d" * cut, long[:cut])])
+        self.assertNotEqual(long[:cut], ME)
 
     def test_past_its_bound_the_record_drops_and_counts_and_what_came_before_still_passes(self) -> None:
         s = driver.site.Site(READ, ME)
@@ -480,7 +503,8 @@ class Site(unittest.TestCase):
         me = {"Authorization": basic(driver.site.USER, ME)}
         with mock.patch.object(driver.site, "LINES", 3):
             status(urllib.request.Request(s.url, headers={**me, "Sec-Fetch-Dest": "document"}))
-            status(urllib.request.Request(s.url.rstrip("/") + driver.site.CODE_PATH, headers={**me, "Sec-Fetch-Dest": "empty"}))
+            status(urllib.request.Request(s.url.rstrip("/") + driver.site.CODE_PATH,
+                                          headers={**me, "Sec-Fetch-Dest": "empty", "Sec-Fetch-Site": "same-origin"}))
             for _ in range(5):
                 status(urllib.request.Request(s.url))
         self.assertEqual(len(s.requests), 3)
@@ -518,8 +542,10 @@ class Driver(unittest.TestCase):
         os.makedirs(d, exist_ok=True)
         return d
 
-    def snapshot_ref(self, c: object, pattern: str) -> str:
-        return re.search(pattern + r' \[ref=(\w+)\]', c.call("browser_snapshot", {})).group(1)
+    def snapshot_ref(self, c: driver.Client, pattern: str) -> str:
+        found = re.search(pattern + r' \[ref=(\w+)\]', c.call("browser_snapshot", {}))
+        assert found is not None, pattern
+        return found.group(1)
 
     def test_the_reference_passes_and_no_agent_fails(self) -> None:
         self.assertEqual(driver.units("kit"), {"units": ["read", "click", "type", "follow"]})

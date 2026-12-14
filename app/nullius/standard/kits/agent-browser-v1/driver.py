@@ -147,7 +147,7 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
             called("browser_navigate")
             if not fetched("/", "document"):
                 why.append("the unit's browser never loaded the page")
-            if not fetched(site.CODE_PATH, "empty"):
+            if not scripted(site.CODE_PATH):
                 why.append("the page's script never fetched the code in the unit's browser")
         case "click":
             called("browser_click")
