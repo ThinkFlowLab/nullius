@@ -79,7 +79,7 @@
           not proven says so, its problems in the title. -#}
       {% macro held(c, rec) -%}
         {%- set e = rec.expect or c.expect or {'at_least': 1} %}{% set k = e|list|first -%}
-        {%- if rec.value is not defined or rec.value is none %}<span class="std-proof std-proof-{{ 'ok' if c.proven else 'no' }}" title="{{ (rec.problems or [])|join(' · ') }}"><svg class="ic" aria-hidden="true"><use href="#i-{{ 'check' if c.proven else 'x' }}"/></svg> {{ 'proven' if c.proven else 'not proven' }}</span>
+        {%- if rec.value is not defined or rec.value is none %}<span class="std-proof std-proof-{{ 'ok' if c.proven else 'no' }}" title="{{ (rec.problems or [])|join(' · ') }}"><svg class="ic" aria-hidden="true">{% if c.proven %}<use href="#i-check"/>{% else %}<use href="#i-x"/>{% endif %}</svg> {{ 'proven' if c.proven else 'not proven' }}</span>
         {%- elif not c.outcomes.met %}<span class="std-proof std-proof-no" title="not proven: {{ (rec.problems or [])|join(' · ') }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> {{ rec.value }} {{ '>' if k == 'at_most' else '<' }} {{ e[k] }}</span>
         {%- elif c.proven %}<span class="std-proof std-proof-ok" title="its bound over every unit: must score {{ c.must }}"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> {{ rec.value }} {{ '≤' if k == 'at_most' else '≥' }} {{ e[k] }}</span>
         {%- else %}<span class="std-proof std-proof-no" title="not proven: {{ (rec.problems or [])|join(' · ') }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> not proven</span>{% endif -%}
