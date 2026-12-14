@@ -90,6 +90,8 @@
         + '</select>';
     }
     const line = (rec, role) => `<span class="nb-reasoning" data-reasoning-of="${role}">${select(rec, role)}</span>`;
+    // the column's heading, only while a line has a select: empty means hidden
+    const head = rec => C.reasoningRoles(rec).some(role => select(rec, role)) ? 'Reasoning' : '';
     // each select drawn again in place when what it shows has changed: its levels arrived, its model or its owner changed
     function sync() {
       const rec = r();
@@ -97,8 +99,10 @@
         const html = select(rec, span.dataset.reasoningOf);
         if (span.drawn !== html) { span.drawn = html; span.innerHTML = html; }
       });
+      const heading = root.querySelector('[data-reasoning-head]');
+      if (heading) heading.textContent = head(rec);
     }
-    return {line, sync};
+    return {line, head, sync};
   }
   // Saved recipes are the server's (/new-run/recipes, nullius/recipes/store.py); a browser on its host alone writes them.
   // move() sends what this browser kept before (nullius.recipes.v1, and the older nullius.recipes.v1.<workspace> lists)
@@ -211,7 +215,7 @@
     };
     return {mark, pending, accept};
   }
-  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus, memberChoices}; return; }
+  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, reasoningSelects, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus, memberChoices}; return; }
   const root = document.getElementById('nullius-builder');
   if (!root) return;
   const schema = JSON.parse(document.getElementById('nb-schema').textContent);
@@ -312,7 +316,7 @@
   // Served by's rows (servedRows above), given the models the server last named and what decided them (C.servedCompiled)
   const {field: servedField, sync: syncServed, acceptCompile} = servedRows({C, root, r, esc, button, compiled: () => runnerServed, providers: window.NulliusServingProviders,
     typing: role => !!root.querySelector(`[data-field="${role === 'model' ? role : role + '_model'}"][data-typing]`)});
-  const {line: reasoningLine, sync: syncReasoning} = reasoningSelects({C, root, r, esc, request: nulliusFetch, csrf: schema.csrf, compiled: () => runnerOut});
+  const {line: reasoningLine, head: reasoningHead, sync: syncReasoning} = reasoningSelects({C, root, r, esc, request: nulliusFetch, csrf: schema.csrf, compiled: () => runnerOut});
   // Switching runner keeps the recipe being edited, one per runner, for as long as the page is open: switching back finds it as it was.
   const keptByRunner = {};
   // Nullius's own mark for the standard; Harbor's for Harbor
@@ -510,14 +514,14 @@
     }
   };
   // The provider is one whose key (an OpenAI-compatible endpoint: its URL) is set in Settings, each endpoint by its
-  // name: a select of those alone, at any size; none set, every provider. A recipe naming one whose key is not set
-  // keeps it, shown as nothing chosen, until another is chosen. One set (or, with none set, any) that cannot serve
-  // this recipe is shown greyed, with the part it cannot serve.
+  // name: a select of those alone, at any size; none set, an empty one. A recipe naming one whose key is not set keeps it,
+  // shown as nothing chosen, until another is chosen. One set that cannot serve this recipe is shown greyed, with
+  // the part it cannot serve.
   const providerField = (rec, offered) => {
     const kind = p => p.split(':')[0], set = C.available();
     const have = set.filter(p => offered.includes(kind(p))), current = C.choiceOf(rec);
-    const refused = (set.length ? set : C.PROVIDERS).filter(p => !offered.includes(kind(p)));
-    return select('Provider', 'provider', current, [...(have.length ? have : offered).map(p => [p, C.labelOf(p)]),
+    const refused = set.filter(p => !offered.includes(kind(p)));
+    return select('Provider', 'provider', current, [...have.map(p => [p, C.labelOf(p)]),
       ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])], 'Choose a provider');
   };
   // The standard's, a role's on its line, the same choices; the judge's and the user simulator's are Same as the
@@ -526,17 +530,18 @@
     const own = role !== 'model', offered = own ? C.roleProvidersOf() : C.providersOf(rec), agent = C.choiceOf(rec);
     const kind = p => p.split(':')[0], set = C.available();
     const have = set.filter(p => offered.includes(kind(p))), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
-    // the agent's line: one set (or, with none set, any) that cannot serve it, greyed, with what it cannot serve
-    const refused = own ? [] : (set.length ? set : C.PROVIDERS).filter(p => !offered.includes(kind(p)));
-    // only those set; none set, every one that fits. A recipe's own choice not among them shows as none chosen.
-    const shown = (have.length ? have : offered).filter(p => !own || p !== agent);
+    // the agent's line: one set that cannot serve it, greyed, with what it cannot serve
+    const refused = own ? [] : set.filter(p => !offered.includes(kind(p)));
+    // only those set. A recipe's own choice not among them shows as none chosen.
+    const shown = have.filter(p => !own || p !== agent);
     const options = [...(own ? ['', ...shown] : shown).map(p => [p, p ? C.labelOf(p) : 'Same as ' + who.toLowerCase().replace('module', 'Module')]),
       ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])];
     const none = !options.some(([v, , off]) => v === current && !off) ? '<option value="" selected hidden data-placeholder>Choose a provider</option>' : '';
-    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}">${none}${options.map(([v, t, off]) => `<option value="${esc(v)}" ${v === current && !off ? 'selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}"${options.some(([, , off]) => !off) ? '' : ' disabled'}>${none}${options.map(([v, t, off]) => `<option value="${esc(v)}" ${v === current && !off ? 'selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`).join('')}</select>`;
   };
   // A role's model field, listing its own provider's models (model-picker.js), or its fixed model like the paper.
-  const modelInput = (rec, role, key, value, placeholder, name) => `<input aria-label="Model, ${esc(name.toLowerCase())}" data-field="${key}" value="${esc(value)}" list="nb-models" data-model-provider="${esc(C.roleChoiceOf(rec, role))}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
+  // None while its provider is not one set in Settings, as its Provider list then shows none chosen.
+  const modelInput = (rec, role, key, value, placeholder, name) => !C.available().includes(C.roleChoiceOf(rec, role)) ? '' : `<input aria-label="Model, ${esc(name.toLowerCase())}" data-field="${key}" value="${esc(value)}" list="nb-models" data-model-provider="${esc(C.roleChoiceOf(rec, role))}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
   const fixedModel = (value, whose) => `<span class="nb-fixed">${esc(value)} (${whose})</span>`;
   // One line of the Model step: the role, what it does on hover, its provider, model, reasoning and Served by. Each
   // cell's own word shows where the lines stack (a phone), the heads above them elsewhere.
@@ -550,7 +555,9 @@
     const blocked = C.providerBlocker(rec, ''), p = C.blockedProvider(rec);
     if (!blocked) return '';
     if (C.unservedBlocker(rec)) return C.isStandard(rec) ? '' : `<p class="nb-error">${esc(blocked)}</p>`;
-    return note('Not set in Settings', esc(blocked) + (p ? ' ' + button('Settings', `data-href="/settings#${C.needsOf(p)}"`, 'nb-inlinebutton') : ''));
+    // none set: Settings opens on its providers, to add any; else on the key this recipe waits for
+    const at = C.available().length ? C.needsOf(p) : 'providers';
+    return note('Not set in Settings', esc(blocked) + (p ? ' ' + button('Settings', `data-href="/settings#${at}"`, 'nb-inlinebutton') : ''));
   };
   // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the
   // ones that have not proved the ports it needs shown greyed, with the reasons - a model and a scope.
@@ -990,8 +997,10 @@
       // a judge beside the benchmark's score, never its own: run only when a model is named
       if (b.experiment_judge && !paper) lines.push(roleLine(rec, 'judge', b.experiment_judge.label + ' (experiment)', 'A second score beside ' + b.label + "'s, never in its place. Empty: none. Its source used " + b.experiment_judge.model + '.',
         modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', 'None', b.experiment_judge.label), who));
+      // the Model heading, only while a line shows a model
+      const modelHead = /list="nb-models"|class="nb-fixed"/.test(lines.join('')) ? 'Model' : '';
       return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + modelChoiceCards(rec)
-        + `<div class="std-roles" role="group" aria-label="Models"><div class="std-roles-head" aria-hidden="true"><span></span><small>Provider</small><small>Model</small><small>Reasoning</small><small>${C.servedRoles(rec).length ? 'Served by' : ''}</small></div>${lines.join('')}</div>`
+        + `<div class="std-roles" role="group" aria-label="Models"><div class="std-roles-head" aria-hidden="true"><span></span><small>Provider</small><small>${modelHead}</small><small data-reasoning-head>${reasoningHead(rec)}</small><small>${C.servedRoles(rec).length ? 'Served by' : ''}</small></div>${lines.join('')}</div>`
         + (lb ? Object.entries(lb.bench_options || {}).map(([k, v]) => fixed((b.options[k] || {}).label || k, ((b.options[k] || {}).names || {})[v] || v, 'leaderboard')).join('') : '')
         + keyLine(rec);
     }
@@ -1212,7 +1221,8 @@
   // after: what sits on the input's line, after it (a model's reasoning)
   const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${input}${hint?`<small>${hint}</small>`:''}</label>`; };
   // placeholder: shown while value is none of the options
-  const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}">${placeholder&&!options.some(([v,,off])=>v===value&&!off)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t,off])=>`<option value="${esc(v)}" ${v===value&&!off?'selected':''}${off?' disabled':''}>${esc(t)}</option>`).join('')}</select></label>`;
+  // a select with nothing to choose is disabled, so it never opens an empty menu
+  const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}"${options.some(([,,off])=>!off)?'':' disabled'}>${placeholder&&!options.some(([v,,off])=>v===value&&!off)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t,off])=>`<option value="${esc(v)}" ${v===value&&!off?'selected':''}${off?' disabled':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
   function customRows(agent = '') {
