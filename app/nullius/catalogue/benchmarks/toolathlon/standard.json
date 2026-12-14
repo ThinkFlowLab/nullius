@@ -34,6 +34,12 @@
       "label": "Tasks without accounts",
       "summary": "The tasks that need no account on a third-party service and no local app.",
       "units": 23
+    },
+    {
+      "id": "local-apps",
+      "label": "Tasks with local apps",
+      "summary": "The tasks whose only services are the upstream's own apps on this machine: its mail server, Canvas, WooCommerce, or a Kubernetes cluster the task makes.",
+      "units": 17
     }
   ],
   "units": {
@@ -45,7 +51,7 @@
     "says": "The task's own evaluator, run in its container after the agent: passed or failed (eval_res.json). The success rate is the share passed."
   },
   "limits": {
-    "turn_seconds": 5880
+    "turn_seconds": 7680
   },
   "setups": {
     "original": {
@@ -81,7 +87,7 @@
         "openai": "",
         "custom": ""
       },
-      "turn_seconds": 5880,
+      "turn_seconds": 7680,
       "comparable": false,
       "paper": "the upstream's Toolathlon-Verified trajectories: Pass@1 over three runs of the 108 tasks"
     },
@@ -138,12 +144,14 @@
       "upstream": {
         "repository": "https://github.com/aitianshi/Toolathlon",
         "branch": "isolated",
-        "tested": "cfbb7ee8d1680b5730549f720fe66c52b7179380",
+        "tested": "178eff582694fdc4f65cb1b62fd3358dc7a8aa86",
         "tested_date": "2026-12-14",
         "origin": "experiment",
         "fixes": [
           "Only the 5 Kubernetes tasks get the Docker socket, as proposed in the upstream's issue #98 (https://github.com/hkust-nlp/Toolathlon/issues/98).",
-          "The evaluator runs in a fresh copy of the task's container from before the agent, given only the agent's workspace and log, as suggested in the upstream's issue #100 (https://github.com/hkust-nlp/Toolathlon/issues/100)."
+          "The evaluator runs in a fresh copy of the task's container from before the agent, given only the agent's workspace and log, as suggested in the upstream's issue #100 (https://github.com/hkust-nlp/Toolathlon/issues/100). The 5 Kubernetes tasks keep their container: their evaluators check what the agent left running.",
+          "The mail server runs analogic/poste.io 2.5.28, pinned by digest: the upstream's 2.5.5 is no longer on Docker Hub.",
+          "WooCommerce's setup gets WP-CLI 2.12.0: with the latest, 3.0, WooCommerce is never activated on the tasks' stores."
         ]
       }
     }

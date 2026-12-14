@@ -158,7 +158,7 @@
     "setting": "task_conflict.json conflict groups",
     "values": "groups of tasks that may not run together",
     "default": "as shipped",
-    "nullius": "fixed:as shipped - each unit is one task in its own copy"
+    "nullius": "fixed:as shipped - a unit waits while a task of its group runs on this machine"
   },
   {
     "entry": "scripts/run_single_containerized.sh",
@@ -291,7 +291,7 @@
     "setting": "Canvas, Poste mail, WooCommerce and Kind addresses and tokens",
     "values": "local apps",
     "default": "the deployed containers'",
-    "nullius": "not offered - global_preparation/deploy_containers.sh is not run; tasks that need these apps are left out"
+    "nullius": "dataset:local-apps"
   },
   {
     "entry": "configs/ports_config.yaml",
@@ -299,5 +299,47 @@
     "values": "strings, ports",
     "default": "alpha-, -inst-alpha, as shipped",
     "nullius": "fixed:as shipped - read by the local apps' tasks only, and in container names"
+  },
+  {
+    "entry": "global_preparation/deploy_containers.sh",
+    "setting": "poste_configure_dovecot ($1)",
+    "values": "true, false",
+    "default": "true",
+    "nullius": "fixed:true - as eval_server.py and run_parallel_sequential.sh pass it"
+  },
+  {
+    "entry": "global_preparation/deploy_containers.sh",
+    "setting": "when the apps start",
+    "values": "before each run",
+    "default": "before each run",
+    "nullius": "fixed:the first unit that needs each app - they run until the run ends, then stop"
+  },
+  {
+    "entry": "global_preparation/deploy_containers.sh",
+    "setting": "Docker prune of unused volumes, images and day-old containers; kill of other programs on the apps' ports",
+    "values": "always",
+    "default": "always",
+    "nullius": "not offered - both act on the whole machine; each app's setup.sh still removes its own containers first"
+  },
+  {
+    "entry": "global_preparation/deploy_containers.sh",
+    "setting": "Kind cluster cluster1, and a pull of the Kubernetes tasks' images",
+    "values": "always",
+    "default": "always",
+    "nullius": "not offered - no task uses cluster1: each Kubernetes task makes its own cluster and pulls the images it lacks"
+  },
+  {
+    "entry": "global_preparation/deploy_containers.sh",
+    "setting": "MAX_DEPLOY_ATTEMPTS",
+    "values": "an integer",
+    "default": "2",
+    "nullius": "fixed:1 a unit - a unit whose apps fail to start is a setup error; the next unit starts them again"
+  },
+  {
+    "entry": "global_preparation/deploy_containers.sh",
+    "setting": "READINESS_TIMEOUT_SECONDS",
+    "values": "seconds",
+    "default": "1800",
+    "nullius": "fixed:1800 - the upstream's"
   }
 ]

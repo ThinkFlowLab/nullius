@@ -10,6 +10,12 @@
             "units": 23,
             "passed": "23 ids, the same twice, unique"
           }
+        },
+        "local-apps": {
+          "units": {
+            "units": 17,
+            "passed": "17 ids, the same twice, unique"
+          }
         }
       }
     },
@@ -19,6 +25,12 @@
           "units": {
             "units": 23,
             "passed": "23 ids, the same twice, unique"
+          }
+        },
+        "local-apps": {
+          "units": {
+            "units": 17,
+            "passed": "17 ids, the same twice, unique"
           }
         }
       }

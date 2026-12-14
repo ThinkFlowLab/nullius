@@ -10,7 +10,7 @@ Long tasks across real applications (files, spreadsheets, papers, the web) throu
 <tr><th>Category</th><td>Tool use</td></tr>
 <tr><th>Origin</th><td><a href="https://github.com/hkust-nlp/Toolathlon#citing-us">Official</a></td></tr>
 <tr><th>Runs on</th><td>Nullius</td></tr>
-<tr><th>Tasks</th><td>23</td></tr>
+<tr><th>Tasks</th><td>40</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2510.25726">The Tool Decathlon: Benchmarking Language Agents for Diverse, Realistic, and Long-Horizon Task Execution</a>, arXiv · 2025</td></tr>
 <tr><th>Needs</th><td>nothing</td></tr>
 </tbody></table>
@@ -20,6 +20,7 @@ Long tasks across real applications (files, spreadsheets, papers, the web) throu
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
 | Tasks without accounts | `no-accounts` | 23 | GitHub [hkust-nlp/Toolathlon](https://github.com/hkust-nlp/Toolathlon/tree/0a14f4ef43e77f9611ad95bcd88dc5df6fc15c34) | Each task's own evaluator, in its container after the agent: passed or failed. |
+| Tasks with local apps | `local-apps` | 17 | GitHub [hkust-nlp/Toolathlon](https://github.com/hkust-nlp/Toolathlon/tree/0a14f4ef43e77f9611ad95bcd88dc5df6fc15c34) | Each task's own evaluator, in its container after the agent: passed or failed. |
 
 ## On the standard
 
@@ -47,22 +48,27 @@ No control.
 ## Changes from official
 
 - `toolathlon@isolated`: Only the 5 Kubernetes tasks get the Docker socket, as proposed in [the upstream's issue #98](https://github.com/hkust-nlp/Toolathlon/issues/98).
-- `toolathlon@isolated`: The evaluator runs in a fresh copy of the task's container from before the agent, given only the agent's workspace and log, as suggested in [the upstream's issue #100](https://github.com/hkust-nlp/Toolathlon/issues/100).
+- `toolathlon@isolated`: The evaluator runs in a fresh copy of the task's container from before the agent, given only the agent's workspace and log, as suggested in [the upstream's issue #100](https://github.com/hkust-nlp/Toolathlon/issues/100). The 5 Kubernetes tasks keep their container: their evaluators check what the agent left running.
+- `toolathlon@isolated`: The mail server runs analogic/poste.io 2.5.28, pinned by digest: the upstream's 2.5.5 is no longer on Docker Hub.
+- `toolathlon@isolated`: WooCommerce's setup gets WP-CLI 2.12.0: with the latest, 3.0, WooCommerce is never activated on the tasks' stores.
 
 ## Good to know
 
 - Pass or fail: each task's evaluator checks the files and answers the agent left. The score is the share passed.
 - A task gets 100 steps and 90 minutes, as the upstream sets them. A task that runs out of time counts as failed.
+- Tasks with local apps run the upstream's mail server, Canvas and WooCommerce on this machine until the run ends: ports 1143, 1587, 2525, 10001, 10003, 10005 and 20001 must be free, and node, openssl, jq and curl installed.
 
 ## Upstream limitations
 
 - The task's container gets this machine's Docker socket and its network: the agent's terminal tool can reach both. Run it on a machine you trust, or choose the isolated version.
-- An agent that runs code can make a task pass without its checks (the upstream's issue 100). The isolated version evaluates in a fresh container.
+- An agent that runs code can make a task pass without its checks (the upstream's issue 100). The isolated version evaluates all but the Kubernetes tasks in a fresh container.
+- The 9 tasks with local apps that use mail cannot start: the upstream's mail server image, analogic/poste.io 2.5.5, is no longer on Docker Hub. The isolated version runs 2.5.28.
+- The 4 tasks with local apps that use WooCommerce stop in their setup: the upstream's script downloads the latest WP-CLI, and with 3.0 WooCommerce is never activated on the tasks' stores. The isolated version uses 2.12.0.
 - The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google.
 
 ## Nullius limitations
 
-- Only the 23 tasks that need no account are offered. The other 85 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts, or the Canvas, mail, WooCommerce and Kubernetes apps the upstream deploys: scores do not compare with the upstream's 108-task rates.
+- Only the 40 tasks that need no account are offered: 23 need nothing more, 17 the upstream's own apps. The other 68 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts: scores do not compare with the upstream's 108-task rates.
 - Only the upstream's own agent runs the tasks: catalogue agents and the upstream's Claude Agent SDK loop are not offered.
 
 ## Cite

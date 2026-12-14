@@ -17,6 +17,9 @@ answer   - the original and model setups: run_parallel.py on the one task, with
            unit's folder, the model client pointed at the unit's relay
 score    - the task's eval_res.json, which the upstream's evaluator wrote
 
+A task of local-apps first has the upstream's apps its MCP servers name (apps.py), runs alone beside itself and
+its task_conflict.json group on this machine, and leaves no Kind cluster behind.
+
 The copy holds the README's install step (configs/*_example.py copied to
 their names) and the runner's own writes, so the shared clone stays as
 fetched. The task's container writes the dumps as root: they are given back to
@@ -24,15 +27,20 @@ this user after the run. The runner gets only the variables below: no key of
 this machine. `uv run` uses the driver's install (the upstream's lock),
 never a new environment."""
 import contextlib
+import fcntl
+import glob
 import json
 import os
 import queue
+import re
 import shutil
 import signal
 import subprocess
 import sys
 import threading
 import time
+
+import apps
 
 UP = os.environ["NULLIUS_UPSTREAM"]
 IMAGE = sys.argv[1]
@@ -45,6 +53,7 @@ KEPT = ("PATH", "HOME", "USER", "LANG", "LC_ALL", "TMPDIR", "XDG_RUNTIME_DIR", "
         "http_proxy", "https_proxy", "no_proxy", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY")
 STOP_SECONDS = 60
 MARGIN_SECONDS = 120
+TURN_SECONDS = 7680                     # standard.json's turn_seconds: the run's, and the apps' readiness wait
 
 
 class EnvironmentSetupError(RuntimeError):
@@ -83,6 +92,14 @@ NO_ACCOUNTS = ("arrange-workspace", "cooking-guidance", "courses-ta-hws", "detec
                "ppt-analysis", "privacy-desensitization", "reimbursement-form-filler", "sales-accounting",
                "shopping-helper", "stock-build-position", "travel-exchange", "university-course-selection",
                "yahoo-analysis")
+# The tasks whose only services are the apps of global_preparation/deploy_containers.sh: its mail server, Canvas,
+# WooCommerce, or a Kind cluster the task makes itself
+LOCAL_APPS = ("apply-phd-email", "canvas-art-manager", "canvas-art-quiz", "canvas-do-quiz",
+              "canvas-homework-grader-python", "canvas-list-test", "canvas-new-students-notification",
+              "canvas-submit-late-work", "course-assistant", "filter-low-selling-products", "git-bug-hunt",
+              "inventory-sync", "k8s-deployment-cleanup", "k8s-mysql", "k8s-redis-helm-upgrade",
+              "woocommerce-new-product", "woocommerce-update-cover")
+DATASETS = {"no-accounts": NO_ACCOUNTS, "local-apps": LOCAL_APPS}
 
 
 def _all():
@@ -91,13 +108,13 @@ def _all():
 
 
 def _tasks(dataset):
-    if dataset != "no-accounts":
+    if dataset not in DATASETS:
         raise RuntimeError(f"no dataset {dataset}")
     tasks = _all()
-    missing = [t for t in NO_ACCOUNTS if t not in tasks]
+    missing = [t for t in DATASETS[dataset] if t not in tasks]
     if missing:
         raise RuntimeError(f"not in tasks/{POOL}: {', '.join(missing)}")
-    return [t for t in tasks if t in NO_ACCOUNTS]
+    return [t for t in tasks if t in DATASETS[dataset]]
 
 
 def units(dataset=None, **_):
@@ -185,13 +202,73 @@ def _own(path):
                        timeout=300, check=False)
 
 
+def _groups():
+    with contextlib.suppress(OSError, ValueError):
+        return _load(os.path.join(UP, "tasks", POOL, "task_conflict.json")).get("conflict_groups") or []
+    return []
+
+
+@contextlib.contextmanager
+def _alone(unit, until):
+    """The task alone on this machine's apps: never beside itself, nor beside a task of its task_conflict.json
+    group, which the upstream's runner keeps apart."""
+    fds = []
+    try:
+        for name in sorted({unit} | {"+".join(sorted(g)) for g in _groups() if unit in g}):
+            fds.append(apps.lock(name))
+            while True:
+                try:
+                    fcntl.flock(fds[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() > until:
+                        raise EnvironmentSetupError(f"{name.replace('+', ' or ')} ran on this machine until the unit's time ran out")
+                    if CLOSED.wait(1):
+                        raise CancelledError("the run was stopped")
+        yield
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+def _clusters(unit):
+    """The Kind clusters a task's scripts make: each cluster_name, with configs/ports_config.yaml's suffix."""
+    with open(os.path.join(UP, "configs", "ports_config.yaml"), encoding="utf-8") as f:
+        suffix = re.search(r'^instance_suffix:\s*"([^"]*)"', f.read(), re.M)
+    names = set()
+    for path in glob.glob(os.path.join(UP, "tasks", POOL, unit, "scripts", "*.sh")):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            names.update(re.findall(r'^cluster_name="([\w.-]+)"', f.read(), re.M))
+    return sorted(n + (suffix.group(1) if suffix else "") for n in names)
+
+
+def _remove_clusters(names):
+    """The task's Kind clusters removed: its scripts delete one only before making it again."""
+    for name in names:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            ids = subprocess.run(["docker", "ps", "-aq", "--filter", f"label=io.x-k8s.kind.cluster={name}"],
+                                 capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL).stdout.split()
+            if ids:
+                subprocess.run(["docker", "rm", "-f", "-v", *ids], capture_output=True, timeout=600, stdin=subprocess.DEVNULL)
+
+
 def answer(unit, dir, setup, model, base_url, key, **_):
+    began = time.monotonic()
     if setup not in ("original", "model"):
         raise RuntimeError(f"unknown setup {setup}")
     if unit not in _all():
         raise RuntimeError(f"no task {unit}")
     if shutil.which("docker") is None:
         raise EnvironmentSetupError("the task's container needs docker on PATH")
+    base = {**{k: v for k, v in os.environ.items() if k in KEPT}, "PYTHONUNBUFFERED": "1",
+            "PATH": os.path.join(VENV, "bin") + os.pathsep + os.environ.get("PATH", ""),
+            "UV_PROJECT_ENVIRONMENT": VENV, "UV_NO_SYNC": "1", "UV_PYTHON_DOWNLOADS": "never"}
+    if unit in LOCAL_APPS:
+        servers = _load(os.path.join(UP, "tasks", POOL, unit, "task_config.json")).get("needed_mcp_servers") or []
+        try:
+            apps.start(apps.needed(servers), UP, base, IMAGE, dir)
+        except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+            raise EnvironmentSetupError(f"the upstream's apps did not start: {e}")
     src = os.path.join(dir, SRC)
     _copy(src)
     # where run_parallel.sh writes it: the runner copies scripts/ into the task's container
@@ -202,21 +279,21 @@ def answer(unit, dir, setup, model, base_url, key, **_):
             json.dump(_config(model), f, indent=2)
     with open(os.path.join(dir, LIST), "w", encoding="utf-8") as f:
         f.write(unit + "\n")
-    env = {**{k: v for k, v in os.environ.items() if k in KEPT}, "PYTHONUNBUFFERED": "1",
-           "PATH": os.path.join(VENV, "bin") + os.pathsep + os.environ.get("PATH", ""),
-           "UV_PROJECT_ENVIRONMENT": VENV, "UV_NO_SYNC": "1", "UV_PYTHON_DOWNLOADS": "never",
-           "TOOLATHLON_OPENAI_BASE_URL": base_url, "TOOLATHLON_OPENAI_API_KEY": key}
+    env = {**base, "TOOLATHLON_OPENAI_BASE_URL": base_url, "TOOLATHLON_OPENAI_API_KEY": key}
     argv = ["uv", "run", "run_parallel.py", "--tasks_folder", POOL, "--tag", "quickstart",
             "--model_short_name", model, "--provider", "unified", "--maxstep", MAX_STEPS, "--workers", "1",
             "--timeout", str(TIMEOUT), "--dump_path", os.path.join(dir, DUMPS),
             "--eval_config", config, "--image_name", IMAGE, "--runner", "containerized",
             "--task_list", os.path.join(dir, LIST)]
-    until = time.monotonic() + TIMEOUT + 600 - MARGIN_SECONDS
-    try:
-        code = _run(argv, src, env, until, os.path.join(dir, LOG))
-    finally:
-        shutil.rmtree(src, ignore_errors=True)
-        _own(os.path.join(dir, DUMPS))
+    until = min(time.monotonic() + TIMEOUT + 600, began + TURN_SECONDS) - MARGIN_SECONDS
+    with _alone(unit, until) if unit in LOCAL_APPS else contextlib.nullcontext():
+        try:
+            code = _run(argv, src, env, until, os.path.join(dir, LOG))
+        finally:
+            shutil.rmtree(src, ignore_errors=True)
+            _own(os.path.join(dir, DUMPS))
+            if unit in LOCAL_APPS:
+                _remove_clusters(_clusters(unit))
     if code:
         raise EnvironmentSetupError(f"run_parallel.py exited {code}: " + _tail(os.path.join(dir, LOG)))
     return {"answer": "", "model": model}

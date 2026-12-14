@@ -10,15 +10,18 @@
   "origin": "official",
   "good_to_know": [
     "Pass or fail: each task's evaluator checks the files and answers the agent left. The score is the share passed.",
-    "A task gets 100 steps and 90 minutes, as the upstream sets them. A task that runs out of time counts as failed."
+    "A task gets 100 steps and 90 minutes, as the upstream sets them. A task that runs out of time counts as failed.",
+    "Tasks with local apps run the upstream's mail server, Canvas and WooCommerce on this machine until the run ends: ports 1143, 1587, 2525, 10001, 10003, 10005 and 20001 must be free, and node, openssl, jq and curl installed."
   ],
   "upstream_limitations": [
     "The task's container gets this machine's Docker socket and its network: the agent's terminal tool can reach both. Run it on a machine you trust, or choose the isolated version.",
-    "An agent that runs code can make a task pass without its checks (the upstream's issue 100). The isolated version evaluates in a fresh container.",
+    "An agent that runs code can make a task pass without its checks (the upstream's issue 100). The isolated version evaluates all but the Kubernetes tasks in a fresh container.",
+    "The 9 tasks with local apps that use mail cannot start: the upstream's mail server image, analogic/poste.io 2.5.5, is no longer on Docker Hub. The isolated version runs 2.5.28.",
+    "The 4 tasks with local apps that use WooCommerce stop in their setup: the upstream's script downloads the latest WP-CLI, and with 3.0 WooCommerce is never activated on the tasks' stores. The isolated version uses 2.12.0.",
     "The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google."
   ],
   "limitations": [
-    "Only the 23 tasks that need no account are offered. The other 85 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts, or the Canvas, mail, WooCommerce and Kubernetes apps the upstream deploys: scores do not compare with the upstream's 108-task rates.",
+    "Only the 40 tasks that need no account are offered: 23 need nothing more, 17 the upstream's own apps. The other 68 need Google, GitHub, Notion, Snowflake, W&B, Hugging Face, Serper or YouTube accounts: scores do not compare with the upstream's 108-task rates.",
     "Only the upstream's own agent runs the tasks: catalogue agents and the upstream's Claude Agent SDK loop are not offered."
   ],
   "datasets": [
@@ -32,11 +35,22 @@
       "hub": "",
       "verifier": "Each task's own evaluator, in its container after the agent: passed or failed.",
       "notes": "The Toolathlon-Verified tasks that need no account on a third-party service and no local app. MIT License."
+    },
+    {
+      "key": "local-apps",
+      "title": "Tasks with local apps",
+      "tasks": 17,
+      "official": "https://github.com/hkust-nlp/Toolathlon",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Each task's own evaluator, in its container after the agent: passed or failed.",
+      "notes": "The Toolathlon-Verified tasks whose only services are the upstream's mail server, Canvas, WooCommerce or a Kubernetes cluster the task makes. MIT License."
     }
   ],
   "citation": "@article{li2025toolathlon,\n      title={The Tool Decathlon: Benchmarking Language Agents for Diverse, Realistic, and Long-Horizon Task Execution}, \n      author={Junlong Li and Wenshuo Zhao and Jian Zhao and Weihao Zeng and Haoze Wu and Xiaochen Wang and Rui Ge and Yuxuan Cao and Yuzhen Huang and Wei Liu and Junteng Liu and Zhaochen Su and Yiyang Guo and Fan Zhou and Lueyang Zhang and Juan Michelini and Xingyao Wang and Xiang Yue and Shuyan Zhou and Graham Neubig and Junxian He},\n      year={2025},\n      eprint={2510.25726},\n      archivePrefix={arXiv},\n      primaryClass={cs.CL},\n      url={https://arxiv.org/abs/2510.25726}, \n}",
   "citation_source": "https://github.com/hkust-nlp/Toolathlon#citing-us",
-  "task_count": 23,
+  "task_count": 40,
   "evidence": [
     {
       "label": "Failure",
@@ -50,7 +64,8 @@
   "versions": {
     "isolated": {
       "upstream_limitations": [
-        "The task's container shares this machine's network: the agent's code can reach services on it. Run it on a machine you trust.",
+        "The task's container shares this machine's network, and a Kubernetes task's also gets its Docker socket: the agent's code can reach both. Run it on a machine you trust.",
+        "An agent that runs code can make a Kubernetes task pass without its checks: these tasks are evaluated in the agent's own container.",
         "The upstream's batch run copies Google sign-in files into every task's container, so it stops on a machine without the Google account, even for tasks that never use Google."
       ]
     }
