@@ -462,6 +462,22 @@ class Layer(unittest.TestCase):
         self.assertFalse(os.path.exists(self.path))
         self.assertFalse(self.browser.watcher.is_alive())
 
+    def test_a_call_held_when_the_proxy_ends_fails_saying_the_proxy_is_gone(self) -> None:
+        self.start(30)
+        answers: list[dict] = []
+        held = threading.Thread(target=lambda: answers.append(self.act(self.client, "browser_click", "hold")))
+        held.start()
+        deadline = time.monotonic() + 10
+        while self.calls_seen() == [] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.calls_seen(), ["browser_click"])
+        self.browser.proxy.p.kill()
+        held.join(30)
+        [r] = answers
+        self.assertTrue(r["isError"])
+        self.assertEqual(r["content"][0]["text"], "the browser's proxy is gone")
+        self.assertEqual([(c["tool"], c["isError"]) for c in self.logged()], [("browser_click", True)])
+
     def test_a_normal_close_is_no_lost_proxy(self) -> None:
         self.start(30)
         self.browser.close()
