@@ -21,6 +21,14 @@ unit's browser, or none); it reaches the child in a configuration file of the un
 and the browser gives it to no other origin. ``Folder`` is the unit's folder, removed by its reaper once the caller's
 process is gone, however it went.
 
+The caller names what the unit's browser may reach (``Network``): local destinations, an address and port each, such
+as a site it serves on the loopback, and whether public addresses are open, as ``backends/egress.py`` defines them;
+naming neither reaches nothing. Every request of the browser goes through that proxy (``Proxy``), on 127.0.0.1 and
+narrowed to the network, which writes one JSON line per request to a file the caller names. The browser and each of its
+contexts are given the proxy with no bypass, the loopback included, no name lookup of their own, no UDP of WebRTC's
+outside the proxy and no QUIC (``playwright``); a proxy that is gone leaves the browser no network, never a direct
+one. The proxy ends with the browser, and on its own once its owner's process is gone, however it went.
+
 Bounds: a line either way is at most ``computer_port.LINE_BYTES`` (an answer over it fails its call); a call the child
 does not answer in ``call_seconds`` fails; once the child has exited, every call fails saying so; ``close`` gives the
 child ``CLOSE_SECONDS`` to end its browser before its process group is killed.
@@ -40,6 +48,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import IO, Optional
@@ -65,6 +74,25 @@ while os.path.lexists(sys.argv[1]) and time.monotonic() < end:
     shutil.rmtree(sys.argv[1], ignore_errors=True)
     time.sleep(0.2)
 """                                                  # a browser still ending may write into the folder as it goes
+EGRESS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backends", "egress.py")
+PROXY = """import importlib.util, os, sys, threading
+spec = importlib.util.spec_from_file_location("egress", sys.argv[1])
+egress = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(egress)
+def serve():
+    try:
+        egress.main(sys.argv[2:])
+    finally:
+        os._exit(1)
+threading.Thread(target=serve, daemon=True).start()
+sys.stdin.buffer.read()
+os._exit(0)
+"""                                                  # egress.py serving until its owner closes its input or is gone
+PROXY_SECONDS = 10                                   # for the proxy to say the port it listens on
+# Chromium's own ways around a proxy, closed: its implicit bypass of the loopback, its own name lookups (the proxy's
+# address is no name), WebRTC's UDP, and QUIC
+AROUND = ("--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+          "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic")
 
 
 class ChildGone(Exception):
@@ -75,12 +103,73 @@ class ChildError(Exception):
     """The child did not answer a request as it should."""
 
 
+class ProxyError(Exception):
+    """The unit's proxy did not start."""
+
+
 @dataclass(frozen=True)
 class Credential:
     """HTTP Basic credentials the browser gives ``origin`` alone, such as ``http://127.0.0.1:4321``, when it asks."""
     origin: str
     username: str
     password: str
+
+
+@dataclass(frozen=True)
+class Network:
+    """What a unit's browser may reach: ``local``, ``address:port`` each, as named, and any public address when
+    ``public``."""
+    local: tuple[str, ...]
+    public: bool
+
+
+class Proxy:
+    """``egress.py`` on 127.0.0.1 narrowed to ``network``, writing its record to ``record``; it ends on ``close`` or
+    once this process is gone."""
+
+    def __init__(self, network: Network, record: str) -> None:
+        argv = [sys.executable, "-I", "-c", PROXY, EGRESS, "--listen", "127.0.0.1:0",
+                "--local", ",".join(network.local)]
+        if not network.public:
+            argv += ["--allow", ""]
+        fd = os.open(record, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+        try:
+            os.fchmod(fd, 0o644)
+            self.p = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=fd, start_new_session=True)
+        finally:
+            os.close(fd)
+        try:
+            self.port = self._listening(record)
+        except BaseException:
+            self.close()
+            raise
+        self.address = f"http://127.0.0.1:{self.port}"
+
+    def _listening(self, record: str) -> int:
+        """The port the proxy says it listens on, the first line of its record."""
+        deadline = time.monotonic() + PROXY_SECONDS
+        while time.monotonic() < deadline:
+            with open(record, "rb") as f:
+                line = f.readline()
+            if line.endswith(b"\n"):
+                said = json.loads(line)
+                if said.get("event") == "listening" and isinstance(said.get("port"), int):
+                    return said["port"]
+                raise ProxyError(f"the browser's proxy did not start: it said {line[:200]!r}")
+            if self.p.poll() is not None:                # what it said is on this process's stderr
+                raise ProxyError(f"the browser's proxy did not start (code {self.p.returncode})")
+            time.sleep(0.02)
+        raise ProxyError(f"the browser's proxy did not start within {PROXY_SECONDS} s")
+
+    def close(self) -> None:
+        """Input closed, the proxy waited for, killed past CLOSE_SECONDS."""
+        if not self.p.stdin.closed:
+            self.p.stdin.close()
+        try:
+            self.p.wait(CLOSE_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait(CLOSE_SECONDS)
 
 
 class Folder:
@@ -114,15 +203,23 @@ class Folder:
             pass                                     # still removing what an exiting browser wrote: it ends on its own
 
 
-def playwright(install: str, folder: str, credential: Optional[Credential]) -> tuple[list[str], dict[str, str], str]:
-    """The pinned Playwright MCP under ``install`` with ``credential``: its command, environment and working folder."""
+def playwright(install: str, folder: str, credential: Optional[Credential],
+               proxy: str) -> tuple[list[str], dict[str, str], str]:
+    """The pinned Playwright MCP under ``install`` with ``credential``, its every request through ``proxy`` (a
+    ``Proxy``'s address): its command, environment and working folder."""
+    if urllib.parse.urlsplit(proxy).hostname != "127.0.0.1":
+        raise ValueError(f"the browser's proxy is a Proxy on 127.0.0.1, not {proxy!r}")
     home, tmp, out = (os.path.join(folder, n) for n in ("home", "tmp", "out"))
     for d in (home, tmp, out):
         os.makedirs(d, mode=0o700, exist_ok=True)
     config = os.path.join(folder, "config.json")
     with open(os.open(config, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
-        json.dump({"browser": {} if credential is None else {"contextOptions": {"httpCredentials": {
-            "username": credential.username, "password": credential.password, "origin": credential.origin}}}}, f)
+        context: dict[str, object] = {"proxy": {"server": proxy}}
+        if credential is not None:
+            context["httpCredentials"] = {"username": credential.username, "password": credential.password,
+                                          "origin": credential.origin}
+        json.dump({"browser": {"launchOptions": {"proxy": {"server": proxy}, "args": list(AROUND)},
+                               "contextOptions": context}}, f)
     argv = ["node", os.path.join(install, "node_modules", "@playwright", "mcp", "cli.js"),
             "--headless", "--isolated", "--browser", "chromium", "--output-dir", out, "--config", config]
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": home, "TMPDIR": tmp,
@@ -287,10 +384,20 @@ class Server(port.Server):
 
 class Browser:
     """One unit's browser: the child started, its handshake done and its allowed tools read, the server up; ``steps``
-    its budget or None, ``progress`` the path of its progress file or None."""
+    its budget or None, ``progress`` the path of its progress file or None; ``proxy`` the one ``playwright`` was given,
+    ended with it."""
 
     def __init__(self, argv: list[str], env: dict[str, str], cwd: str, path: str, log: str, call_seconds: float,
-                 steps: Optional[int], progress: Optional[str]) -> None:
+                 steps: Optional[int], progress: Optional[str], proxy: Proxy) -> None:
+        self.proxy = proxy
+        try:
+            self._start(argv, env, cwd, path, log, call_seconds, steps, progress)
+        except BaseException:
+            proxy.close()
+            raise
+
+    def _start(self, argv: list[str], env: dict[str, str], cwd: str, path: str, log: str, call_seconds: float,
+               steps: Optional[int], progress: Optional[str]) -> None:
         if steps is not None and (isinstance(steps, bool) or not isinstance(steps, int) or steps < 1):
             raise ValueError(f"a step budget is a whole number of steps from 1, not {steps!r}")
         if progress is not None and steps is None:
@@ -351,7 +458,7 @@ class Browser:
         if name == "browser_navigate":
             url = web_address(arguments.get("url") if isinstance(arguments, dict) else None)
             if url is None:
-                if acting and self._past():
+                if acting and self._count_past():
                     return self._used_up()
                 return failed("only http and https addresses are opened")
             assert isinstance(arguments, dict)
@@ -382,7 +489,7 @@ class Browser:
         return failed("the steps are used up: no call that takes a step is taken any more; "
                       + ", ".join(t for t, kind in self.allowed.items() if kind == READS) + " still answers")
 
-    def _past(self) -> bool:
+    def _count_past(self) -> bool:
         """Whether the steps are used up, an acting call then counted past without a step."""
         with self.counted:
             assert self.steps is not None
@@ -423,5 +530,11 @@ class Browser:
             sys.stderr.write(f"browser: the progress file was not written: {type(e).__name__}: {e}\n")
 
     def close(self) -> None:
-        self.server.close()
-        self.child.close()
+        """The server, the child and the proxy ended, each tried before an error is raised."""
+        try:
+            self.server.close()
+        finally:
+            try:
+                self.child.close()
+            finally:
+                self.proxy.close()
