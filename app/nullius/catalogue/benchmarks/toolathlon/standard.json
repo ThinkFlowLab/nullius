@@ -79,8 +79,6 @@
       "providers": {
         "openrouter": "",
         "openai": "",
-        "anthropic": "",
-        "google": "",
         "custom": ""
       },
       "turn_seconds": 5880,
