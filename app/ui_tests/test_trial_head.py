@@ -478,7 +478,7 @@ class CountAndSizeTwins(unittest.TestCase):
             drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
             self.assertEqual(drawn, [ours(v) for v in values], name)
         self.assertEqual([parse.size(v) for v in (640, 999949, 999950)], ["640 B", "999.9 kB", "1.0 MB"])
-        self.assertEqual(web.app.jinja_env.filters["count"](20132), "20,132")
+        self.assertEqual(web.app.jinja_env.filters["count"](20132), "20\u202f132")
 
 
 if __name__ == "__main__":

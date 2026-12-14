@@ -27,8 +27,8 @@
   /* a suite's board ranks by its Suite line in either view: the server's rank is then that one */
   const rankOf = r => shared || r.suite ? r.rank[family] : null;
   const measures = r => view(r)?.metrics[family] || {};
-  /* a count as parse.count prints it: 1,366 */
-  const count = n => n.toLocaleString('en-US');
+  /* a count as parse.count prints it: 1\u202f366 */
+  const count = n => n.toLocaleString('en-US').replace(/,/g, '\u202f');
   const counted = c => shared ? `${count(c.n)} shared` : `${count(c.n)} tasks`;
   /* pass^3 over the tasks, or each benchmark version that recorded three attempts, by name */
   const pass3 = parts => parts.length ? parts.map(p => `${p.name ? p.name + ' ' : ''}${percent(p.value)} of ${count(p.n)} tasks`).join(' · ') : 'too few attempts';

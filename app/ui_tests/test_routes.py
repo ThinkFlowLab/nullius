@@ -275,7 +275,7 @@ class Routes(unittest.TestCase):
                     self.assertIn('>Total</a></th>', html)
                     self.assertIn('>Tokens</a></th>', html)
                     if usage[0]:
-                        self.assertIn('Input: 1,000 · Output: 500 · Cached input: 900 (included in input)', html)
+                        self.assertIn('Input: 1\u202f000 · Output: 500 · Cached input: 900 (included in input)', html)
 
     def test_conversation_returns_a_bounded_page_with_full_text_search_reachable(self):
         endpoint = "/trial/active-run/task-001/conversation"

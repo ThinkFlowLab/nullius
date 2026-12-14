@@ -285,9 +285,9 @@ LATENCY = (("duration", "Duration", 0), ("ttft", "TTFT", 1), ("ttfb", "TTFB", 2)
 
 
 def count(n: int) -> str:
-    """A count as pages and commands print it: from 1,000 with a comma between thousands, as JavaScript's
-    ``toLocaleString('en-US')``, so the scripts that print it agree."""
-    return f"{n:,}"
+    """A count as pages and commands print it: from 1\u202f000 with a narrow no-break space between thousands, the SI
+    form no locale misreads, as the scripts that print it."""
+    return f"{n:,}".replace(",", "\u202f")
 
 
 def size(n: int) -> str:

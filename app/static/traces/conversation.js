@@ -17,7 +17,7 @@
   };
   // a control of a pane drawn again on each answer, found again by its key
   const keyed = (node, key) => { node.dataset.key = key; return node; };
-  const number = value => Number(value).toLocaleString('en-US');
+  const number = value => Number(value).toLocaleString('en-US').replace(/,/g, '\u202f');
   // A picture of the conversation over the page: one dialog, made at the first, closed by Close, Esc or a click
   // outside the picture (on the backdrop, which is the dialog itself)
   let viewer = null;

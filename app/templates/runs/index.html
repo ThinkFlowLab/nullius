@@ -331,7 +331,7 @@
     // agents only, as the header counts them
     const runRows = rows.filter(r => !r.classList.contains('control-row'));
     const agents = runRows.filter(r => !r.hidden).length;
-    if (filtered) counts.textContent = `${agents.toLocaleString('en-US')} of ${Number(counts.dataset.runs).toLocaleString('en-US')} run${counts.dataset.runs === '1' ? '' : 's'} shown`;
+    if (filtered) counts.textContent = `${agents.toLocaleString('en-US').replace(/,/g, '\u202f')} of ${Number(counts.dataset.runs).toLocaleString('en-US').replace(/,/g, '\u202f')} run${counts.dataset.runs === '1' ? '' : 's'} shown`;
     else counts.innerHTML = head;
     syncPicks();   // the header checkbox tracks visible rows only
     const u = new URL(location.href);
