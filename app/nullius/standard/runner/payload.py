@@ -170,7 +170,7 @@ def _imports(root: Path, relative: str, content: bytes) -> set[str]:
                     r = (parent / "__init__.py").as_posix()
                     if _safe(r) and (root / r).is_file():
                         found.add(r)
-    return found | {r for r in named if _taken(root, r)}
+    return found | {r for r in named if _safe(r) and _taken(root, r)}     # _safe first: no look outside the entry
 
 
 def _entry(root: Path, *, kit: bool = False) -> dict[str, tuple[bytes, int]]:
