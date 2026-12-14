@@ -9,11 +9,11 @@ without reaching the child; so is a ``browser_navigate`` to anything but an http
 under the layer's own request ids. Each tool call is one line of the call log: ``{tool, start, end, isError}``.
 
 The caller names a step budget, a whole number of steps, or none. ``ALLOWED`` says whether each tool acts or reads; an
-acting call that reaches the child is one step, whether it then succeeds or fails, and a call the layer refuses
-before the child takes none. With a budget, ``initialize``'s ``instructions`` say it, every acting answer gets one
-more content item, ``{"steps_left": n}``, after the child's own, and once the steps are used up every acting call is
-refused before the child and counted in ``Browser.past``, while a reading call is still answered. Given a path, the
-layer rewrites the progress file there whole at each change: ``{steps, steps_limit, ended}``, ``ended`` being
+acting call the layer accepts is one step, whether the child then answers, succeeds or fails, and a call the layer
+refuses takes none. With a budget, ``initialize``'s ``instructions`` say it, every acting answer gets one more content
+item, ``{"steps_left": n}``, after the child's own, and once the steps are used up every acting call, whatever its
+arguments, is refused before the child and counted in ``Browser.past``, while a reading call is still answered. Given a
+path, the layer rewrites the progress file there whole at each change: ``{steps, steps_limit, ended}``, ``ended`` being
 ``steps`` once the call that took the last step has been answered. Without a budget no answer changes.
 
 The caller names the credential the browser gives one origin when that origin asks for it (a kit's identity of its
@@ -299,7 +299,7 @@ class Browser:
         self.call_seconds, self.lock = call_seconds, threading.Lock()
         self.steps, self.progress = steps, progress
         self.counted = threading.Lock()              # the counts and the progress file; never held across a call
-        self.used = 0                                # acting calls given a step: each reaches the child
+        self.used = 0                                # acting calls the layer accepted, each given a step
         self.answered = 0                            # of those, the ones the child has answered
         self.past = 0                                # acting calls refused once the steps were used up
         self.written: Optional[dict] = None
@@ -347,16 +347,18 @@ class Browser:
 
     def call(self, name: str, arguments: object) -> dict:
         """The child's ``result`` or ``error`` for one allowed call, or a failed result of the layer's own."""
+        acting = self.steps is not None and self.allowed[name] == ACTS
         if name == "browser_navigate":
             url = web_address(arguments.get("url") if isinstance(arguments, dict) else None)
             if url is None:
+                if acting and self._past():
+                    return self._used_up()
                 return failed("only http and https addresses are opened")
             assert isinstance(arguments, dict)
             arguments = {**arguments, "url": url}
-        left = self._book() if self.steps is not None and self.allowed[name] == ACTS else None
+        left = self._book() if acting else None
         if left == -1:
-            return failed("the steps are used up: no call that takes a step is taken any more; "
-                          + ", ".join(t for t, kind in self.allowed.items() if kind == READS) + " still answers")
+            return self._used_up()
         with self.lock:
             try:
                 got = self.child.request("tools/call", {"name": name, "arguments": arguments}, self.call_seconds)
@@ -375,6 +377,18 @@ class Browser:
             content = result.get("content") if isinstance(result.get("content"), list) else []
             result = {**result, "content": [*content, {"type": "text", "text": json.dumps({"steps_left": left})}]}
         return {"result": result}
+
+    def _used_up(self) -> dict:
+        return failed("the steps are used up: no call that takes a step is taken any more; "
+                      + ", ".join(t for t, kind in self.allowed.items() if kind == READS) + " still answers")
+
+    def _past(self) -> bool:
+        """Whether the steps are used up, an acting call then counted past without a step."""
+        with self.counted:
+            assert self.steps is not None
+            if self.used >= self.steps:
+                self.past += 1
+            return self.used >= self.steps
 
     def _book(self) -> int:
         """A step taken for an acting call: the steps left after it, or -1 when none is left, the call counted past."""
