@@ -100,6 +100,40 @@ class Manifest(unittest.TestCase):
         self.assertIsNone(image['digest'])
         self.assertEqual(got['images']['inspection_status'], 'NOT_RUN')
 
+    def smoke_records(self):
+        family = manifest.SMOKE
+        episodes = [
+            {'label': label, 'bucket': bucket, 'episode_dir': directory,
+             'timeout_seconds': 300, 'max_turns': 20}
+            for label, bucket, directory in [
+                ('learn', 'learn', 'learn_a'),
+                ('near', 'evaluation', 'eval_near'),
+                ('far', 'evaluation', 'eval_far'),
+                ('control', 'control', 'control_no_persistence'),
+            ]]
+        return {family: {'family': family, 'episodes': episodes}}
+
+    def test_isolated_keeps_only_evaluation_episodes_and_iso_units(self):
+        all_records = self.smoke_records()
+        chosen, records = manifest.selection(all_records, 'isolated')
+        self.assertEqual(chosen, [manifest.SMOKE])
+        self.assertEqual([e['label'] for e in records[0]['episodes']], ['near', 'far'])
+        standard = {'score': {'judge': {'model': 'MiniMax-M2.7'}}, 'limits': {}}
+        got = manifest.contract(standard, self.root, 'f' * 40, 'isolated', chosen, records)
+        self.assertEqual(got['data']['split']['units'],
+                         [f'{manifest.SMOKE}.iso.eval_near', f'{manifest.SMOKE}.iso.eval_far'])
+        self.assertEqual(got['data']['split']['buckets'], {'evaluation': 2})
+
+    def test_nop_keeps_the_whole_family_and_nop_unit(self):
+        all_records = self.smoke_records()
+        chosen, records = manifest.selection(all_records, 'nop')
+        self.assertEqual(len(records[0]['episodes']), 4)
+        standard = {'score': {'judge': {'model': 'MiniMax-M2.7'}}, 'limits': {}}
+        got = manifest.contract(standard, self.root, 'f' * 40, 'nop', chosen, records)
+        self.assertEqual(got['data']['split']['units'], [f'{manifest.SMOKE}.nop'])
+        self.assertEqual(got['data']['split']['buckets'],
+                         {'control': 1, 'evaluation': 2, 'learn': 1})
+
 
 if __name__ == '__main__':
     unittest.main()

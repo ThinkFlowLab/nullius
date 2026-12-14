@@ -9,11 +9,21 @@ home seeds and the episode time/step budgets. Cases are complete family IDs.
 python app/nullius/catalogue/benchmarks/past-bench/manifest.py \
   --upstream /path/to/PAST-Bench --scope smoke --output smoke-manifest.json
 python app/nullius/catalogue/benchmarks/past-bench/manifest.py \
+  --upstream /path/to/PAST-Bench --scope isolated --output isolated-manifest.json
+python app/nullius/catalogue/benchmarks/past-bench/manifest.py \
+  --upstream /path/to/PAST-Bench --scope nop --output nop-manifest.json
+python app/nullius/catalogue/benchmarks/past-bench/manifest.py \
   --upstream /path/to/PAST-Bench --scope full --output full-manifest.json
 python app/nullius/catalogue/benchmarks/past-bench/manifest.py \
   --upstream /path/to/PAST-Bench --scope cases \
   --cases SM01_preference_adoption --output cases-manifest.json
 ```
+
+The `isolated` and `nop` scopes are pinned to SM01, matching the smoke lane:
+`isolated` keeps SM01's two evaluation episodes as two `.iso.<episode>` units;
+`nop` keeps SM01's eight episodes as one `.nop` unit. The 26-family versions
+remain dataset-level controls (`past-bench-isolated` / `past-bench-nop`) rather
+than exporter scopes.
 
 The supported full set contains 26 families, 204 episodes and 60 evaluation
 episodes; smoke contains SM01's eight episodes, including two evaluation episodes.
@@ -23,7 +33,8 @@ episode. Nop does not establish that the agent's durable memory is disabled.
 
 The JSON records hashes of episode tasks, fixtures and graders, upstream grader
 code and the local adapter. Its `data` block pins the upstream revision and the
-selection as a split (name, kind, family IDs, bucket counts); `models` carries
+selection as a split (name, kind, family IDs, bucket counts and the driver's
+`units`); `models` carries
 the publisher's pinned judge and leaves the agent model explicitly
 `NOT_CONFIGURED`; `execution` lists every case's publisher timeout and turn
 budget, reports scheduling as `NOT_SCHEDULED`, and does not claim per-case

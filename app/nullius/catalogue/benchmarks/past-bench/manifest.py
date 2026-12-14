@@ -1,7 +1,8 @@
 """Export a pinned PAST family selection without starting services or an agent.
 
 python manifest.py --upstream CLEAN_CHECKOUT --scope full --output manifest.json
-Cases are family IDs. Episode order is always the publisher's manifest order.
+Scopes: full, smoke, isolated (SM01 evaluation episodes), nop (SM01 family) and
+cases. Cases are family IDs. Episode order is always the publisher's manifest order.
 """
 from __future__ import annotations
 
@@ -67,7 +68,8 @@ def family_records(root):
             # Environment defaults in the pinned models/task.py.
             environment = task.get('environment') or {}
             rows.append({'index': index, 'label': label, 'task_id': task['task_id'],
-                'task': str(task_path.relative_to(root)), 'stage': entry['stage'],
+                'task': str(task_path.relative_to(root)), 'episode_dir': task_path.parent.name,
+                'stage': entry['stage'],
                 'bucket': entry['bucket'], 'fresh_session': bool(entry.get('requires_fresh_session')),
                 'persistence_allowed': bool(entry.get('persistence_allowed', True)),
                 'history_mode': mode, 'save_anchor': save, 'load_anchor': load,
@@ -121,8 +123,18 @@ def contract(standard, root, revision, scope, chosen, records):
     definitions = {
         'full': 'all published families, publisher episode order',
         'smoke': f'{SMOKE} only, publisher episode order',
+        'isolated': f'{SMOKE} evaluation episodes alone, one unit each, publisher episode order',
+        'nop': f'{SMOKE} family with a workspace reset before every episode, publisher episode order',
         'cases': 'explicit family IDs, publisher episode order',
     }
+    units = []
+    for family in records:
+        if scope == 'isolated':
+            units.extend(f"{family['family']}.iso.{e['episode_dir']}" for e in family['episodes'])
+        elif scope == 'nop':
+            units.append(f"{family['family']}.nop")
+        else:
+            units.append(family['family'])
     pin = revision[:12]
     return {
         'data': {
@@ -131,7 +143,7 @@ def contract(standard, root, revision, scope, chosen, records):
             'tested_date': (standard.get('upstream') or {}).get('tested_date'),
             'split': {'name': scope, 'kind': 'selection',
                       'definition': definitions[scope], 'family_ids': list(chosen),
-                      'buckets': dict(sorted(buckets.items()))},
+                      'units': units, 'buckets': dict(sorted(buckets.items()))},
         },
         'models': {
             'agent': {'model_id': None, 'selection': 'run-time agent and model option',
@@ -157,18 +169,11 @@ def contract(standard, root, revision, scope, chosen, records):
     }
 
 
-def build(upstream, scope, cases=()):
-    root = Path(upstream).resolve(strict=True)
-    standard = json.loads((HERE / 'standard.json').read_text())
-    revision = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
-    if revision != standard['upstream']['tested']:
-        raise ValueError('upstream HEAD differs from standard.json tested revision')
-    if subprocess.check_output(['git', '-C', str(root), 'status', '--porcelain'], text=True).strip():
-        raise ValueError('upstream checkout is dirty')
-    all_records = family_records(root)
+def selection(all_records, scope, cases=()):
+    """The fixed family/episode selection a scope names, in publisher order."""
     if scope == 'full':
         chosen = sorted(all_records)
-    elif scope == 'smoke':
+    elif scope in ('smoke', 'nop', 'isolated'):
         chosen = [SMOKE]
     else:
         chosen = sorted(cases)
@@ -179,7 +184,28 @@ def build(upstream, scope, cases=()):
     unknown = set(chosen) - all_records.keys()
     if unknown:
         raise ValueError('unknown families: ' + ', '.join(sorted(unknown)))
-    records = [all_records[f] for f in chosen]
+    records = []
+    for name in chosen:
+        record = all_records[name]
+        if scope == 'isolated':
+            episodes = [e for e in record['episodes'] if e['bucket'] == 'evaluation']
+            if not episodes:
+                raise ValueError(f'{name}: no evaluation episode to isolate')
+            record = {**record, 'episodes': episodes}
+        records.append(record)
+    return chosen, records
+
+
+def build(upstream, scope, cases=()):
+    root = Path(upstream).resolve(strict=True)
+    standard = json.loads((HERE / 'standard.json').read_text())
+    revision = subprocess.check_output(['git', '-C', str(root), 'rev-parse', 'HEAD'], text=True).strip()
+    if revision != standard['upstream']['tested']:
+        raise ValueError('upstream HEAD differs from standard.json tested revision')
+    if subprocess.check_output(['git', '-C', str(root), 'status', '--porcelain'], text=True).strip():
+        raise ValueError('upstream checkout is dirty')
+    all_records = family_records(root)
+    chosen, records = selection(all_records, scope, cases)
     files = list((root / 'src/past_bench/graders').rglob('*.py'))
     files += [root / p for p in ('src/past_bench/models/scoring.py',
                                 'src/past_bench/runner/self_evolve.py', 'src/past_bench/cli.py')]
@@ -202,7 +228,8 @@ def build(upstream, scope, cases=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--upstream', required=True, type=Path)
-    parser.add_argument('--scope', choices=('full', 'smoke', 'cases'), required=True)
+    parser.add_argument('--scope', choices=('full', 'smoke', 'isolated', 'nop', 'cases'),
+                        required=True)
     parser.add_argument('--cases', nargs='*', default=[])
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
