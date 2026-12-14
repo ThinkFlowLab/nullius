@@ -27,6 +27,18 @@ from unittest.mock import patch
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def module_name(test) -> str:
+    """The module to run for a discovered test.
+
+    A module that failed to import is discovered as ``unittest.loader._FailedTest``
+    with the module name kept as its method name; running that name reports the
+    real import error instead of a misleading "No module named 'loader'".
+    """
+    if type(test).__module__ == "unittest.loader":
+        return test._testMethodName
+    return type(test).__module__
+
+
 def modules(start: str) -> list:
     """Every test module discover would load under ``start``, by dotted name."""
     def walk(suite):
@@ -37,13 +49,7 @@ def modules(start: str) -> list:
                 yield t
     sys.path.insert(0, APP)
     found = unittest.defaultTestLoader.discover(start, top_level_dir=APP)
-    names = set()
-    for t in walk(found):
-        name = type(t).__module__
-        if name == "unittest.loader":                        # a module that failed to import: run it to see why
-            name = t.id().split(".", 1)[1]
-        names.add(name)
-    return sorted(names)
+    return sorted({module_name(t) for t in walk(found)})
 
 
 def run(name: str):

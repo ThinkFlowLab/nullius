@@ -138,6 +138,12 @@ class Timings(unittest.TestCase):
                 self.assertEqual(parallel.main([], selected=names), 0)
             self.assertEqual('0.12 s  tests.quick' in output.getvalue(), bool(names))
 
+    def test_a_module_that_failed_to_import_keeps_its_real_name(self):
+        """Run the module itself, so the import error is reported instead of "No module named 'loader'"."""
+        failed = unittest.loader._FailedTest('tests.broken_module', ImportError('missing dependency'))
+        self.assertEqual(parallel.module_name(failed), 'tests.broken_module')
+        self.assertEqual(parallel.module_name(self), type(self).__module__)
+
 
 if __name__ == '__main__':
     unittest.main()
