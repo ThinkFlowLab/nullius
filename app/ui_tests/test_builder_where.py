@@ -127,7 +127,7 @@ class StandardWhere(CompilerCase):
                 self.assertIn('title="Not on this machine: docker is not installed"', tile)
                 self.assertEqual(html.count("Not on this machine"), 1)
                 offered = re.search(r'<button [^>]*data-std-backend="container"[^>]*>', here[name]).group(0)
-                if name.split()[0] == "clawmark":                   # its Original starts the task's containers itself
+                if name.split()[0] in ("clawmark", "toolathlon"):   # its Original starts the task's containers itself
                     self.assertIn("Docker cannot be provided in a container", offered)
                     continue
                 if name.split()[0] == "medagentbench":              # its Original starts a server in Docker, out of a container's reach
