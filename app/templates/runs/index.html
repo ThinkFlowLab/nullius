@@ -52,8 +52,9 @@
           {%- else %}<div class="la-rate na"><b>—</b><span class="la-scale"></span></div>{% endif %}
           {%- if j and j.trials and not j.scored_only and oc.unknown and oc.unknown * 4 >= j.trials|length %}<span class="la-flag" title="Trials the classifier could not give an outcome: no verifier record, no exception"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> {{ oc.unknown }} of {{ j.trials|length }} have no verdict</span>{% endif %}</td>
         {%- endif %}
-        {#- A task check's mix is its verdict, as All runs draws it: behaved against the problems its verdict names, never
-            an outcome colour. A trial with no verdict takes its share unpainted: `.la-mix span` would paint a span. #}
+        {#- A task check's mix is its verdict, as All runs draws it: the trials that behaved against the trials that did
+            not, a wrong answer and a setup failure alike, never an outcome colour. A trial with no verdict takes its
+            share unpainted: `.la-mix span` would paint a span. #}
         <td class="lh-mix">{% if kind == 'control' and v and v.n %}{% set bad = v.n_unexpected + v.n_failed %}<span class="la-mix control-bar" role="img" aria-label="{{ v.control }}: {{ v.label|replace(' ✓', '')|replace(' ⚠', '') }}">
           {%- if v.n_behaved %}<span class="seg ctl-ok" style="flex:{{ v.n_behaved }}"></span>{% endif %}
           {%- if bad %}<span class="seg ctl-warn" style="flex:{{ bad }}"></span>{% endif %}
@@ -210,10 +211,11 @@
       </td>
       <td data-col="model" class="mono faint">{{ j.model_label }}</td>
       <td data-col="dataset" data-sort="{{ j.dataset|dsname }}" title="{{ j.dataset }}">{{ j.dataset|dsname }}</td>
-      {# A control's mix is its verdict in the control colour — behaved
-         against the problems its verdict names, a trial with no verdict
-         left unpainted — and sorts below every agent row (-1) so the column
-         orders agents by what they solved and leaves the controls apart. #}
+      {# A control's mix is its verdict in the control colour — the trials
+         that behaved against the trials that did not, a wrong answer and a
+         setup failure alike, a trial with no verdict left unpainted — and
+         sorts below every agent row (-1) so the column orders agents by what
+         they solved and leaves the controls apart. #}
       {% if v %}{% set bad = v.n_unexpected + v.n_failed %}
       <td data-col="mix" data-sort="-1">
         <span class="minibar control-bar" title="{{ v.control }}: {{ v.label }}">
