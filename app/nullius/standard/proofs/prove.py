@@ -629,23 +629,37 @@ _SCORED = re.compile(r"^(\d+)/(\d+)$")
 _ENDED = re.compile(r"^(\d+) unit\(s\) ended ")
 
 
-def outcomes(record: Optional[dict], expect: Optional[dict] = None) -> Optional[Dict[str, int]]:
-    """One control record as its units: ``{"passed": n, "issues": n}``. Passed
-    are the units that behaved as the control asks - at the full mark where it
-    asks for everything, scoring nothing where it asks for nothing - and issues
-    are the rest, the units that ended in an error or with no score among them
-    (``control_check`` counts those in ``problems``). None for a record that
-    counts no units, as the units check's does: it checks one listing."""
+def outcomes(record: Optional[dict], expect: Optional[dict] = None) -> Optional[dict]:
+    """One control record as its units: ``{"passed", "issues", "scored",
+    "ended", "met"}``. Passed are the units that behaved as the control asks -
+    at the full mark where it asks for everything, scoring nothing where it
+    asks for nothing - and the rest have issues, from one of two causes:
+    ``scored``, a score the control does not expect, or ``ended``, a unit that
+    ended in an error or with no score at all (``control_check`` counts those in
+    ``problems``). ``met`` is the control's bound over all of them, which it can
+    hold while single units have issues. None for a record that counts no units,
+    as the units check's does: it checks one listing."""
     if not record:
         return None
-    scored = _SCORED.match(record.get("passed") or "")
-    if not scored:
+    fraction = _SCORED.match(record.get("passed") or "")
+    if not fraction:
         return None
-    top, units = int(scored.group(1)), record.get("units") or int(scored.group(2))
-    bound = next(iter(record.get("expect") or expect or {"at_least": 1}))
+    top, units = int(fraction.group(1)), record.get("units") or int(fraction.group(2))
+    (bound, expected), = (record.get("expect") or expect or {"at_least": 1}).items()
     ended = sum(int(m.group(1)) for m in map(_ENDED.match, record.get("problems") or []) if m)
-    passed = top if bound == "at_least" else max(units - top - ended, 0)
-    return {"passed": passed, "issues": max(units - passed, 0)}
+    scored = top if bound == "at_most" else max(units - top - ended, 0)
+    value = record.get("value")
+    return {"passed": max(units - scored - ended, 0), "issues": min(scored + ended, units),
+            "scored": scored, "ended": ended,
+            "met": value is None or (value <= expected if bound == "at_most" else value >= expected)}
+
+
+def why(got: Optional[dict]) -> str:
+    """What the units with issues did, each cause with its count: ``outcomes`` as a line."""
+    if not got:
+        return ""
+    return " · ".join(w for w in (f"{got['scored']} scored unexpectedly" if got["scored"] else "",
+                                  f"{got['ended']} ended before a score" if got["ended"] else "") if w)
 
 
 def from_cuts(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, Dict[str, dict]]:
@@ -673,8 +687,7 @@ def from_cuts(bench: dict, every: Dict[str, Dict[str, dict]]) -> Dict[str, Dict[
             if got["passed"] > (seen.get("passed") or {}).get("count", 0):
                 seen["passed"] = {"count": got["passed"], "cut": labels[ds["id"]]}
             if got["issues"] > (seen.get("issues") or {}).get("count", 0):
-                seen["issues"] = {"count": got["issues"], "cut": labels[ds["id"]],
-                                  "says": " · ".join(record.get("problems") or [])}
+                seen["issues"] = {"count": got["issues"], "cut": labels[ds["id"]], "says": why(got)}
             if seen:
                 out[whole][check] = seen
     return out

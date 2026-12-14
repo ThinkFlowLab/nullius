@@ -190,19 +190,21 @@ def _bench_page(b: dict) -> dict:
     each with its ``proven`` record on that dataset (None: not proven), and
     ``proofs``, the units and leak checks the same way (``prove.status``).
     ``beyond_whole``: a cut whose checks hold what its whole does not
-    (``prove.beyond_whole``). A control also carries ``outcomes``, its record
-    as units passed and units with issues (``prove.outcomes``), and
-    ``from_cuts``, the same counts from one named cut where this list has no
-    record of its own (``prove.from_cuts``), which is never a run of it."""
+    (``prove.beyond_whole``). A control also carries ``outcomes``, its record as
+    units passed, units with issues and whether it holds its bound
+    (``prove.outcomes``), ``why``, what those units did, and ``from_cuts``, the
+    same counts from one named cut where this list has no record of its own
+    (``prove.from_cuts``), which is never a run of it."""
     status = prove.status(b)
     beyond = prove.beyond_whole(b, status)
     cuts = prove.from_cuts(b, status)
 
     def control_view(dataset: str, c: dict) -> dict:
-        """One control on one dataset: its record, that record as units, and the cuts' counts where it has no record."""
+        """One control on one dataset: its record, that record as units, what the units with issues did,
+        and the cuts' counts where it has no record."""
         row = status[dataset][c["key"]]
-        return dict(c, from_cuts=cuts[dataset].get(c["key"]),
-                    outcomes=prove.outcomes(row["proven"] or row["failed"], c["expect"]),
+        got = prove.outcomes(row["proven"] or row["failed"], c["expect"])
+        return dict(c, from_cuts=cuts[dataset].get(c["key"]), outcomes=got, why=prove.why(got),
                     **{k: row[k] for k in ("proven", "short", "failed")})
 
     controls = [{**{k: c[k] for k in ("key", "label", "source", "from", "expect")}, "must": prove.must_score(c["expect"])}

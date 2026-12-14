@@ -72,12 +72,17 @@ class Declared(unittest.TestCase):
         self.assertEqual(prove.from_cuts(gaia, prove.status(gaia))["gaia-validation"], {})
 
     def test_a_control_record_counts_the_units_that_behaved_as_it_asks(self):
-        # at most: the units that scored nothing, less those that ended before a score; at least: those at the full mark
-        self.assertEqual(prove.outcomes({"passed": "0/39", "units": 39, "expect": {"at_most": 0.0},
+        # at most: the units that scored nothing, less those that ended before a score; at least: those at the full mark.
+        # Each issue has one of two causes, and the bound over all of them is a verdict of its own: held here, missed below.
+        self.assertEqual(prove.outcomes({"passed": "0/39", "units": 39, "value": 0.0, "expect": {"at_most": 0.0},
                                          "problems": ["5 unit(s) ended in an error before the score"]}),
-                         {"passed": 34, "issues": 5})
-        self.assertEqual(prove.outcomes({"passed": "1871/2000", "units": 2000, "expect": {"at_least": 0.93}}),
-                         {"passed": 1871, "issues": 129})
+                         {"passed": 34, "issues": 5, "scored": 0, "ended": 5, "met": True})
+        self.assertEqual(prove.outcomes({"passed": "1871/2000", "units": 2000, "value": 0.9355,
+                                         "expect": {"at_least": 0.93}}),
+                         {"passed": 1871, "issues": 129, "scored": 129, "ended": 0, "met": True})
+        self.assertEqual(prove.outcomes({"passed": "5/39", "units": 39, "value": 0.1282, "expect": {"at_most": 0.0},
+                                         "problems": ["pass rate 0.1282, expected at most 0.0"]}),
+                         {"passed": 34, "issues": 5, "scored": 5, "ended": 0, "met": False})
         self.assertIsNone(prove.outcomes({"passed": "39 ids, the same twice, unique", "units": 39}))
         self.assertIsNone(prove.outcomes(None))                          # a check that counts no units has none
 
