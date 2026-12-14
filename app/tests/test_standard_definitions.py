@@ -281,15 +281,18 @@ class Problems(unittest.TestCase):
 
     def test_a_field_of_the_wrong_type_leaves_the_definition_out_and_says_so(self):
         """agent.json with "model": "gpt-4o", standard.json with "score": "pass":
-        the checks say so and the pages answer."""
+        the checks say so and the pages answer. A start that is not an object, an agent's
+        (versioned, with lacks) or a Module's, is said as start's own problem."""
         with tempfile.TemporaryDirectory() as tmp:
-            for kind, wrong in (("agent", {"model": "gpt-4o"}), ("benchmark", {"score": "pass"})):
+            for kind, wrong, says in (("agent", {"model": "gpt-4o"}, "wrong type"), ("benchmark", {"score": "pass"}, "wrong type"),
+                                      ("agent", {"start": 12, "lacks": {}, "default": "1", "versions": {"1": {}}}, "start: acp, command"),
+                                      ("module", {"start": 12}, "start.command: a list of words")):
                 path = os.path.join(tmp, definitions.KINDS[kind]["file"])
                 with open(path, "w") as f:
                     json.dump({"schema": f"nullius.{kind}/v1", "key": "x", "label": "X", "summary": "x", **wrong}, f)
                 d, bad = definitions._read(path, kind, "x")
                 self.assertIsNone(d)
-                self.assertTrue(any("wrong type" in b for b in bad), bad)
+                self.assertTrue(any(says in b for b in bad), bad)
 
     def test_catalogue_check_details_cover_the_driver_units(self):
         with tempfile.TemporaryDirectory() as tmp:
