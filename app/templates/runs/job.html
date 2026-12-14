@@ -101,7 +101,7 @@
 {# Harbor's record says trials are running; the runner that started it says
    the run ended. The runner is right: nothing will finish those trials. #}
 <div class="alert" id="ended-by-runner">
-  <strong>This run was {{ ended[0] }}</strong> at {{ ended[1].strftime('%H:%M:%S') }}Z, before Harbor closed the job:
+  <strong>This run was {{ ended[0] }}</strong> at {{ ended[1]|when }}Z, before Harbor closed the job:
   {{ job.n_running_trials }} trial{{ '' if job.n_running_trials == 1 else 's' }} cut short, {{ job.n_pending_trials }} never started.
   The numbers on this page are what was recorded up to then.
 </div>
