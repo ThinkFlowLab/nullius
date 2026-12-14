@@ -34,9 +34,9 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "43"
+SCHEMA = "44"
 
-# What a rate-limit record in `agent/gateway.log` looks like. The agent's SDK
+# What a rate-limit record in a Harbor agent's `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
 # the outcome says `resolved` and the only evidence is the log. Three shapes
 # are counted: the exception class or the API's error code (`RateLimitError`,
@@ -50,6 +50,12 @@ RATE_LIMIT_RE = re.compile(
     rb"rate.?limit|too many requests"
     rb"|(?:status(?:[_ -]?code)?|error code|code|http(?:/\d(?:\.\d)?)?)\W{0,4}429(?!\w|\.\d)",
     re.IGNORECASE)
+# A call refused with 429 in a standard run's `agent/gateway.log`, one line a call
+# (`nullius.standard.runner.job.write_trial`): when it started, the model, then
+# "status" and the call's status. Its error follows on the line and is not read: it
+# can name a rate limit or a 429 of its own under another status. An older log's
+# error lines, which start with no time, are no call.
+STANDARD_429_RE = re.compile(rb"(?:\d{4}-\S+|None) (?:(?! status ).)* status 429(?!\S)")
 # How much of a gateway log the scan reads: the count is over the first
 # GATEWAY_SCAN_BYTES only. Scanning is a bounded parse-time cost; for a log
 # that outgrows the bound, the count is a floor.
@@ -245,13 +251,15 @@ def _ended_by(res: dict, trial_dir: str) -> str:
     return "agent" if ended == "turn" else ""
 
 
-def count_rate_limits(path: str) -> int | None:
-    """Rate-limit records in a gateway log, or None when there is no log.
+def count_rate_limits(path: str, standard: bool = False) -> int | None:
+    """Rate-limit records in a gateway log, or None when there is no log. A
+    standard run's (``standard``): its calls refused with 429, once each.
 
     None and 0 are different answers: an agent that wrote no gateway log
     (a control, an imported run, the direct transport) cannot be said to have
     hit no limits, only that nothing recorded it. Bounded by GATEWAY_SCAN_BYTES.
     """
+    counted = STANDARD_429_RE.match if standard else RATE_LIMIT_RE.search
     if not os.path.isfile(path):                 # no log; a pipe in its place would hold the reader for a writer
         return None
     try:
@@ -261,7 +269,7 @@ def count_rate_limits(path: str) -> int | None:
     count, budget = 0, GATEWAY_SCAN_BYTES
     with handle:
         for line in handle:
-            if RATE_LIMIT_RE.search(line):
+            if counted(line):
                 count += 1
             budget -= len(line)
             if budget <= 0:
@@ -538,7 +546,8 @@ class Trial:
     # .type`, e.g. "docker") — the job-level config does not carry it.
     env_type: str = ""
     has_trace: bool = False
-    # Rate-limit records the agent's own log carries (`count_rate_limits`).
+    # Rate-limit records the agent's own log carries (`count_rate_limits`);
+    # on a standard run, its calls refused with 429.
     # None when the trial has no `agent/gateway.log`: not measured, not zero.
     n_rate_limited_retries: int | None = None
     # How many times the runner retried this attempt after an infrastructure or
@@ -1381,7 +1390,7 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         dur_verifier=_dur(res.get("verifier")),
         has_trajectory=os.path.isfile(traj_path),
         has_trace=os.path.isfile(trace_path),
-        n_rate_limited_retries=count_rate_limits(os.path.join(trial_dir, "agent", "gateway.log")),
+        n_rate_limited_retries=count_rate_limits(os.path.join(trial_dir, "agent", "gateway.log"), isinstance(res.get("standard"), dict)),
         n_retries=_retries_of(res),
         rerun=_rerun_mark(res),
         retried_cost_usd=_retried_cost(trial_dir, _retries_of(res)),
