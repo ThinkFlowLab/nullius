@@ -18,6 +18,7 @@ from stats import binomial_two_sided, fisher_two_sided, verdict
 from trials import TrialRow, solved_tasks, trial_dirs
 
 TARGET_TRIALS = 3
+PRINTED_WON_TASKS = 15
 REPORT_NOT_READ = "this version does not read the agent's report in the new run"
 GROUP_MIN_TRIALS = 3
 
@@ -103,7 +104,8 @@ def won_and_lost(before: List[TrialRow], new: List[TrialRow], predictions: List[
     sb, sn = solved_tasks(before)[0], solved_tasks(new)[0]
     common = set(sb) & set(sn)
     won = sorted(t for t in common if sn[t] and not sb[t])
-    predicted = {t: [{"candidate": p["candidate"], "cause": p["cause"]} for p in predictions if t in p["tasks"]]
+    predicted = {t: [{"candidate": p["candidate"], "cause": p["cause"]} for p in predictions
+                     if p.get("effect") == "outcome" and t in p["tasks"]]
                  for t in won}
     named = {t: who for t, who in predicted.items() if who}
     unnamed = [t for t in won if t not in named]
@@ -112,12 +114,16 @@ def won_and_lost(before: List[TrialRow], new: List[TrialRow], predictions: List[
 
 
 def won_and_lost_line(record: dict) -> str:
-    """The one line `compare` prints for the names of the won and the lost tasks."""
+    """The one line `compare` prints for the names of the won and the lost tasks: the first PRINTED_WON_TASKS won
+    tasks and a count of the rest, where result.json holds them all."""
     shown = []
-    for task in record["won"]:
+    for task in record["won"][:PRINTED_WON_TASKS]:
         who = record["predicted"].get(task) or []
         inside = ", ".join(f"{c['candidate']}: {c['cause']}" for c in who) or "no prediction named it"
         shown.append(f"{task} ({inside})")
+    rest = len(record["won"]) - len(shown)
+    if rest:
+        shown.append(f"and {rest} more")
     return (f"won tasks: {'; '.join(shown) or 'none'}; lost tasks: {', '.join(record['lost']) or 'none'}; "
             f"{record['named_by_no_prediction']['count']} of the won named by no prediction")
 

@@ -169,8 +169,10 @@ class Targets(LoopCase):
 class WonAndLostTasks(LoopCase):
     """result.json names the won and the lost tasks, and says which candidate predicted which won task."""
 
-    def compare_with_predictions(self, predictions: List[dict]) -> Tuple[dict, str]:
-        before, new = paired(5, 2, 1, 1)
+    def compare_result(self, counts: Tuple[int, int, int, int], predictions: List[dict]) -> Tuple[dict, str]:
+        """The whole result.json of one `compare`, with the given predictions written into the ledger."""
+        both, won, lost, neither = counts
+        before, new = paired(both, won, lost, neither)
         before_dir = write_job(self.jobs, "before", "alpha", "harbor", before)
         new_dir = write_job(self.jobs, "new", "alpha", "harbor", new)
         self.set_adapter(adapter("alpha", NO_LIMITS, {}))
@@ -181,7 +183,11 @@ class WonAndLostTasks(LoopCase):
         write_json(ledger_path, ledger)
         r = run(["compare", "--loop", self.loop, "--new", new_dir, "--against", "run"])
         self.assertEqual(r.code, 0, r.out + r.err)
-        return load(self.round_file("result.json"))["won_and_lost"], r.out
+        return load(self.round_file("result.json")), r.out
+
+    def compare_with_predictions(self, predictions: List[dict]) -> Tuple[dict, str]:
+        result, out = self.compare_result((5, 2, 1, 1), predictions)
+        return result["won_and_lost"], out
 
     def prediction(self, candidate: str, cause: str, tasks: List[str]) -> dict:
         return {"candidate": candidate, "cause": cause, "rule": cause, "effect": "outcome",
@@ -204,6 +210,27 @@ class WonAndLostTasks(LoopCase):
         self.assertEqual(got["named_by_no_prediction"], {"count": 1, "tasks": ["bench/task-006"]})
         self.assertIn("c1", out)
         self.assertIn("c2", out)
+
+    def test_a_report_effect_prediction_is_credited_with_no_won_task(self) -> None:
+        got, out = self.compare_with_predictions([
+            dict(self.prediction("c-report", "label-only", ["bench/task-005"]),
+                 effect="report", expect="label_change")])
+        self.assertEqual(got["predicted"], {})
+        self.assertEqual(got["named_by_no_prediction"], {"count": 2, "tasks": ["bench/task-005", "bench/task-006"]})
+        self.assertNotIn("c-report", out)
+
+    def test_the_names_and_the_counts_of_won_and_lost_agree(self) -> None:
+        result, _ = self.compare_result((5, 2, 1, 1), [])
+        self.assertEqual(len(result["won_and_lost"]["won"]), result["pairs"]["won"])
+        self.assertEqual(len(result["won_and_lost"]["lost"]), result["pairs"]["lost"])
+
+    def test_the_printed_line_shows_fifteen_won_tasks_and_counts_the_rest(self) -> None:
+        result, out = self.compare_result((2, 20, 1, 1), [])
+        self.assertEqual(len(result["won_and_lost"]["won"]), 20)
+        line = next(l for l in out.splitlines() if l.startswith("won tasks:"))
+        self.assertIn("bench/task-016", line)
+        self.assertNotIn("bench/task-017", line)
+        self.assertIn("and 5 more", line)
 
 
 class StopRule(LoopCase):

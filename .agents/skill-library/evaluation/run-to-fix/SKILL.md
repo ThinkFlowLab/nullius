@@ -85,8 +85,7 @@ signature, and attaches warnings (`references/classes.md`). It writes `trials.cs
 with the reason of each left-out one in `left_out` and the round's two modes in `eval_info` and `rewards`.
 
 A group is a hypothesis, not a cause: `groups.json` marks each group `"kind": "hypothesis"` until its trials are read.
-One hint per task beat one shared hint in a teammate's measurement: the shared hint gave +3 ± 9 points, no gain, where
-one hint per task gave 60% to 79% pass^1. Treat a group as triage, and write one cause per thing the trials show.
+Treat a group as triage, and write one cause per thing the trials show.
 
 Then read two or three trials of each group, largest first, as `run-analysis/references/investigation.md` describes.
 With eval info hidden, open no `verifier/` folder of any trial, and skip what that file says about it. With eval info
@@ -132,8 +131,8 @@ and fail give the table done and passed / done and failed / not done and passed 
 false successes, failed trials the agent reports as a success. `check` also counts the trials of the cause whose label
 the fix changes, by direction. A command named in `paid` is written to `round-NN/commands/` and not started.
 
-`check` grades no fix: a replay returns the agent's own label, which the table crosses with the reward the original
-trial recorded, and only the paid trial run of stage 4 and `compare` grade anything. A label change is not a score.
+`check` grades no fix: a replay returns the agent's own label, which the table crosses with pass and fail, and only
+the paid trial run of stage 4 and `compare` grade anything. A label change is not a score.
 
 **Stop 1.** Show the person `decision-1.md`: one row per candidate with its cause, effect, test, table before and after
 with its two refs, the trials of the cause whose label changes, false successes added and diff size; the candidates
@@ -263,8 +262,9 @@ These follow `run-analysis`, with what the loop adds.
   task the benchmark may have wrong goes to `/find-flawed-tasks`.
 - **The answers stay here.** A fix changes how the agent works on any task. In both modes of eval info, no fix, no
   test of stage 3 and nothing the test records holds a value, a name or a text that one task's check expects. With
-  eval info hidden, the loop reads no verifier output, and you open no `verifier/` folder. With eval info allowed,
-  you may read the verifier output to group failures and to understand them.
+  eval info hidden, the loop reads no verifier output beyond the trial's reward, which `--rewards` governs, and you
+  open no `verifier/` folder. With eval info allowed, you may read the verifier output to group failures and to
+  understand them.
 - **The person decides.** Never start a written command, pick a size or keep a candidate for the person. `answer`,
   `select --size` and `read --continue-after-stop` store the person's words with each answer. `read` stores six
   answers in `input.json` as values without words: the budget, the pass threshold, the baseline, the eval info, the

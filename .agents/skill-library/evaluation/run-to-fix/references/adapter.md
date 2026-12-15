@@ -100,7 +100,9 @@ means.
    folder of a trial, `verifier_result` of its `result.json`, which holds the output of the check, or the message of an
    exception of the check (`references/classes.md`), which is in `exception_info` of `result.json` and in the trial's
    `exception.txt`. What `commands.classes` finds there would reach `trials.csv` and `groups.json`. The loop cannot
-   check what the agent's own program reads.
+   check what the agent's own program reads. The whole key stays banned even though the loop itself publishes the
+   primary reward out of it: the loop cannot see which key an adapter's command read, so a ban on the whole key is the
+   only rule it can enforce.
 
 ## Exit codes and output
 
