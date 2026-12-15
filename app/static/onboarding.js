@@ -95,7 +95,7 @@
     const d = document.createElement('dialog');
     d.className = 'onb-dialog';
     d.setAttribute('aria-labelledby', 'onb-w-h');
-    d.innerHTML = `<div class="onb-mark" aria-hidden="true"><svg class="ic ic-lg" aria-hidden="true"><use href="#i-empty"/></svg></div>
+    d.innerHTML = `<span class="brand-mark onb-mark" aria-hidden="true"></span>
       <h2 id="onb-w-h">Welcome to Nullius. Want a guided start?</h2>
       <p>A quick tour of the app, then a short checklist.</p>
       <div class="onb-actions"><button class="btn ghost" type="button" data-a="no">No, I'll explore</button><button class="btn" type="button" data-a="yes">Yes, guide me</button></div>`;

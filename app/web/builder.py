@@ -196,10 +196,10 @@ def _pick_card(b: dict, e: dict, ways: list) -> dict:
     fid = (e["fidelity"] or {}).get("verdict")
     over = " through its CLI" if d.get("_way") == "cli" else " over ACP" if "acp" in (d.get("start") or {}) else ""
     ticks = ([{"text": "ACP ≠ CLI", "class": "no", "title": f"ACP differs from its own CLI: {fid}"}] if fid and fid != "same" else []) \
-        + [{"text": f"{r['label']} {r['record'].get('passed', '')}".strip(), "icon": "x", "class": "no",
+        + [{"text": f"{r['label']} {r['record'].get('passed', '')}".strip(), "icon": "x-circle", "class": "no",
             "title": f"Its {r['label']} kit failed{over}: {r['record'].get('passed', '?')} basic checks held"} for r in needed if r["state"] == "failed"] \
         + [{"text": f"{r['label']} not run", "class": "no", "title": f"Its {r['label']} kit has not run{over}"} for r in needed if r["state"] == "not run"] \
-        + [{"text": s["id"], "icon": "x", "class": "no", "title": s["says"]} for r in needed if r["record"] for s in r["skills"] if not s["shown"]] \
+        + [{"text": s["id"], "icon": "x-circle", "class": "no", "title": s["says"]} for r in needed if r["record"] for s in r["skills"] if not s["shown"]] \
         + ([{"text": "recheck", "class": "no", "title": "; ".join(f"{r['label']}: {r['recheck']}" for r in needed if r["recheck"])}]
            if any(r["recheck"] for r in needed) else [])
     origin = d.get("from") or "bundled"

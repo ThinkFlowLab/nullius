@@ -185,7 +185,7 @@
     <h3 aria-level="2" style="margin-top:0" title="The gold patch is one correct answer, not the only one.">Against the gold patch</h3>
     <ul class="files">
       {% for f in loc.hit %}<li class="mono"><span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span> {{ f }}</li>{% endfor %}
-      {% for f in loc.missed %}<li class="mono"><span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span> {{ f }} <span class="faint">in the gold patch, never edited</span></li>{% endfor %}
+      {% for f in loc.missed %}<li class="mono"><span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg></span> {{ f }} <span class="faint">in the gold patch, never edited</span></li>{% endfor %}
       {% for f in loc.extra %}<li class="mono faint">{{ f }} <span class="faint">edited, not in the gold patch</span></li>{% endfor %}
     </ul>
   </div>
@@ -264,7 +264,7 @@
 {% if detail %}{% for g in detail.groups %}
 <h3 aria-level="2">{{ g.name|replace("_", " ")|replace(".", " / ") }}</h3>
 <ul class="files" style="list-style:none;padding-left:0">
-  {% for x in g.flags %}<li style="overflow-wrap:anywhere">{% if x.held is sameas true %}<span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% elif x.held is sameas false %}<span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></span>{% else %}<span class="faint">·</span>{% endif %} {{ x.name|replace("_", " ") }}{% if x.text %}: {% if x.cut %}<details class="faint"><summary>{{ x.cut }}…</summary>{{ x.text }}</details>{% else %}<span class="faint">{{ x.text }}</span>{% endif %}{% endif %}</li>
+  {% for x in g.flags %}<li style="overflow-wrap:anywhere">{% if x.held is sameas true %}<span class="ok"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg></span>{% elif x.held is sameas false %}<span class="bad"><svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg></span>{% else %}<span class="faint">·</span>{% endif %} {{ x.name|replace("_", " ") }}{% if x.text %}: {% if x.cut %}<details class="faint"><summary>{{ x.cut }}…</summary>{{ x.text }}</details>{% else %}<span class="faint">{{ x.text }}</span>{% endif %}{% endif %}</li>
   {% endfor %}
 </ul>
 {% endfor %}{% endif %}
@@ -516,7 +516,7 @@
            work with middle-click and keyboard navigation and need no script. #}
         {% if r.has_children and r.span.span_id != filt.zoom %}
         <a class="wf-zoom" href="{{ view_url(filt.zoomed_to(r.span.span_id)) }}"
-           title="Zoom the axis to this span and what it called" aria-label="Zoom to this span">⤢</a>
+           title="Zoom the axis to this span and what it called" aria-label="Zoom to this span"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg></a>
         {% endif %}
         <a class="wf-hide" href="{{ view_url(filt.toggled_span(r.span.span_id)) }}"
            title="Leave this span and its children out; alt-click its bar" aria-label="Leave this span out"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></a>

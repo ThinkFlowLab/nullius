@@ -162,7 +162,7 @@
 </div>
 
 {#- All runs' own buttons in its controls row: the density, and Compare, greyed until two runs are ticked. #}
-{% macro density() %}<button class="btn ghost sm" id="density-btn" aria-pressed="false" title="Fit more columns on screen">⇔ Compact</button>{% endmacro %}
+{% macro density() %}<button class="btn ghost sm" id="density-btn" aria-pressed="false" title="Fit more columns on screen"><svg class="ic" aria-hidden="true"><use href="#i-density"/></svg><span>Compact</span></button>{% endmacro %}
 {% macro compare_button() %}<form action="{{ url_for('compare') }}" method="get" id="compare-form" class="compare-bar">
     <span class="table-note" id="pick-note"></span>
     <button class="btn sm" type="submit" id="compare-btn" aria-disabled="true" aria-describedby="compare-why" title="Tick two or more runs to compare">Compare</button><span class="sr" id="compare-why">Tick two or more runs to compare</span>
@@ -299,7 +299,7 @@
   const setDensity = on => {
     table.classList.toggle('compact', on);
     densityBtn.setAttribute('aria-pressed', String(on));
-    densityBtn.textContent = on ? '⇔ Comfortable' : '⇔ Compact';
+    densityBtn.querySelector('span').textContent = on ? 'Comfortable' : 'Compact';
   };
   setDensity(localStorage.getItem('runs.compact') === '1');
   densityBtn.addEventListener('click', () => {

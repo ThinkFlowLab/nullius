@@ -260,7 +260,7 @@
             <td class="num faint">{{ c.step_id }}</td>
             <td><span class="cat-tag cat-{{ c.category }}"><span class="cat-dot"></span>{{ c.category }}</span></td>
             <td class="mono faint clip" title="{{ c.target }}">{{ c.target or NO_VALUE }}</td>
-            <td class="clip">{% if c.failure %}<span class="bad" title="{{ c.failure }}"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> {{ c.failure }}</span>
+            <td class="clip">{% if c.failure %}<span class="bad" title="{{ c.failure }}"><svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg> {{ c.failure }}</span>
                 {%- else %}<span class="faint">ok</span>{% endif %}</td>
           </tr>
           {% endfor %}
