@@ -6,9 +6,9 @@
    recipe it holds (r()); `changed(what)` asks the page for what a change needs ('form': the shown stages drawn again,
    'plan': the recipe checked again, 'page': both and the page's own parts, 'place': as 'page', where the reader is,
    'draft': the recipe kept), `shown(step)` says whether a stage is on screen, `request` is nulliusFetch. The machines
-   are asked when the page asks (checkPrereq). It adds no listener but the two on the document that hold a model's
-   commit until a press ends, once whatever the number of factories: the page passes its events to on(event). One
-   window global in a page (NulliusStages), the same factory under Node, with servedRows, reasoningSelects and
+   are asked when the page asks (checkPrereq). An optional onStarted takes the run URL in place of navigation.
+   The page passes its events to on(event). Two document listeners, shared across factories, hold a model's
+   commit until a press ends. One window global in a page (NulliusStages), the same factory under Node, with servedRows, reasoningSelects and
    memberChoices beside it. */
 (function (global, stages) {
   if (typeof module === 'object' && module.exports) module.exports = stages(require('./parts.js'));
@@ -943,7 +943,9 @@
       if(status===409&&j.ready===false){prereq={...prereq,busy:false,out:{machines:j.machines||[],ready:false,errors:[],notes:[]}};drawPrereq();say('Not started: a machine lacks what this recipe needs.','nb-error');return;}
       if(status===409&&j.confirm&&body.confirm!==true){if(!window.confirm(j.confirm)){say('Not started.');b.disabled=false;return;}body.confirm=true;[status,j]=await post();}
       if(!j.ok){say((j.error||('HTTP '+status)),'nb-error');b.disabled=false;return;}
-      location.href=j.open||'/runs?view=launch';   // the Runs page, by launch: this launch's runs
+      const url = j.open || '/runs?view=launch';
+      if (given.onStarted) { say(''); given.onStarted(url); }
+      else location.href = url;
     }catch(e){say(e,'nb-error');b.disabled=false;}
   }
   // The page's events on what these stages draw: true when one is taken (a click's, once its work is done).

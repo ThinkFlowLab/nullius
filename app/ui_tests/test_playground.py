@@ -78,6 +78,7 @@ class Playground(unittest.TestCase):
         self.assertEqual((code, j["ok"]), (200, True), j)
         saved = json.loads(self.show("show", KEY, "notes", "--json"))
         self.assertEqual(j["tasks"], {"notes": saved["id"]})
+        self.assertEqual(j["title"], store.title(KEY))
         self.assertEqual((saved["title"], saved["verifier"], saved["environment"]), ("Read notes", "command", "dockerfile"))
         # the same folder through the command: the same digest
         folder = Path(self.tmp, "given", "twin")
@@ -170,6 +171,9 @@ class Playground(unittest.TestCase):
             builder = web.builder._builder_data(benchmarks={KEY})
         self.assertEqual(sorted(k for k in data if k != "playground"), sorted(builder))
         self.assertEqual(data["standard"], builder["standard"])
+        setup = self.get(f"/playground?benchmark={KEY}&setup", headers={"Accept": "application/json"}).get_json()
+        self.assertEqual(setup["playground"], data["playground"])
+        self.assertEqual(setup["standard"], data["standard"])
         node = shutil.which("node")
         if not node:
             self.skipTest("Node is required for the page's script")

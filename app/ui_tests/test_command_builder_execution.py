@@ -161,8 +161,9 @@ const request = async (url, o) => {
   if (url === '/run') posts.push(JSON.parse(o.body).confirm === true);
   return {ok: true, status: a.status || 200, json: async () => a.body || a};
 };
-const stages = NulliusStages({root, schema: {csrf: 't'}, C, r: () => rec, request, shown: i => i === C.STEP.review,
-  changed: what => { if (what === 'form') stages.drawPrereq(); }});
+const options = {root, schema: {csrf: 't'}, C, r: () => rec, request, shown: i => i === C.STEP.review,
+  changed: what => { if (what === 'form') stages.drawPrereq(); }};
+const stages = NulliusStages(options);
 const run = () => stages.on({type: 'click', target: {closest: () => els['#nb-run']}});
 const compile = async question => { compiles.push(question); stages.compileRunner(); log.push(['compiling', els['#nb-run'].disabled]); await timers.shift()(); };
 (async () => {
@@ -178,6 +179,9 @@ const compile = async question => { compiles.push(question); stages.compileRunne
   runs.push({status: 409, body: {ok: false, error: 'the API says', ready: true, confirm: 'Run all?', machines: []}}, {ok: true, open: '/job/x'});
   await run();
   log.push(['a question the page had not asked', [...asked], [...posts], location.href]);
+  options.onStarted = url => log.push(['stay in the editor', url, location.href]);
+  runs.push({ok: true, open: '/job/y'});
+  await run();
   process.stdout.write(JSON.stringify(log));
 })();
 """
@@ -185,7 +189,8 @@ const compile = async question => { compiles.push(question); stages.compileRunne
         self.assertEqual(out, [["machines ready, compiling", True], ["compiled", False], ["pressed while compiling", True, 0],
                                ["compiled with a question", False],
                                ["a machine short", ["Run all?"], [True], "Not started: a machine lacks what this recipe needs.", True, True, True],
-                               ["compiling", True], ["a question the page had not asked", ["Run all?"], [False, True], "/job/x"]])
+                               ["compiling", True], ["a question the page had not asked", ["Run all?"], [False, True], "/job/x"],
+                               ["stay in the editor", "/job/y", "/job/x"]])
 
     def test_where_travels_with_the_recipe(self):
         out = self.js('const r=C.create("harbor");r.where="bench";const back=C.fromJSON(JSON.stringify(r));process.stdout.write(JSON.stringify([C.create("harbor").where, back.where]));')

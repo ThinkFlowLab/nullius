@@ -50,6 +50,13 @@ def _example() -> dict:
     return out
 
 
+def _setup(key: str, tasks: list) -> dict:
+    """Run choices for the saved files. A save can change which agents fit."""
+    data = _builder_data(benchmarks={key})
+    data["playground"] = {"key": key, "tasks": _named(tasks)}
+    return data
+
+
 def _page(key: str, new: bool = False, status: int = 200):
     """The page with the benchmark ``key`` chosen: its tasks' files in the tree, and when there is one, the run
     stages with the builder's data for it and its tasks' names and ids, which the ticks run."""
@@ -59,8 +66,7 @@ def _page(key: str, new: bool = False, status: int = 200):
         tasks = store.read(key)["tasks"]
         files = store.listing(key)
         tasks = [dict(t, files=files[t["name"]]) for t in tasks]
-        stages = _builder_data(benchmarks={key})
-        stages["playground"] = {"key": key, "tasks": _named(tasks)}
+        stages = _setup(key, tasks)
     local = shared._local_client()
     if not local:
         flash("Open this page on the application host to save tasks.", "ok")
@@ -75,12 +81,15 @@ def _page(key: str, new: bool = False, status: int = 200):
 def playground():
     """?benchmark=KEY, ?new for a benchmark of a new key (on the application host only: away from it nothing is
     made). A benchmark that is not there opens the Playground at what is, and says so. Asked for JSON (the page's Run, before it lists the ticked tasks' ids): {tasks: [{name, id}]},
-    the benchmark's now, none for one there is not."""
+    the benchmark's now, none for one there is not. With ?setup, include the builder choices for the saved tasks."""
     mine = [b["key"] for b in store.benchmarks()]
     new = "new" in request.args and shared._local_client()
     key = request.args.get("benchmark") or (mine[0] if mine else DEFAULT)
     if request.accept_mimetypes.best == "application/json":
-        return jsonify(tasks=_named(store.read(key)["tasks"]) if key in mine else [])
+        tasks = store.read(key)["tasks"] if key in mine else []
+        if "setup" in request.args and tasks and shared._local_client():
+            return jsonify(_setup(key, tasks))
+        return jsonify(tasks=_named(tasks))
     if not new and key not in mine and (key != DEFAULT or mine):
         flash(f"No tasks of yours named {key}.", "error")
         return _page(mine[0] if mine else DEFAULT, status=404)
@@ -112,7 +121,7 @@ def _guard():
 @app.post("/playground")
 def playground_save():
     """Save what the page's tree holds of the tasks it changed, in one request: ``tree``, {name: {new, files: {path:
-    {text} | {upload: the part's name} | {keep: true}}}}, a task whole each; the first makes the benchmark. {ok,
+    {text} | {upload: the part's name} | {keep: true}}}}, a task whole each; the first makes the benchmark. {ok, title,
     tasks: {name: id}}, or {ok: false, lines}: each line the store's, said by the task or the file it is about."""
     if not shared._local_client():
         abort(403, description=WRITE_HERE)
@@ -132,7 +141,7 @@ def playground_save():
         got = store.put(key, tasks, new)
     except store.Refused as e:
         return jsonify(ok=False, lines=e.lines)
-    return jsonify(ok=True, tasks=got["tasks"])
+    return jsonify(ok=True, tasks=got["tasks"], title=store.title(key))
 
 
 @app.post("/playground/delete")

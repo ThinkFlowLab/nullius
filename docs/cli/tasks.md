@@ -1,7 +1,9 @@
 # Your tasks
 
 Tasks you write are one benchmark of your user catalogue, of origin Custom, run as any other.
-A task is a folder. The Playground edits the folders in a tree and runs the ticked ones (`--units ids:A,B`); Run saves them first.
+A task is a folder. In the Playground, Save writes your edits and keeps the editor open.
+Open Run setup to choose an agent and tick the tasks to run (`--units ids:A,B`).
+Save any further edits before you press Run. Open last run shows the results in a new tab.
 
 ```text title="A task"
 NAME/instruction.md   the agent's prompt

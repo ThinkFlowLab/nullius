@@ -1,49 +1,56 @@
-/* The Playground (templates/playground/playground.html): placement only, its parts are the shared ones. One frame under
-   the page head, its rows apart by a line; its body the file tree beside the editor, which fills what the rows leave. */
-.pg-head { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pg-bench { display: inline-flex; min-width: 10rem; }
-.pg-frame { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-height) - 190px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.pg-frame > #nb-form { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
-.pg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); }
-.pg-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
-.pg-frame .pg-grow { flex: 1 1 12rem; min-width: 0; }
-.pg-end { margin-left: auto; }
-.pg-frame .pg-short { width: 10rem; }
-.pg-pick input[type=text], .pg-tree input[type=text] { width: 100%; }
-/* the body: the tree, then the editor, its tabs above, the selected task's row under */
-.pg-body { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); flex: 1 1 auto; border-bottom: 1px solid var(--border-soft); }
-.pg-tree { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border-right: 1px solid var(--border-soft); }
-.pg-tree-head { display: flex; align-items: center; gap: 2px; padding-left: 4px; }
-#pg-upload { left: auto; right: 0; }   /* opens leftwards, inside the frame */
+/* One workspace. The file tree, editor and inspector can each scroll without moving the others. */
+.pg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.pg-bench { display: flex; min-width: 0; max-width: 100%; }
+.pg-frame { container-type: inline-size; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.pg-body { display: grid; grid-template-columns: clamp(18rem, 22%, 22rem) minmax(0, 1fr) clamp(18rem, 23%, 23rem); height: max(32rem, calc(100dvh - var(--topbar-height) - 132px)); }
+.pg-body:where(:not(:has(.pg-side > section:not([hidden])))) { grid-template-columns: clamp(18rem, 22%, 22rem) minmax(0, 1fr); }
+.pg-side:not(:has(> section:not([hidden]))) { display: none; }
+.pg-tree, .pg-main, .pg-side { min-width: 0; min-height: 0; }
+.pg-tree { display: flex; flex-direction: column; border-right: 1px solid var(--border-soft); }
+.pg-root { padding: 14px 16px 0; overflow-wrap: anywhere; }
+.pg-root input, .pg-name input, .pg-pick input[type=text] { width: 100%; }
+.pg-tree-head { display: flex; align-items: center; gap: 3px; padding: 10px 10px 12px; border-bottom: 1px solid var(--border-soft); }
+.pg-search { flex: 1; min-width: 0; margin: 0 4px 0 0; padding: 6px 8px; }
+#pg-upload { right: 0; left: auto; width: min(13rem, 68vw); }
+#pg-destination { padding: 4px 10px 8px; overflow-wrap: anywhere; border-bottom: 1px solid var(--border-soft); }
+#pg-files-tree { overflow: auto; padding: 10px; scrollbar-width: thin; }
 .pg-tick { flex: none; margin: 0 2px; }
 .pg-name { flex: 1; min-width: 0; }
-#pg-tree .pg-line { margin: 0 0 4px 36px; }   /* under its row, past the builder sheet's p { margin: 0 } */
-#pg-ask, #pg-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
-#pg-ask[hidden], #pg-switch[hidden] { display: none; }
-#pg-switch { flex-basis: 100%; }
-.pg-main { display: flex; flex-direction: column; min-width: 0; }
+#pg-tree .pg-line { margin: 0 0 4px 36px; }
+#pg-ask, #pg-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; overflow-wrap: anywhere; }
+#pg-ask { padding: 10px; }
+.pg-main { display: flex; flex-direction: column; }
 .pg-open { display: flex; overflow-x: auto; scrollbar-width: thin; border-bottom: 1px solid var(--border-soft); }
-.pg-tab { display: flex; align-items: center; flex: none; max-width: 100%; padding: 3px 4px; border-right: 1px solid var(--border-soft); }
+.pg-tab { display: flex; align-items: center; flex: none; max-width: 100%; padding: 4px; border-right: 1px solid var(--border-soft); }
 .pg-tab:has([aria-pressed=true]) { box-shadow: inset 0 -2px var(--accent); background: var(--accent-soft); }
-.pg-editor { display: block; width: 100%; flex: 1 1 auto; min-height: 260px; margin: 0; padding: 12px; border: 0; border-radius: 0; resize: none; background: transparent; color: var(--text); }
-.pg-editor:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }   /* one ring, inside the frame */
-#pg-binary { flex: 1 1 auto; margin: 0; padding: 12px; }
-.pg-task { border-top: 1px solid var(--border-soft); border-bottom: 0; }
-/* what holds Run: a line each, none while there is nothing to say */
-.pg-said { display: grid; gap: 4px; padding: 0 12px; }
-.pg-said > :first-child:not(:empty) { margin-top: 8px; }
-.pg-said > :empty { display: none; }
-.pg-bar { border-bottom: 0; }
-/* the model's cells on the first row: its field takes what the others leave */
-[data-pg-of="model"], [data-pg-of="judge"] { flex: 1 1 22rem; flex-wrap: nowrap; }   /* its word beside its cells, as Agent and Where */
-[data-pg-of="model"] { min-width: min(100%, 28rem); }   /* room for its model's name, else the next pick wraps */
-[data-pg-of="judge"] { min-width: min(100%, 20rem); }
-:is([data-pg-of="model"], [data-pg-of="judge"]) > [data-pg-slot] { flex: 1 1 0; min-width: 0; }
-@media (min-width: 700px) { :is([data-pg-slot="model"], [data-pg-slot="judge"]) { flex-wrap: nowrap; } :is([data-pg-slot="model"], [data-pg-slot="judge"]) > :not(:nth-child(2)) { flex: none; } }   /* its cells on one line, names whole */
-:is([data-pg-slot="model"], [data-pg-slot="judge"]) > :nth-child(2) { flex: 1 1 9rem; min-width: 6rem; }
+.pg-empty { display: grid; place-items: center; align-content: center; gap: 12px; flex: 1; padding: 24px; }
+.pg-editor { display: block; width: 100%; flex: 1; min-height: 0; margin: 0; padding: 18px; border: 0; border-radius: 0; resize: none; background: transparent; color: var(--text); }
+.pg-editor:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#pg-binary { margin: 0; padding: 18px; overflow-wrap: anywhere; }
+.pg-side { border-left: 1px solid var(--border-soft); overflow: auto; scrollbar-width: thin; }
+.pg-task, .pg-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 16px; }
+.pg-run:not([hidden]) + .pg-task { border-top: 1px solid var(--border); }
+.pg-run { scroll-margin-top: var(--topbar-height); }
+.pg-section { display: flex; gap: 8px; align-items: center; overflow-wrap: anywhere; }
+.pg-section h2 { margin: 0; }
+.pg-end, #pg-name { margin-left: auto; }
+.pg-pick, .pg-run [data-pg-slot] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+#nullius-builder #pg-delete { margin: 0; border: 0; padding: 0; justify-self: start; max-width: 100%; }
+#pg-delete form { position: static; width: 100%; margin-top: 8px; overflow-wrap: anywhere; }
+.pg-said { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.pg-said > :empty, .pg-said:not(:has(> :not(:empty):not([hidden]))) { display: none; }
+#nb-form > .pg-said { padding: 12px; border-top: 1px solid var(--border-soft); }
 #pg-more [data-pg-slot]:not(:empty), .pg-review { margin-top: 20px; }
-@media (max-width: 760px) {
+@container (max-width: 900px) {
+  .pg-body { grid-template-columns: 18rem minmax(0, 1fr); height: auto; }
+  .pg-tree { max-height: 60dvh; }
+  .pg-main { min-height: 24rem; }
+  .pg-side { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; border: 0; border-top: 1px solid var(--border-soft); }
+  .pg-run:not([hidden]) + .pg-task { border-top: 0; }
+}
+@container (max-width: 620px) {
   .pg-body { grid-template-columns: minmax(0, 1fr); }
   .pg-tree { border-right: 0; border-bottom: 1px solid var(--border-soft); }
-  .pg-frame .pg-short { width: 100%; }
+  .pg-main { min-height: 18rem; }
+  .pg-run:not([hidden]) + .pg-task { border-top: 1px solid var(--border-soft); }
 }

@@ -3,13 +3,11 @@
 // New benchmark a key of its own; with no tasks yet, the examples are drafts in a closed folder.
 // The tree: a task's folder holds what store.LAYOUT lists and data/. New task, New file, Upload (into data/) and
 // Delete act on what is selected. A saved file's text is read when it is opened (/playground/file); a binary or large
-// one shows its size. Under the editor, the selected task's Title, Verifier and Environment write its task.json, its
+// one shows its size. Beside the editor, the selected task's Title, Verifier and Environment write its task.json, its
 // verifier file and its Dockerfile. Save sends the tasks changed, whole, in one request; a refusal's lines are said
 // under the task or the file each is about. Away from the application host nothing writes.
-// Run: the run builder's stages (recipe/stages.js) in the frame's slots, Agent, Model, the Judge (while a ticked task
-// has rubric.md) and Where on its first row, the rest in a dialog; on a recipe the core makes (command-builder-core.js)
-// whose units are the ticked tasks. Run's button counts them and, while it cannot run, says why in its title. Its
-// press saves the tasks changed first, then loads the page again and goes on there, so what runs is what it shows.
+// Save updates the files in place. Run setup adds task checkboxes and the builder's stages alongside the editor.
+// Only a reviewed, saved selection goes to Run. Its ids are checked again before starting.
 // A draft per benchmark, the core's (packDraft), keeps the choices, the ticks by task name, the folded folders and the
 // tasks changed; never the builder's. One window global under Node only: the parts with logic, for the tests.
 (function (global, glue) {
@@ -17,7 +15,7 @@
   else glue().page();
 })(typeof globalThis !== 'undefined' ? globalThis : this, () => {
   'use strict';
-  const DRAFT = 'nullius.playground-draft.v2:', GOING = 'nullius.playground-run', KEPT = 1024 * 1024;
+  const DRAFT = 'nullius.playground-draft.v2:', KEPT = 1024 * 1024;
   // the ticks shown: each task's as kept, by its name; a task none was kept for (a new one) ticked, a kept name gone dropped
   const ticksOf = (tasks, kept = {}) => Object.fromEntries(tasks.map(t => [t.name, (kept || {})[t.name] !== false]));
   // what units holds: the ticked tasks' ids, in the list's order
@@ -66,8 +64,9 @@
 
   function page() {
     const $ = s => document.querySelector(s);
-    const P = JSON.parse($('#pg-page').textContent), el = $('#pg-schema'), schema = el ? JSON.parse(el.textContent) : null;
-    const C = window.NulliusRecipe(schema || {}), {esc, button} = window.NulliusParts;
+    const P = JSON.parse($('#pg-page').textContent), el = $('#pg-schema'), schema = el ? JSON.parse(el.textContent) : {};
+    const {esc, button} = window.NulliusParts;
+    let C = window.NulliusRecipe(schema);
     const local = P.local, VER = P.files;
     const store = (() => { try { return localStorage; } catch { return null; } })();
     const key = () => P.new ? ($('#pg-key')?.value.trim() || '') : P.key;
@@ -99,6 +98,17 @@
     const names = () => [...tasks.keys()];
     const dirty = t => !t.saved || t.gone.size > 0 || Object.values(t.files).some(f => f.edited || f.upload);
     let ticks = ticksOf(names().map(name => ({name})), kept.page.ticks), recipe = kept.recipe, lines = [];
+    let busy = false, setupOpen = false;
+    const pending = () => [...tasks.values()].some(dirty);
+    const setup = $('#pg-setup'), saveButton = $('#pg-save');
+    function actions() {
+      if (!local) return;
+      const edited = pending();
+      saveButton.disabled = busy || !edited;
+      setup.disabled = busy || !tasks.size;
+      setup.lastElementChild.textContent = edited && !setupOpen ? 'Save & set up run' : 'Run setup';
+      setup.setAttribute('aria-expanded', String(setupOpen));
+    }
     // The examples folder is only a group in the tree. A real task can itself be named examples.
     const examples = '/examples', first = names().find(n => !tasks.get(n).example);
     let sel = first ? [first, 'instruction.md'] : null, opened = [], shown = null, asking = null;
@@ -117,7 +127,9 @@
     }
 
     // ---- the tree, drawn whole from the tasks; a refusal's line under what it is about
-    const box = $('#pg-files-tree');
+    const box = $('#pg-files-tree'), search = $('#pg-search');
+    search.addEventListener('input', drawTree);
+    const clearSearch = () => { if (search.value) { search.value = ''; drawTree(); } };
     const icon = href => `<svg class="ic" aria-hidden="true"><use href="${href}"/></svg>`;
     const said = (task, path) => lines.filter(l => { const a = about(l, names()); return a && a[0] === task && a[1] === path; })
       .map(l => `<p class="bad small pg-line">${esc(l.slice(l.indexOf(': ') + 2))}</p>`).join('');
@@ -150,19 +162,36 @@
         : at.matches('.tree-item') ? `.tree-item[data-task="${CSS.escape(at.dataset.task)}"][data-path="${CSS.escape(at.dataset.path)}"]`
         : at.matches('.tree-caret') ? `[data-fold="${CSS.escape(at.closest('[data-fold]').dataset.fold)}"] > .nav-row > .tree-caret` : '';
       let mine = '', samples = '';
+      const query = search.value.trim();
       for (const name of names()) {
         const t = tasks.get(name), stuck = P.blocked[name];
-        const tick = schema ? `<input type="checkbox" class="pg-tick" data-check value="${esc(name)}" aria-label="Run ${esc(name)}"${ticks[name] !== false ? ' checked' : ''}>` : '';
+        if (query) {
+          for (const p of ordered(Object.keys(t.files), P.layout)) {
+            const path = name + '/' + p;
+            if (NulliusTable.matches(path, query)) mine += item(name, p, path, FILE_ICON[p] || '#i-file');
+          }
+          continue;
+        }
+        const tick = setupOpen ? `<input type="checkbox" class="pg-tick" data-check value="${esc(name)}" aria-label="Run ${esc(name)}"${ticks[name] !== false ? ' checked' : ''}>` : '';
         const extra = (dirty(t) ? unsaved : '') + (stuck ? `<svg class="ic bad" role="img" aria-label="${esc(stuck)}"><title>${esc(stuck)}</title><use href="#i-alert-circle"/></svg>` : '');
         const row = folder(name, '', name, tick, extra);
         if (t.example) samples += row;
         else mine += row;
       }
       box.innerHTML = mine + (samples ? branch(examples, 'examples', '', '', samples) : '');
+      if (query && !mine) box.innerHTML = '<span class="muted">No matching files</span>';
       if (again) box.querySelector(again)?.focus();
       $('#pg-lines').textContent = lines.filter(l => !about(l, names())).join(' ');
+      selection();
+    }
+    function selection() {
+      if (!local) return;
+      for (const action of ['file', 'upload', 'remove'])
+        $(`[data-pg-act="${action}"]`).disabled = !sel || (action === 'remove' && !sel[1]);
       const d = $('#pg-delete');
-      if (d) { d.hidden = !sel; if (sel) { d.querySelector('[name=was]').value = sel[0]; d.querySelector('[data-pg-was]').textContent = sel[0]; } }
+      d.hidden = !sel;
+      if (!sel || d.querySelector('[name=was]').value !== sel[0]) d.open = false;
+      if (sel) { d.querySelector('[name=was]').value = sel[0]; d.querySelector('[data-pg-was]').textContent = sel[0]; }
     }
     const taskOf = () => sel && tasks.get(sel[0]);
     // the folder new files and uploads go into: the selected one, else the selected file's
@@ -203,8 +232,10 @@
           + `<button type="button" class="icon-btn" data-close aria-label="Close ${path}" title="Close">${icon('#i-x')}</button></span>`;
       }).join('');
       tabs.hidden = !opened.length;
-      editor.hidden = !!f && !text;
-      if (document.activeElement !== editor || !text) editor.value = text ? f.text : '';
+      $('#pg-empty').hidden = !!f;
+      editor.hidden = !text;
+      const value = text ? f.text : '';
+      if (editor.value !== value) editor.value = value;
       editor.disabled = !text;
       editor.setAttribute('aria-label', shown ? shown.join('/') : 'File');
       $('#pg-binary').hidden = !f || text;
@@ -238,6 +269,7 @@
       const t = taskOf(), row = field('pg-task');
       row.hidden = !t;
       if (!t) return;
+      $('#pg-name').textContent = t.name;
       await load(t, 'task.json');
       await load(t, 'Dockerfile');
       if (t !== taskOf()) return;
@@ -297,8 +329,12 @@
     editor.addEventListener('input', () => { if (local && shown) { put(tasks.get(shown[0]), shown[1], editor.value); changed(); } });
 
     // ---- what changed: the tree drawn again, the editor and the task's row, the draft kept, the run told
-    let formChanged = () => {};
-    function changed() { drawTree(); drawEditor(); write(); formChanged(); }
+    function changed() {
+      lines = [];
+      drawTree(); drawEditor(); write(); actions();
+      if (setupOpen && !pending()) plan();
+      else if (setupOpen) hold();
+    }
 
     // ---- the tree's head: New task, New file, Upload, Delete the selected file
     // a name typed in place in the tree: Enter takes it, Escape drops it, leaving takes it
@@ -315,7 +351,17 @@
       input.focus();
     }
     const say = line => window.nulliusNotify?.(line, {error: true});      // a notice: a toast
+    $('#pg-create')?.addEventListener('click', () => act('task'));
+    function uploadDir() {
+      const dir = dirOf() || '';
+      return dir === 'data' || dir.startsWith('data/') ? dir : 'data';
+    }
+    function closeUpload() {
+      $('#pg-upload').hidden = true;
+      $('[data-pg-act="upload"]').setAttribute('aria-expanded', 'false');
+    }
     function act(what) {
+      clearSearch();
       unask();
       const t = taskOf();
       if (what === 'task') return prompt(null, 'New task', name => {
@@ -337,11 +383,12 @@
       }
       if (what === 'upload') {
         const m = $('#pg-upload'), b = $('[data-pg-act="upload"]');
-        m.hidden = !m.hidden; b.setAttribute('aria-expanded', String(!m.hidden));
-        if (!m.hidden) m.querySelector('button').focus();
+        if (!m.hidden) return closeUpload();
+        $('#pg-destination').textContent = t.name + '/' + uploadDir() + '/';
+        m.hidden = false; b.setAttribute('aria-expanded', 'true');
+        m.querySelector('button').focus();
         return;
       }
-      if (sel[1] === '') return say('Select a file or a folder of the task: the task itself goes with Delete above.');
       const p = sel[1], n = Object.keys(t.files).filter(q => q.startsWith(p + '/')).length;
       ask('#pg-ask', t.files[p] ? `Delete ${t.name}/${p}?` : `Delete ${t.name}/${p} and its ${n} file${n === 1 ? '' : 's'}?`, 'Yes, delete', () => {
         remove(t, p); sel = [t.name, '']; changed();
@@ -349,9 +396,8 @@
     }
     // files uploaded go into the selected task's data/, or the folder of it selected; a folder by its own name
     async function upload(files) {
-      const t = taskOf(), d = dirOf() || '';
+      const t = taskOf(), base = uploadDir();
       if (!t) return;
-      const base = d === 'data' || d.startsWith('data/') ? d : 'data';
       for (const file of files) {
         const p = base + '/' + (file.webkitRelativePath || file.name);
         let text = null;
@@ -364,8 +410,8 @@
       changed();
     }
     for (const id of ['pg-files', 'pg-folder']) field(id)?.addEventListener('change', e => { upload([...e.target.files]); e.target.value = ''; });
-    document.addEventListener('click', e => { const m = $('#pg-upload'); if (m && !m.hidden && !e.target.closest('#pg-tree .menu-wrap')) m.hidden = true; });
-    document.addEventListener('keydown', e => { const m = $('#pg-upload'); if (e.key === 'Escape' && m && !m.hidden) { m.hidden = true; $('[data-pg-act="upload"]').focus(); } });
+    document.addEventListener('click', e => { const m = $('#pg-upload'); if (m && !m.hidden && !e.target.closest('#pg-tree .menu-wrap')) closeUpload(); });
+    document.addEventListener('keydown', e => { const m = $('#pg-upload'); if (e.key === 'Escape' && m && !m.hidden) { closeUpload(); $('[data-pg-act="upload"]').focus(); } });
 
     // a folder folded or unfolded where it is, sliding (disclosures.js)
     function fold(node) {
@@ -383,16 +429,24 @@
     $('#pg-tree').addEventListener('click', e => {
       const a = e.target.closest('[data-pg-act]'), pick = e.target.closest('[data-pg-pick]');
       if (a) return act(a.dataset.pgAct);
-      if (pick) { $('#pg-upload').hidden = true; field(pick.dataset.pgPick === 'files' ? 'pg-files' : 'pg-folder').click(); return; }
+      if (pick) { closeUpload(); field(pick.dataset.pgPick === 'files' ? 'pg-files' : 'pg-folder').click(); return; }
       const caret = e.target.closest('.tree-caret'), it = e.target.closest('.tree-item');
       if (caret || it?.dataset.task === '') return fold((caret || it).closest('[data-fold]'));
       if (!it) return;
       unask();
       sel = [it.dataset.task, it.dataset.path];
-      box.querySelectorAll('.tree-item.on').forEach(x => { x.classList.remove('on'); x.removeAttribute('aria-current'); });
-      it.classList.add('on'); it.setAttribute('aria-current', 'true');
-      const d = $('#pg-delete');
-      if (d) { d.hidden = false; d.querySelector('[name=was]').value = sel[0]; d.querySelector('[data-pg-was]').textContent = sel[0]; }
+      if (search.value) {
+        folded.delete(examples);
+        folded.delete(sel[0]);
+        for (let dir = dirOf(); dir; dir = dir.split('/').slice(0, -1).join('/')) folded.delete(sel[0] + '/' + dir);
+        clearSearch();
+        box.querySelector('.tree-item.on')?.focus();
+        write();
+      } else {
+        box.querySelectorAll('.tree-item.on').forEach(x => { x.classList.remove('on'); x.removeAttribute('aria-current'); });
+        it.classList.add('on'); it.setAttribute('aria-current', 'true');
+        selection();
+      }
       if (tasks.get(sel[0]).files[sel[1]]) open(...sel);
       else { fold(it.closest('[data-fold]')); drawTask(); }
     });
@@ -410,7 +464,7 @@
       drawEditor();
       (tabs.querySelector('[aria-pressed=true]') || box.querySelector('button') || $('[data-pg-act="task"]'))?.focus();
     });
-    // the head's Delete: a saved task by the store, after its yes; a task not saved leaves the draft
+    // Delete task: a saved task by the store, after its yes; a task not saved leaves the draft
     $('#pg-delete form')?.addEventListener('submit', e => {
       const t = taskOf();
       if (!t || t.saved) return;
@@ -420,7 +474,7 @@
       changed();
     });
 
-    // ---- Save: the tasks changed, whole, in one request; the page again once saved
+    // ---- Save the changed tasks, whole, in one request. Keep the editor, tabs and selection.
     async function save() {
       const k = key(), body = new FormData(), tree = {};
       let n = 0;
@@ -445,13 +499,39 @@
         folded.delete(at[0]);
         if (at[1].includes('/')) folded.delete(at[0] + '/' + at[1].split('/').slice(0, -1).join('/'));
       }
-      drawTree();
-      if (!j.ok) return false;
-      try { store.removeItem(DRAFT + P.key); store.setItem(DRAFT + k, pack(C, recipe, {ticks, folded: [...folded]})); } catch {}
+      if (!j.ok) { clearSearch(); drawTree(); say(lines[0] || 'Could not save tasks.'); return false; }
+      if (P.new) {
+        try { store.removeItem(DRAFT + P.key); } catch {}
+        P.key = k; P.new = false;
+        $('#pg-key').parentElement.textContent = k;
+        $('#pg-delete [name=benchmark]').value = k;
+      }
+      for (const t of tasks.values()) {
+        if (!Object.hasOwn(j.tasks, t.name)) {
+          if (t.example) { tasks.delete(t.name); delete ticks[t.name]; }
+          continue;
+        }
+        t.id = j.tasks[t.name];
+        t.saved = true;
+        t.example = false;
+        t.gone.clear();
+        // The store replaces an image tag with its digest in task.json.
+        for (const f of Object.values(t.files)) Object.assign(f, {saved: true, edited: false, was: f.text, upload: null});
+        const image = meta(t)?.image;
+        if (image && !image.includes('@')) {
+          delete t.files['task.json'].text;
+          await load(t, 'task.json');
+        }
+      }
+      if (sel && !taskOf()) sel = opened.findLast(([name]) => tasks.has(name)) || null;
+      if (![...bench.options].some(o => o.value === k)) bench.add(new Option(j.title, k), bench.lastElementChild);
+      show(bench, k);
+      history.replaceState(null, '', '/playground?benchmark=' + encodeURIComponent(k));
+      schema.playground = null;
+      drawTree(); drawEditor(); write();
+      window.nulliusNotify?.('Tasks saved.', {key: 'pg-saved'});
       return true;
     }
-    const reopen = () => location.replace('/playground?benchmark=' + encodeURIComponent(key()));
-    field('pg-save')?.addEventListener('click', async () => { if (await save()) reopen(); });
 
     // the benchmark's own page
     const bench = field('pg-benchmark');
@@ -460,30 +540,75 @@
     drawTree();
     if (sel) open(...sel); else drawEditor();
     write();
-    if (!schema) return;
+    if (!local) return;
+    actions();
 
-    // ---- Run: the stages, the recipe of the draft, else a new one of this benchmark, named after it; its units the
-    // ticked tasks, a task not saved yet by its name until Run saves it
+    // ---- Run setup shares the builder's controls. Refresh its data after a save, only when in use.
     const S = C.STEP, mount = $('#pg-stages'), slot = name => mount.querySelector(`[data-pg-slot="${name}"]`), more = $('#pg-more');
-    const listed = schema.playground.tasks, K = schema.playground.key;
-    recipe = recipe && C.benchKey(recipe) === K ? recipe : Object.assign(C.createStandard(K), {name: K});
-    const setUnits = () => { recipe.units = {[K]: names().filter(n => ticks[n] !== false).map(n => (listed.find(t => t.name === n) || {}).id || n)}; C.keepUnits(recipe); };
-    const judged = () => names().some(n => ticks[n] !== false && tasks.get(n).files[VER.rubric]);
-    // a change of the tasks asks the compile again only when it changes the units, or shows or hides the Judge
-    let wasUnits = '', wasJudged = judged();
-    formChanged = () => {
-      setUnits();
-      if (JSON.stringify(recipe.units) === wasUnits && judged() === wasJudged) return;
-      wasUnits = JSON.stringify(recipe.units);
-      if (judged() !== wasJudged) { wasJudged = judged(); draw(); }
-      plan();
-    };
-    let running = false, leaving = false, waiting = [];
-    const stages = window.NulliusStages({root: mount, schema, C, r: () => recipe, shown: () => true, request: nulliusFetch,
-      changed: what => ({form: draw, plan, page: () => { draw(); plan(); }, place: () => window.NulliusParts.inPlace(mount, () => { draw(); plan(); }), draft: write})[what]()});
+    const panel = $('#pg-run'), judged = () => names().some(n => ticks[n] !== false && tasks.get(n).files[VER.rubric]);
+    let stages, K;
+    const setUnits = () => { recipe.units = {[K]: idsOf(schema.playground.tasks, ticks)}; C.keepUnits(recipe); };
+    function lock(value) {
+      busy = value;
+      mount.inert = bench.disabled = value;
+      actions();
+    }
+    function closeSetup() {
+      setupOpen = false; panel.hidden = true;
+      drawTree(); actions();
+    }
+    function started(url) {
+      const link = $('#pg-last');
+      link.href = url;
+      link.hidden = false;
+      window.nulliusNotify?.('Run started.', {key: 'pg-started'});
+    }
+    async function update(openSetup) {
+      if (busy) return;
+      const focus = document.activeElement;
+      lock(true);
+      try {
+        if (pending() && !await save()) return;
+        if (!openSetup) return;
+        K = key();
+        if (!schema.playground) {
+          const fresh = await current(true);
+          if (!fresh?.playground) { closeSetup(); say('Could not load run settings. Try Run setup again.'); return; }
+          if (fresh.playground.tasks.length !== tasks.size || fresh.playground.tasks.some(t => tasks.get(t.name)?.id !== t.id)) {
+            closeSetup(); say('The saved tasks changed. Reload to review them before running.'); return;
+          }
+          Object.assign(schema, fresh);
+          if (!stages) C = window.NulliusRecipe(schema);
+          stages?.reset('compile');
+        }
+        if (!recipe || C.benchKey(recipe) !== K) recipe = Object.assign(C.createStandard(K), {name: K});
+        stages ||= window.NulliusStages({root: mount, schema, C, r: () => recipe, shown: () => setupOpen, request: nulliusFetch, onStarted: started,
+          changed: what => ({form: draw, plan, page: () => { draw(); plan(); }, place: () => window.NulliusParts.inPlace(mount, () => { draw(); plan(); }), draft: write})[what]()});
+        setUnits();
+        const opening = !setupOpen;
+        setupOpen = true; panel.hidden = false;
+        drawTree(); draw(); plan();
+        if (opening) {
+          panel.parentElement.scrollTop = 0;
+          if (panel.getBoundingClientRect().top > innerHeight / 2) panel.scrollIntoView({block: 'start'});
+        }
+      } finally {
+        lock(false);
+        if (mount.contains(focus)) focus.focus({preventScroll: true});
+      }
+    }
+    saveButton.addEventListener('click', () => update(setupOpen));
+    setup.addEventListener('click', () => setupOpen ? closeSetup() : update(true));
+    $('#pg-run-close').addEventListener('click', closeSetup);
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && !document.querySelector('dialog[open]')) {
+        e.preventDefault(); saveButton.click();
+      }
+    });
     // Every stage drawn again, each in its slot, but the one a field is being typed in: the recipe holds what it shows,
     // and a compile coming in while it is typed would take the keyboard's place
     function draw() {
+      if (!setupOpen) return;
       stages.keepWhere(recipe);
       const on = document.activeElement, model = stages.model(recipe, 'line'), judge = judged() ? stages.model(recipe, 'judge') : '';
       const typing = !!on?.closest('[data-pg-slot]') && on.matches('input:not([type=checkbox]):not([type=radio]), textarea');
@@ -507,36 +632,39 @@
       if (schema.local) stages.drawPrereq();
       hold();
     }
-    // The recipe checked again; once its compile is in, what waited for it goes on, and the prerequisites are asked, as
-    // the builder's Review asks them. An error said under a field of the dialog is named on a line of the bar too.
+    // Wait for an agent and a selection before asking the compiler.
     function plan() {
-      stages.refresh();
       write();
+      if (!setupOpen || pending() || !C.chosenOf(recipe).length || !recipe.units[K]?.length) {
+        hold(); return;
+      }
+      stages.refresh();
       $('#pg-inside').innerHTML = [...more.querySelectorAll('[data-field-error]')].map(m => button(esc(m.textContent),
         `data-step="${S.limits}" data-error-field="${esc(m.id.replace(/^nb-error-/, ''))}"`, 'linkish')).join(' ');
-      if (!stages.compiling()) {
-        waiting.splice(0).forEach(go => go());
-        if (schema.local && !running) stages.checkPrereq().then(hold);
-      }
+      if (!stages.compiling()) stages.checkPrereq().then(hold);
       hold();
     }
-    const compiled = () => new Promise(go => { waiting.push(go); plan(); });
     // Why Run cannot start now, '' when it can: away from the host, no task ticked, a provider not set, the compile on
     // its way or its errors, the machines (stages.waitsFor)
     function why() {
       const out = stages.runnerOut(), errors = ((stages.compiled() || {}).errors || []).map(e => e.message);
+      if (pending()) return 'Save changes before running.';
+      if (!C.chosenOf(recipe).length) return 'Choose an agent.';
       return !schema.local ? 'Runs start from a browser on the machine Nullius runs on.' : !(recipe.units[K] || []).length ? 'Tick a task to run.'
         : C.unsaidBlocker(recipe, out && out.errors) || (stages.compiling() ? stages.waitsFor() : errors.join(' ') || stages.waitsFor());
     }
     // Run's button: the tasks it takes counted, and why it cannot start as its title while it cannot
     function hold() {
-      const b = $('#nb-run'), n = (recipe.units[K] || []).length, u = stages.unitsOf(recipe);
-      if (!b || running) return;
+      if (!setupOpen) return;
+      const b = $('#nb-run'), n = names().filter(name => ticks[name] !== false).length, u = stages.unitsOf(recipe);
       b.lastElementChild.textContent = ` Run ${n} ${n === 1 ? u.noun : u.nouns}`;
+      const hint = $('#pg-hint');
+      hint.textContent = pending() ? 'Save changes before running.' : !n ? 'Select at least one task in the file tree.' : '';
+      hint.hidden = !hint.textContent;
       b.title = why();
       b.disabled = !!b.title;
     }
-    // a step a Review row or an error names: its control on the frame's first row, or in the dialog, opened; the tree.
+    // Reveal the control named in Review or in an error, in the inspector, the dialog or the tree.
     // A row of the Agent step that is not who runs it (recipe.py's row(): Agent, Module, Participant, Check) is one of
     // their settings, in the dialog.
     const AT = {[S.agent]: 'agent', [S.model]: 'model', [S.where]: 'where', [S.limits]: 'limits', [S.review]: 'review'};
@@ -551,31 +679,29 @@
       (control || at).scrollIntoView({block: 'center'});
       control?.focus({preventScroll: true});
     }
-    // the benchmark's tasks now ({name, id} each); null when the page does not answer
-    async function current() {
-      try { return (await (await nulliusFetch('/playground?benchmark=' + encodeURIComponent(K), {headers: {Accept: 'application/json'}})).json()).tasks; }
-      catch { return null; }
-    }
-    // the page loaded again, and Run going on there once it is drawn
-    function again() { leaving = true; write(); try { sessionStorage.setItem(GOING, K); } catch {} reopen(); }
-    async function run(event, resumed = false) {
-      if (running) return;
-      running = true;
+    async function current(withSetup = false) {
       try {
-        if (names().some(n => dirty(tasks.get(n)))) { if (await save()) again(); return; }
-        const now = resumed ? null : await current();
-        if (now && JSON.stringify(now) !== JSON.stringify(listed)) { again(); return; }
-        setUnits();
-        await compiled();
-        if (schema.local) await stages.checkPrereq();
-        const b = mount.querySelector('#nb-run');
-        if (b && !why()) await stages.on(event || {type: 'click', target: b});   // else its title says why
-        leaving = !!b && b.disabled && !why();      // left disabled with nothing to say: started, the page on its way to the job
-      } finally { if (!leaving) { running = false; hold(); } }
+        const url = '/playground?benchmark=' + encodeURIComponent(K) + (withSetup ? '&setup' : '');
+        return await (await nulliusFetch(url, {headers: {Accept: 'application/json'}})).json();
+      } catch { return null; }
     }
-    box.addEventListener('change', e => { if (e.target.matches('[data-check]')) { ticks = {...ticks, [e.target.value]: e.target.checked}; formChanged(); } });
-    // the stages take the events of what they draw; the tree, the editor, the task's row and Save are the page's own
-    const theirs = event => !event.target.closest('.pg-body, #pg-save');
+    async function run(event) {
+      if (busy || why()) return;
+      lock(true);
+      try {
+        const now = await current();
+        if (!now) return say('Could not check the saved tasks. Try again.');
+        if (JSON.stringify(now.tasks) !== JSON.stringify(schema.playground.tasks)) return say('The saved tasks changed. Reload to review them before running.');
+        if (!why()) await stages.on(event);
+      } finally { lock(false); hold(); }
+    }
+    box.addEventListener('change', e => {
+      if (!e.target.matches('[data-check]')) return;
+      ticks[e.target.value] = e.target.checked;
+      setUnits();
+      draw(); plan();
+    });
+    const theirs = event => !!event.target.closest('#pg-run, #pg-more');
     mount.addEventListener('click', event => {
       const b = event.target.closest('button');
       if (!b || !theirs(event)) return;
@@ -587,15 +713,11 @@
       else stages.on(event);
     });
     for (const type of ['input', 'change', 'focusout', 'nb-pick']) mount.addEventListener(type, event => { if (theirs(event)) stages.on(event); });
-    // Settings closed: the page again, to read what changed
-    document.addEventListener('close', e => { if (e.target.id === 'settings-modal') { write(); location.replace(location.pathname + location.search); } }, true);
-    let going = false;
-    try { going = sessionStorage.getItem(GOING) === K; sessionStorage.removeItem(GOING); } catch {}
-    setUnits();
-    wasUnits = JSON.stringify(recipe.units);
-    draw();
-    plan();
-    if (going) { $('#nb-run').scrollIntoView({block: 'center'}); run(null, true); }
+    document.addEventListener('close', e => {
+      if (e.target.id !== 'settings-modal') return;
+      write();
+      location.reload();
+    }, true);
   }
   return {DRAFT, ticksOf, idsOf, pack, unpack, taskJson, about, ordered, draftOf, toSave, page};
 });

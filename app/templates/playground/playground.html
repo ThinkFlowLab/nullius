@@ -9,54 +9,44 @@
 {% block body %}
 {% set keys = benchmarks|map(attribute='key')|list %}
 {% set actions %}
-  <span class="pg-head dense">
+  <span class="pg-head">
   {#- the benchmark the tasks are of; another opens its tasks, New benchmark a key of its own #}
   {% if keys or local %}<span class="pg-bench"><select id="pg-benchmark" aria-label="Benchmark">
     {% for b in benchmarks %}<option value="{{ b.key }}"{{ ' selected' if b.key == key and not new }}>{{ b.title }}</option>{% endfor %}
     {% if not new and key not in keys %}<option value="{{ key }}" selected>{{ title(key) }}</option>{% endif %}
     {% if local %}<option value=""{{ ' selected' if new }}>New benchmark</option>{% endif %}
   </select></span>{% endif %}
-  {#- the task selected in the tree, deleted after a yes in place (a draft's own task leaves the draft) #}
-  {% if local %}<details class="bench-delete" id="pg-delete" hidden>
-    <summary class="btn ghost sm danger">Delete</summary>
-    <form method="post" action="{{ url_for('playground_delete') }}" class="bench-delete-ask">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="benchmark" value="{{ key }}"><input type="hidden" name="was" value="">
-      <span>Delete the task <b data-pg-was></b>? Jobs that ran it keep their results.</span>
-      <button type="submit" class="btn danger">Yes, delete</button>
-      <button type="button" class="btn ghost" onclick="this.closest('details').open = false">Keep it</button>
-    </form>
-  </details>{% endif %}
+  {% if local %}
+    <a id="pg-last" target="_blank" rel="noopener" hidden>Open last run</a>
+    <button type="button" class="btn ghost sm" id="pg-save">Save</button>
+    <button type="button" class="btn sm" id="pg-setup" aria-expanded="false" aria-controls="pg-run"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Run setup</span></button>
+  {% endif %}
   </span>
 {% endset %}
 {{ page_head('Playground', actions=actions) }}
 
-{#- One frame: who runs the ticked tasks, with which model and judge, and where (the run builder's stages,
-    recipe/stages.js, drawn in their slots by playground.js; the rarer choices in a dialog); the benchmark's tasks, a
-    folder each, in a tree beside the editor of their files; what holds Run; Save and Run. #}
 <div id="nullius-builder">
 <div id="pg-stages" class="pg-frame">
  <div id="nb-form">
-  {% if stages %}
-  <div class="pg-row nb-compact dense">
-    <span class="pg-pick"><span>Agent</span><span data-pg-slot="agent"></span></span>
-    <span class="pg-pick" data-pg-of="model"><span>Model</span><span class="pg-pick" data-pg-slot="model"></span></span>
-    <span class="pg-pick" data-pg-of="judge" hidden><span>Judge</span><span class="pg-pick" data-pg-slot="judge"></span></span>
-    <span class="pg-pick"><span>Where</span><span class="pg-pick" data-pg-slot="where"></span></span>
-    <button type="button" class="icon-btn pg-end" id="pg-more-open" aria-haspopup="dialog" aria-label="Run settings" title="Run settings"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg></button>
-  </div>
-  {% endif %}
-
-  <div class="pg-body dense">
+  <div class="pg-body">
     <nav class="pg-tree" id="pg-tree" aria-label="Files"{{ ' data-pg-readonly' if not local }}>
-      <div class="pg-tree-head">
-        {% if new %}<span class="mono pg-grow"><input type="text" id="pg-key" aria-label="Key" placeholder="Key" pattern="[a-z][a-z0-9\-]*" maxlength="40" spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"></span>
+      <div class="pg-root">
+        {% if new %}<span class="mono"><input type="text" id="pg-key" aria-label="Key" placeholder="Key" pattern="[a-z][a-z0-9\-]*" maxlength="40" spellcheck="false" autocomplete="off" title="Lower case letters, digits and dashes, starting with a letter"></span>
         {% else %}<span class="muted mono pg-grow">{{ key }}</span>{% endif %}
+      </div>
+      <div class="pg-tree-head">
+        <label class="st-search pg-search"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="pg-search" aria-label="Search files" placeholder="Search" autocomplete="off"></label>
         {% if local %}
-        <button type="button" class="icon-btn" data-pg-act="task" aria-label="New task" title="New task"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg></button>
-        <button type="button" class="icon-btn" data-pg-act="file" aria-label="New file" title="New file"><svg class="ic" aria-hidden="true"><use href="#i-file-plus"/></svg></button>
-        <div class="menu-wrap"><button type="button" class="icon-btn" data-pg-act="upload" aria-haspopup="true" aria-expanded="false" aria-label="Upload files or a folder" title="Upload files or a folder"><svg class="ic" aria-hidden="true"><use href="#i-cloud-upload"/></svg></button>
-          <div class="menu tools-menu" id="pg-upload" hidden><button type="button" class="linkish" data-pg-pick="files">Files</button><button type="button" class="linkish" data-pg-pick="folder">A folder</button></div></div>
-        <button type="button" class="icon-btn danger" data-pg-act="remove" aria-label="Delete the selected file" title="Delete the selected file"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        <button type="button" class="icon-btn" data-pg-act="task" aria-label="New task" title="New task"><svg class="ic ic-lg" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button type="button" class="icon-btn" data-pg-act="file" aria-label="New file" title="New file"><svg class="ic ic-lg" aria-hidden="true"><use href="#i-file-plus"/></svg></button>
+        <div class="menu-wrap"><button type="button" class="icon-btn" data-pg-act="upload" aria-controls="pg-upload" aria-expanded="false" aria-label="Upload files or a folder" title="Upload files or a folder"><svg class="ic ic-lg" aria-hidden="true"><use href="#i-cloud-upload"/></svg></button>
+          <div class="menu" id="pg-upload" hidden>
+            <span class="muted mono small" id="pg-destination"></span>
+            <button type="button" class="pop-item" data-pg-pick="files"><svg class="ic" aria-hidden="true"><use href="#i-file"/></svg>Upload files</button>
+            <button type="button" class="pop-item" data-pg-pick="folder"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>Upload folder</button>
+          </div>
+        </div>
+        <button type="button" class="icon-btn danger" data-pg-act="remove" aria-label="Delete the selected file" title="Delete the selected file"><svg class="ic ic-lg" aria-hidden="true"><use href="#i-trash"/></svg></button>
         <input type="file" id="pg-files" multiple hidden><input type="file" id="pg-folder" webkitdirectory hidden>
         {% endif %}
       </div>
@@ -65,41 +55,64 @@
     </nav>
     <div class="pg-main">
       <div class="pg-open" id="pg-open" role="group" aria-label="Open files" hidden></div>
+      <div class="pg-empty" id="pg-empty" hidden>
+        <svg class="ic ic-xl muted" aria-hidden="true"><use href="#i-playground"/></svg>
+        <span class="muted">Open a file from the tree</span>
+        {% if local %}<button type="button" class="btn ghost sm" id="pg-create"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg>New task</button>{% endif %}
+      </div>
       <textarea id="pg-editor" class="mono bench-ds-note pg-editor" aria-label="File" spellcheck="false"{{ ' readonly' if not local }}></textarea>
       <p class="muted" id="pg-binary" hidden></p>
-      {#- the selected task's title, verifier and environment: each a file of its folder #}
-      <div class="pg-row pg-task" id="pg-task" hidden>
-        <label class="pg-pick pg-grow"><span>Title</span><input type="text" id="pg-title" class="sm" autocomplete="off"{{ ' disabled' if not local }}></label>
+    </div>
+    <aside class="pg-side">
+      {% if local %}
+      <section id="pg-run" class="pg-run nb-compact" hidden>
+        <div class="pg-section"><h2>Run setup</h2>
+          <button type="button" class="icon-btn pg-end" id="pg-more-open" aria-haspopup="dialog" aria-label="Advanced run settings" title="Advanced run settings"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg></button>
+          <button type="button" class="icon-btn" id="pg-run-close" aria-label="Close run setup"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+        </div>
+        <span class="pg-pick"><span>Agent</span><span data-pg-slot="agent"></span></span>
+        <span class="pg-pick" data-pg-of="model"><span>Model</span><span data-pg-slot="model"></span></span>
+        <span class="pg-pick" data-pg-of="judge" hidden><span>Judge</span><span data-pg-slot="judge"></span></span>
+        <span class="pg-pick"><span>Where</span><span data-pg-slot="where"></span></span>
+        <div class="pg-said">
+          <div data-pg-slot="key"></div><p id="nb-localerrors" class="bad small" role="status"></p><p id="pg-inside" class="bad small"></p>
+          <div id="nb-reviewnotes"></div><p id="nb-prereq" class="bad small" data-one-line hidden></p><p id="nb-runstate"></p>
+        </div>
+        <p id="pg-hint" class="small muted" role="status" hidden></p>
+        <button type="button" class="btn sm" id="nb-run" data-held disabled><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span>Run</span></button>
+      </section>
+      {% endif %}
+      <section class="pg-task" id="pg-task" hidden>
+        <div class="pg-section"><h2>Task</h2><span class="mono muted" id="pg-name"></span></div>
+        <label class="pg-pick"><span>Title</span><input type="text" id="pg-title" class="sm" autocomplete="off"{{ ' disabled' if not local }}></label>
         <label class="pg-pick"><span>Verifier</span><span><select id="pg-verifier"{{ ' disabled' if not local }}>
           {% for value, text in page.verifiers.items() %}<option value="{{ value }}">{{ text }}</option>{% endfor %}
         </select></span></label>
         <label class="pg-pick"><span>Environment</span><span><select id="pg-software"{{ ' disabled' if not local }}>
           {% for value, text in page.software.items() %}<option value="{{ value }}">{{ text }}</option>{% endfor %}
         </select></span></label>
-        <label class="pg-pick pg-grow" data-pg-when="image"><span>Image</span><span class="mono pg-grow"><input type="text" id="pg-image" class="sm" placeholder="name@sha256:..." spellcheck="false" autocomplete="off"{{ ' disabled' if not local }}></span></label>
-        <label class="pg-pick" data-pg-when="own"><span>Working directory</span><span class="mono"><input type="text" id="pg-workdir" class="sm pg-short" placeholder="/work" spellcheck="false" autocomplete="off"{{ ' disabled' if not local }}></span></label>
+        <label class="pg-pick" data-pg-when="image"><span>Image</span><span class="mono"><input type="text" id="pg-image" class="sm" placeholder="name@sha256:..." spellcheck="false" autocomplete="off"{{ ' disabled' if not local }}></span></label>
+        <label class="pg-pick" data-pg-when="own"><span>Working directory</span><span class="mono"><input type="text" id="pg-workdir" class="sm" placeholder="/work" spellcheck="false" autocomplete="off"{{ ' disabled' if not local }}></span></label>
         <p id="pg-switch" hidden></p>
-      </div>
-    </div>
+        {% if local %}<details class="bench-delete" id="pg-delete" hidden>
+          <summary class="btn ghost sm danger">Delete task</summary>
+          <form method="post" action="{{ url_for('playground_delete') }}" class="bench-delete-ask">
+            <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="benchmark" value="{{ key }}"><input type="hidden" name="was" value="">
+            <span>Delete the task <b data-pg-was></b>? Jobs that ran it keep their results.</span>
+            <button type="submit" class="btn danger">Yes, delete</button>
+            <button type="button" class="btn ghost" onclick="this.closest('details').open = false">Keep it</button>
+          </form>
+        </details>{% endif %}
+      </section>
+    </aside>
   </div>
-
-  {#- what holds Run, a line each, and only while there is something to say #}
-  <div class="pg-said nb-compact">
-    <p id="pg-lines" class="bad small"></p><p id="pg-kept" class="muted small"></p><p id="nb-localerrors" class="bad small" role="status"></p><p id="pg-inside" class="bad small"></p><div id="nb-reviewnotes"></div><div data-pg-slot="key"></div><p id="nb-prereq" class="bad small" data-one-line hidden></p><p id="nb-runstate"></p>
+  <div class="pg-said">
+    <p id="pg-lines" class="bad small" role="status"></p><p id="pg-kept" class="muted small"></p>
   </div>
-
-  <div class="pg-row pg-bar dense">
-    <span class="pg-pick pg-end">
-      {%- if local %}<button type="button" id="pg-save" class="btn ghost sm">Save</button>{% endif %}
-      {%- if stages %}<button type="button" class="btn sm" id="nb-run" data-held disabled><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg><span> Run</span></button>{% endif -%}
-    </span>
-  </div>
-
-  {% if stages %}
-  {#- the rarer choices: the agent's own settings, the limits, what Where leaves to choose, the review; an error of
-      theirs said under its field here, and named on the line above the tasks #}
+  {% if local %}
+  {#- Advanced run settings and the review share the builder’s controls. #}
   <dialog class="std-how" id="pg-more" aria-labelledby="pg-more-h">
-    <div class="std-how-head"><h2 id="pg-more-h">Run settings</h2><button type="button" class="std-how-x" id="pg-more-close" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    <div class="std-how-head"><h2 id="pg-more-h">Advanced run settings</h2><button type="button" class="std-how-x" id="pg-more-close" aria-label="Close"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <section data-pg-slot="settings"></section>
     <section data-pg-slot="limits"></section>
     <section data-pg-slot="more"></section>

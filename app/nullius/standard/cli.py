@@ -1321,8 +1321,8 @@ examples:
   nullius standard task edit my-tasks ./examples/hello
   nullius standard task export my-tasks hello ./out
   nullius standard task show my-tasks
-  nullius standard task delete my-tasks hello
   nullius standard run my-tasks goose --model M --judge-model M --backend container
+  nullius standard task delete my-tasks hello
 
 exit codes:
   0  done
