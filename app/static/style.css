@@ -1772,8 +1772,15 @@ a.chip { text-decoration: none; }
 .tree-item:hover { background: var(--surface); color: var(--text); text-decoration: none; }
 .tree-item.on { background: var(--accent-soft); color: var(--text); font-weight: 500; }
 .tree-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: none; }
-:root[data-rail="collapsed"] .tree-caret, :root[data-rail="collapsed"] .tree-kids { display: none; }
-@media (max-width: 900px) { :root[data-rail="collapsed"] .tree-caret, :root[data-rail="collapsed"] .tree-kids { display: flex; } }
+:root[data-rail="collapsed"] .side .tree-caret, :root[data-rail="collapsed"] .side .tree-kids { display: none; }
+@media (max-width: 900px) { :root[data-rail="collapsed"] .side .tree-caret, :root[data-rail="collapsed"] .side .tree-kids { display: flex; } }
+/* A compact editor's controls (the Playground), on their container: each as high as a select, its text the select's */
+.dense { font-size: 13px; }
+.dense .btn, .dense input[type=text], .dense .seg-toggle > *, .dense .tree-item { font-size: inherit; }
+.dense .btn, .dense input[type=text] { height: 34px; padding-block: 0; }
+.dense .icon-btn { width: 34px; height: 34px; }
+.dense .seg-toggle > * { min-height: 26px; padding-block: 0; }   /* in its 3 px padding and its border: 34 px */
+.dense .tree-item { min-height: 34px; }
 
 /* ---- catalogue: a benchmark's status, tags and steps ---- */
 /* One semantic colour follows a benchmark through filters, badges and rail. */

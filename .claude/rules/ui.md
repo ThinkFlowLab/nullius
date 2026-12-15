@@ -17,6 +17,7 @@
   | A dialog; a message | `dialog.std-how`, never `nb-dialog`; `nulliusNotify`, never `nb-toast` |
   | More on demand | `details` |
   | Quieter text; smaller; ids, code, commands | `.muted`; `.small`; `.mono` |
+  | A compact editor's controls | `.dense` on their container |
   | Larger text, a figure | none yet: ask the owner |
 
   `danger` and `std-how` are in `app/static/catalogue/catalogue.css`.
