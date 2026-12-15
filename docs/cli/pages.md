@@ -28,7 +28,7 @@ Each page's command, or why there is none.
 | *Prove its ports* | `nullius standard conform KEY` ([Conform](conform.md)) |
 | `/run` | `nullius standard run` per dataset and choice, `--shard I/N` per machine ([Run](run.md)); a suite, `nullius standard run SUITE@VERSION PARTICIPANT [--member BENCHMARK.DATASET]...` per choice ([A suite](run.md#a-suite)) |
 | A suite launch's *Run again* | The same `nullius standard run SUITE@VERSION PARTICIPANT --name LAUNCH` again ([A suite](run.md#a-suite)) |
-| `/playground` | `nullius standard task add`, `edit`, `show`, `delete` ([Your tasks](tasks.md)); its *Run*, `nullius standard run KEY PARTICIPANT --units ids:A,B` with the ticked tasks' ids ([Run](run.md)) |
+| `/playground` | `nullius standard task add`, `edit`, `export`, `example`, `show`, `delete` ([Your tasks](tasks.md)); its *Run*, `nullius standard run KEY PARTICIPANT --units ids:A,B` with the ticked tasks' ids, its Judge `--judge-model` ([Run](run.md)) |
 | A job's *Run selected again*, *Run the rest*, *Run a set* | `nullius standard rerun JOB_DIR --unit ID`, `--unfinished`, `--set NAME` ([Run tasks again](rerun.md)) |
 | A host run's *Copy back*, on its job page | `nullius remote copy-back RUN` against a served Nullius |
 
