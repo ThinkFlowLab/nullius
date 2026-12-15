@@ -628,7 +628,7 @@ def judge_control(side, jobs, api_key: str, post=None, calibration=None) -> dict
 
 def triage_summary(report, jobs) -> dict:
     """For the feasibility page: the judged cause of each side, by its control job and trial, the
-    counts, and what judging the rest would cost."""
+    causes' names (`cause_labels`), the counts, and what judging the rest would cost."""
     sides = triage_sides(report)
     rows, judged, todo = {}, 0, []
     for row, s in sides:
@@ -640,7 +640,9 @@ def triage_summary(report, jobs) -> dict:
             judged += 1
         else:
             todo.append((row, s))
+    causes = {c for r in rows.values() for c in [r["answer"]["choice"], *(r["answer"].get("probabilities") or {})]}
     return {"rows": rows, "sides": len(sides), "judged": judged, "unjudged": len(todo), "todo": todo, "keyed": bool(key()),
+            "cause_labels": {c: Q.choice_label(c) for c in causes},
             "question": Q.QUESTIONS["control_failure_cause"]["instructions"] if "control_failure_cause" in Q.QUESTIONS else ""}
 
 
