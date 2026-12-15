@@ -84,7 +84,7 @@ Each field is marked by how Nullius obtains it. Missing evidence is not a zero.
 
 | Marker | Means | Fails by |
 | --- | --- | --- |
-| measured | Read verbatim from `result.json`, the trajectory or the trace. | Going missing: you see —, not a wrong value. |
+| measured | Read verbatim from `result.json`, the trajectory or the trace. | Going missing: you see –, not a wrong value. |
 | derived | Arithmetic over measured values. Deterministic, no guessing. | Compounding an upstream gap silently. |
 | inferred | A heuristic: a regex, a keyword rule or a pattern over free text. | Being confidently wrong. |
 | unavailable | The run never recorded it, and the app declines to invent it. | Nothing. Absence is shown as absence. |
@@ -151,7 +151,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `adjusted_solve_rate` | Resolved ÷ non-infrastructure trials. Only rate limits, API errors, setup errors, spending caps and stopped runs leave the denominator; unknowns remain. Read alongside the raw rate and infrastructure count. | derived | any |
 | `filtered_score` | The adjusted solve rate without the trials of tasks with an accepted flag of the kinds switched on; shown only with a switch on. See [User judge](#user-judge). | derived | any |
 | `n_infra` | Trials removed from the adjusted denominator as infrastructure failures or run-imposed interruptions. | derived | any |
-| `mean_score` | The mean graded score, weighted by each trial's number of scored parts when present. When no trial passes or fails, it is the headline and the rates read —. | derived | mixed |
+| `mean_score` | The mean graded score, weighted by each trial's number of scored parts when present. When no trial passes or fails, it is the headline and the rates read –. | derived | mixed |
 | `score_bands` | Scored trials by band: full score, partial, zero. None off the 0 to 1 scale. | derived | mixed |
 | `score_summary` | Mean and best of K scores per unit, and equal-weight means over driver groups; counts included and excluded units and groups. See [Best of K scores](#best-of-k-scores). | derived | standard |
 | `mean_score_planned` | Each trial's score, averaged over every planned trial; unscored: 0. Whole runs only. | derived | mixed |
@@ -162,7 +162,7 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `total_input_tokens` | Prompt tokens across the run. | derived | any |
 | `total_cache_tokens` | The part of those served from cache, as each trial's `result.json` records it. | derived | any |
 | `total_output_tokens` | Completion tokens. | derived | any |
-| `total_cost_usd` | The trials' recorded costs, each its last try's, summed: an estimate, not a bill. Shows — when none recorded one. | derived | any |
+| `total_cost_usd` | The trials' recorded costs, each its last try's, summed: an estimate, not a bill. Shows – when none recorded one. | derived | any |
 | `total_cost_all_tries_usd` | `total_cost_usd` plus the recorded costs of the tries later tries replaced. | derived | any |
 | `duration_min` | The first run, start to finish; the job's page adds each later run. | derived | any |
 | `budget` | A standard run's spending cap, from `result.json`: `max_usd` and `spent_usd`, whether it `stopped` the run, the units `cut_off` and `not_run`, and with a cap per unit `unit_max_usd` and `over_unit`. Empty without a cap. | measured | any |
@@ -194,14 +194,14 @@ How the agent worked, not whether it won. Computed over layer 3.
 | `dur_other` | `dur_total` minus the phases: waits and teardown. | derived | any |
 | `n_input_tokens` | Prompt tokens for the trial; Usage falls back to trial totals when trajectory accounting is unavailable. | measured | any |
 | `n_cache_tokens` | Prompt tokens read from cache, excluding cache writes: a subset, never added to input tokens. | measured | any |
-| `cost_usd` | The cost `result.json` records: on Harbor, priced by the agent from its own table; on a standard run, the relay's record: the provider's own figure where its reply carried one, else an estimate from the user's price list (Settings, Model prices) for exactly that model name. A benchmark option's embeddings are the run's, never a trial's. None recorded reads —, never `$0.00`. | derived | any |
+| `cost_usd` | The cost `result.json` records: on Harbor, priced by the agent from its own table; on a standard run, the relay's record: the provider's own figure where its reply carried one, else an estimate from the user's price list (Settings, Model prices) for exactly that model name. A benchmark option's embeddings are the run's, never a trial's. None recorded reads –, never `$0.00`. | derived | any |
 | `n_steps / n_tool_calls` | The agent's own steps (not the user's or system's messages) and tool calls; empty placeholder calls are not counted. | measured | any |
 | `exception_type` | What ended the trial, if anything. It decides the infra / agent split. | measured | any |
 | `ended_by` | What ended the agent's work: `agent`, the benchmark's own end, or a limit (`time`, `calls`, `end`). | measured | standard |
 | `n_retries` | Retries a standard run's attempt took, runs again by hand included. | measured | any |
 | `failed_requests` | Refused model requests, every route of the unit. | measured | standard live feed |
 | `request_error` | The last refusal's role and HTTP status. | measured | standard live feed |
-| `n_rate_limited_retries` | 429s counted in `agent/gateway.log`: on Harbor, the ones the agent's SDK retried and survived; on a standard run, every model call the relay saw refused with 429. No log: no count, never 0. | inferred | any |
+| `n_rate_limited_retries` | 429s counted in `agent/gateway.log`: on Harbor, the ones the agent's SDK retried and survived; on a standard run, each call on the unit's agent route refused with 429, once. No log: no count, never 0. | inferred | any |
 
 ## Standard run records
 
@@ -300,7 +300,7 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 
 ## Caveats {#caveats}
 
-- **Cost is an estimate, and only where one was recorded.** Missing trial costs show —. Run totals cover only recorded costs.
+- **Cost is an estimate, and only where one was recorded.** Missing trial costs show –. Run totals cover only recorded costs.
 
 - **The infra/agent split is an explicit list.** Which exceptions leave the adjusted denominator and which count against the agent are fixed; anything else is *Unknown*.
 
@@ -321,11 +321,12 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 The Leaderboard reads one workspace's completed runs of catalogue agents and
 benchmark setups. Model-only runs appear as **Model only** with their model; other procedures name
 their benchmark, recorded setup and version. Named reference agents are separate
-rows per benchmark, version and agent choice. Recorded procedure options distinguish rows and are scoped to their benchmark.
+rows per benchmark, version and agent choice.
 Older setup records without an `answerer` stay outside the board; their type is
 not inferred from today's catalogue.
 Controls, example agents, preparing or running jobs and standalone Module
-results do not count. Agent versions and execution setups are separate rows.
+results do not count. A row is an agent, version and model; provider, options and where it ran never split it.
+Of a row's runs of one benchmark version, the latest counts.
 A catalogue agent with no run here is a row only when *Agents never run* is
 *Show*, and is never ranked.
 
@@ -345,6 +346,7 @@ the page, and the command's text, give its definition.
 dialog, `--suite KEY@VERSION` on the command, *Leaderboard* on the suite's
 page), the board counts the tasks of its list alone, whichever run of the
 workspace evaluated them: a run of the same tasks outside the suite counts.
+Default: the suite version run last; *None* (`none`), the whole board.
 
 - The *Suite* line counts every task of the suite, whatever is hidden, the
   view, the axes or the other rows. A member a suite run records as Unsupported

@@ -671,8 +671,10 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
     simulator_calls = (role_calls or {}).get("simulator") or []
     if simulator_calls:
         _write(os.path.join(trial_dir, "agent", "simulator-calls.jsonl"), "".join(json.dumps(c) + "\n" for c in simulator_calls))
+    # one line a call, whatever its error says: a provider's error can hold several
     _write(os.path.join(trial_dir, "agent", "gateway.log"),
-           "".join(f"{iso(c.get('t0'))} {c.get('model')} status {c.get('status')} {c.get('error') or ''}\n" for c in calls))
+           "".join(" ".join(f"{iso(c.get('t0'))} {c.get('model')} status {c.get('status')} {c.get('error') or ''}".splitlines()) + "\n"
+                   for c in calls))
     if trajectory is not None:
         trajectory = {**trajectory, **_setup(other)}
         _write(os.path.join(trial_dir, "agent", "trajectory.json"), json.dumps(trajectory, indent=1))

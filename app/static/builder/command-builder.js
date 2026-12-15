@@ -90,6 +90,8 @@
         + '</select>';
     }
     const line = (rec, role) => `<span class="nb-reasoning" data-reasoning-of="${role}">${select(rec, role)}</span>`;
+    // the column's heading, only while a line has a select: empty means hidden
+    const head = rec => C.reasoningRoles(rec).some(role => select(rec, role)) ? 'Reasoning' : '';
     // each select drawn again in place when what it shows has changed: its levels arrived, its model or its owner changed
     function sync() {
       const rec = r();
@@ -97,8 +99,10 @@
         const html = select(rec, span.dataset.reasoningOf);
         if (span.drawn !== html) { span.drawn = html; span.innerHTML = html; }
       });
+      const heading = root.querySelector('[data-reasoning-head]');
+      if (heading) heading.textContent = head(rec);
     }
-    return {line, sync};
+    return {line, head, sync};
   }
   // Saved recipes are the server's (/new-run/recipes, nullius/recipes/store.py); a browser on its host alone writes them.
   // move() sends what this browser kept before (nullius.recipes.v1, and the older nullius.recipes.v1.<workspace> lists)
@@ -133,7 +137,7 @@
   // The Saved recipes dialog's list: Delete asks first (C.deleteAsk). A browser on another machine gets Delete greyed, `why` its tooltip.
   function savedList({saved, local, why, esc, button, state}) {
     const del = id => local ? `data-ask="${esc(id)}"` : `aria-disabled="true" title="${esc(why)}"`;
-    return saved.length ? saved.map(s => `<div class="nb-savedrow"><span><strong>${esc(s.name)}</strong><small>${esc(s.recipe.harness)} · ${esc(new Date(s.saved).toLocaleDateString())}${state(s.recipe)}</small></span>`
+    return saved.length ? saved.map(s => `<div class="nb-savedrow"><span><strong>${esc(s.name)}</strong><small>${esc(s.recipe.harness)} · ${esc(nulliusWhen(s.saved))}${state(s.recipe)}</small></span>`
       + `<div>${button('Load', `data-load="${esc(s.id)}"`)} ${button('Delete', del(s.id))}</div></div>`).join('') : '<p class="nb-note">No saved recipes.</p>';
   }
   // The Prerequisites head: a status only beside a Run the machines alone hold; a held or absent Run says why itself.
@@ -182,7 +186,36 @@
     now.focus({preventScroll: true});
     if (typeof on.selectionStart === 'number') now.setSelectionRange(on.selectionStart, on.selectionEnd, on.selectionDirection);
   }
-  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus}; return; }
+  // Only an explicit member edit reconciles participants. A loaded partial recipe keeps its choices; a stale
+  // response, a failed request, or an empty member selection never supplies a replacement eligibility list.
+  function memberChoices({C, r}) {
+    let edited = null;
+    const key = (rec, members = C.datasetsOf(rec)) => JSON.stringify([rec.benchmark, [...members].sort()]);
+    const pending = () => edited && edited.rec === r() && edited.key === key(r()) ? edited : null;
+    const mark = before => {
+      const rec = r();
+      if (!(C.standardBench(rec) || {}).suite || key(rec, before) === key(rec)) return false;
+      edited = {rec, key: key(rec)};
+      return true;
+    };
+    const accept = (ticket, choices) => {
+      if (!ticket || ticket !== pending() || !C.datasetsOf(r()).length) return null;
+      edited = null;
+      const rec = r(), allowed = new Set(Object.keys(choices).filter(k => {
+        const way = rec.options?.[k]?.way;
+        return way === undefined || !choices[k] || choices[k].includes(way);
+      }).concat((C.standardBench(rec).controls || []).map(c => c.key)));
+      const removed = C.chosenOf(rec).filter(k => !allowed.has(k));
+      if (removed.length) {
+        rec.others = C.chosenOf(rec).filter(k => allowed.has(k));
+        delete rec.other;
+        for (const k of removed) if (rec.options) delete rec.options[k];
+      }
+      return removed;
+    };
+    return {mark, pending, accept};
+  }
+  if (typeof module === 'object' && module.exports) { module.exports = {servedRows, reasoningSelects, recipeStore, savedList, prereqHead, fieldErrors, underlineAt, startOver, keepFocus, memberChoices}; return; }
   const root = document.getElementById('nullius-builder');
   if (!root) return;
   const schema = JSON.parse(document.getElementById('nb-schema').textContent);
@@ -259,7 +292,7 @@
     const t = C.effectiveTimeouts(rec);
     if (!t) return `<div class="nb-two">${field('Agent timeout multiplier','timeoutMultiplier',rec.timeoutMultiplier,{type:'number',min:0.01,hint:'This benchmark has no recorded timeouts, so only the multiplier can be set: 1 keeps what each task declares.'})}${field('Agent setup timeout multiplier', 'setupTimeoutMultiplier', rec.setupTimeoutMultiplier, {type: 'number', min: 0.01, placeholder: '1'})}</div>`
       + `<div class="nb-two">${field('Verifier timeout multiplier', 'verifierTimeoutMultiplier', rec.verifierTimeoutMultiplier, {type: 'number', min: 0.01, placeholder: '1'})}${field('Environment build timeout multiplier', 'buildTimeoutMultiplier', rec.buildTimeoutMultiplier, {type: 'number', min: 0.01, placeholder: '1'})}</div>`;
-    const fmt=s=>s==null?'—':s>=3600?(s/3600).toFixed(s%3600?1:0)+' h':s>=60&&s%60===0?(s/60)+' min':s>=600?(s/60).toFixed(1)+' min':s+' s';
+    const fmt=s=>s==null?'–':s>=3600?(s/3600).toFixed(s%3600?1:0)+' h':s>=60&&s%60===0?(s/60)+' min':s>=600?(s/60).toFixed(1)+' min':s+' s';
     return `<div class="nb-note"><table class="nb-timeouts nb-timelimits"><thead><tr><th>Phase</th><th>Declared by the tasks</th><th>Time limit · minutes</th></tr></thead><tbody>${t.phases.map(p=>`<tr><td>${esc(p.label)}</td><td>${fmt(p.declared)}</td><td><input type="number" min="0.1" step="any" data-minutes="${p.key}" value="${p.minutes ?? ''}" aria-label="${esc(p.label)} time limit in minutes"></td></tr>`).join('')}</tbody></table></div>`;
   };
   const commonSettings = rec => `<div class="nb-categoryhead"><h3>Common settings</h3><p>Every trial, whichever agent runs it.</p></div>`
@@ -283,7 +316,7 @@
   // Served by's rows (servedRows above), given the models the server last named and what decided them (C.servedCompiled)
   const {field: servedField, sync: syncServed, acceptCompile} = servedRows({C, root, r, esc, button, compiled: () => runnerServed, providers: window.NulliusServingProviders,
     typing: role => !!root.querySelector(`[data-field="${role === 'model' ? role : role + '_model'}"][data-typing]`)});
-  const {line: reasoningLine, sync: syncReasoning} = reasoningSelects({C, root, r, esc, request: nulliusFetch, csrf: schema.csrf, compiled: () => runnerOut});
+  const {line: reasoningLine, head: reasoningHead, sync: syncReasoning} = reasoningSelects({C, root, r, esc, request: nulliusFetch, csrf: schema.csrf, compiled: () => runnerOut});
   // Switching runner keeps the recipe being edited, one per runner, for as long as the page is open: switching back finds it as it was.
   const keptByRunner = {};
   // Nullius's own mark for the standard; Harbor's for Harbor
@@ -481,14 +514,14 @@
     }
   };
   // The provider is one whose key (an OpenAI-compatible endpoint: its URL) is set in Settings, each endpoint by its
-  // name: a select of those alone, at any size; none set, every provider. A recipe naming one whose key is not set
-  // keeps it, shown as nothing chosen, until another is chosen. One set (or, with none set, any) that cannot serve
-  // this recipe is shown greyed, with the part it cannot serve.
+  // name: a select of those alone, at any size; none set, an empty one. A recipe naming one whose key is not set keeps it,
+  // shown as nothing chosen, until another is chosen. One set that cannot serve this recipe is shown greyed, with
+  // the part it cannot serve.
   const providerField = (rec, offered) => {
     const kind = p => p.split(':')[0], set = C.available();
     const have = set.filter(p => offered.includes(kind(p))), current = C.choiceOf(rec);
-    const refused = (set.length ? set : C.PROVIDERS).filter(p => !offered.includes(kind(p)));
-    return select('Provider', 'provider', current, [...(have.length ? have : offered).map(p => [p, C.labelOf(p)]),
+    const refused = set.filter(p => !offered.includes(kind(p)));
+    return select('Provider', 'provider', current, [...have.map(p => [p, C.labelOf(p)]),
       ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])], 'Choose a provider');
   };
   // The standard's, a role's on its line, the same choices; the judge's and the user simulator's are Same as the
@@ -497,17 +530,18 @@
     const own = role !== 'model', offered = own ? C.roleProvidersOf() : C.providersOf(rec), agent = C.choiceOf(rec);
     const kind = p => p.split(':')[0], set = C.available();
     const have = set.filter(p => offered.includes(kind(p))), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
-    // the agent's line: one set (or, with none set, any) that cannot serve it, greyed, with what it cannot serve
-    const refused = own ? [] : (set.length ? set : C.PROVIDERS).filter(p => !offered.includes(kind(p)));
-    // only those set; none set, every one that fits. A recipe's own choice not among them shows as none chosen.
-    const shown = (have.length ? have : offered).filter(p => !own || p !== agent);
+    // the agent's line: one set that cannot serve it, greyed, with what it cannot serve
+    const refused = own ? [] : set.filter(p => !offered.includes(kind(p)));
+    // only those set. A recipe's own choice not among them shows as none chosen.
+    const shown = have.filter(p => !own || p !== agent);
     const options = [...(own ? ['', ...shown] : shown).map(p => [p, p ? C.labelOf(p) : 'Same as ' + who.toLowerCase().replace('module', 'Module')]),
       ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])];
     const none = !options.some(([v, , off]) => v === current && !off) ? '<option value="" selected hidden data-placeholder>Choose a provider</option>' : '';
-    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}">${none}${options.map(([v, t, off]) => `<option value="${esc(v)}" ${v === current && !off ? 'selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`).join('')}</select>`;
+    return `<select data-field="${own ? role + '_provider' : 'provider'}" aria-label="Provider, ${esc(own ? role : who.toLowerCase())}"${options.some(([, , off]) => !off) ? '' : ' disabled'}>${none}${options.map(([v, t, off]) => `<option value="${esc(v)}" ${v === current && !off ? 'selected' : ''}${off ? ' disabled' : ''}>${esc(t)}</option>`).join('')}</select>`;
   };
   // A role's model field, listing its own provider's models (model-picker.js), or its fixed model like the paper.
-  const modelInput = (rec, role, key, value, placeholder, name) => `<input aria-label="Model, ${esc(name.toLowerCase())}" data-field="${key}" value="${esc(value)}" list="nb-models" data-model-provider="${esc(C.roleChoiceOf(rec, role))}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
+  // None while its provider is not one set in Settings, as its Provider list then shows none chosen.
+  const modelInput = (rec, role, key, value, placeholder, name) => !C.available().includes(C.roleChoiceOf(rec, role)) ? '' : `<input aria-label="Model, ${esc(name.toLowerCase())}" data-field="${key}" value="${esc(value)}" list="nb-models" data-model-provider="${esc(C.roleChoiceOf(rec, role))}" placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`;
   const fixedModel = (value, whose) => `<span class="nb-fixed">${esc(value)} (${whose})</span>`;
   // One line of the Model step: the role, what it does on hover, its provider, model, reasoning and Served by. Each
   // cell's own word shows where the lines stack (a phone), the heads above them elsewhere.
@@ -521,7 +555,9 @@
     const blocked = C.providerBlocker(rec, ''), p = C.blockedProvider(rec);
     if (!blocked) return '';
     if (C.unservedBlocker(rec)) return C.isStandard(rec) ? '' : `<p class="nb-error">${esc(blocked)}</p>`;
-    return note('Not set in Settings', esc(blocked) + (p ? ' ' + button('Settings', `data-href="/settings#${C.needsOf(p)}"`, 'nb-inlinebutton') : ''));
+    // none set: Settings opens on its providers, to add any; else on the key this recipe waits for
+    const at = C.available().length ? C.needsOf(p) : 'providers';
+    return note('Not set in Settings', esc(blocked) + (p ? ' ' + button('Settings', `data-href="/settings#${at}"`, 'nb-inlinebutton') : ''));
   };
   // The Nullius standard (C.isStandard): a benchmark, then an agent or a Module among every one there is - the
   // ones that have not proved the ports it needs shown greyed, with the reasons - a model and a scope.
@@ -596,6 +632,7 @@
     if (vms && rec.backend === 'container') {                               // recipe.py refuses it: nothing to choose
       rec.backend = 'local'; delete rec.network; delete rec.network_allow; delete rec.network_hosts;      // a tier is a container's
     }
+    C.keepContainer(rec);
     const backend = rec.backend || 'local';
     const selected = C.standardOthers(rec).filter(o => C.chosenOf(rec).includes(o.key));
     const dockerWhy = list.includes('local') && here.docker ? 'Not on this machine: ' + here.docker : '';
@@ -605,7 +642,7 @@
     const agentRun = b && selected.some(o => !o.control && !o.setup && o.kind === 'agent');      // Review's rule (recipe.py): an agent runs as you
     const kind = (v, label, why = '') => `<button type="button" data-std-machines="${v}" aria-pressed="${(v === 'boat') === sandboxes}"${why ? ` disabled aria-disabled="true" title="${esc(why)}"` : ''}>${label}</button>`;
     const machine = (v, t, sub) => machineTile('std-where', v, t, sub, list.includes(v));
-    const how = (v, t, sub, why) => tile({attr: 'std-backend', key: v, on: backend === v && !why, disabled: !!why, why, note: why ? 'Not usable here' : v === 'local' ? 'Not sandboxed' : `Each ${noun} in a container`, mark: v === 'local' ? icon('terminal') : icon('container'), title: t, tip: sub});
+    const how = (v, t, sub, why) => tile({attr: 'std-backend', key: v, on: backend === v && !why, disabled: !!why, why, note: why ? (v === 'local' ? why : 'Not usable here') : v === 'local' ? 'Not sandboxed' : `Each ${noun} in a container`, mark: v === 'local' ? icon('terminal') : icon('container'), title: t, tip: sub});
     const dockerOnly = Object.entries((b || {}).environments || {}).filter(([, e]) => !e.local_ok).map(([n]) => n);
     const web = agentRun && Object.values((b || {}).environments || {}).some(e => e.network);   // an agent's public web proxy
     // a VM benchmark's provider of one value goes on the fixed line; several are its cards (benchOptions)
@@ -629,7 +666,7 @@
         ? (vms && !sandboxes ? `<div class="nb-fixed std-isolation"><span>As you, on the machine</span><small>A container that Nullius starts cannot start the ${esc(noun)}s' VMs</small></div>` : '')
           + `<div class="nb-fixed std-isolation"><span>${vms ? `Each ${esc(noun)} in its own VM` : `The agent alone in each ${esc(noun)}'s VM`}</span>`
           + `<small>${vms ? (provider ? (sandboxes ? `${esc((provider.names || {})[provider.values[0]] || words(provider.values[0]))}, inside the ${esc(noun)}'s Boat VM` : `${esc(provider.label)}: ${esc((provider.names || {})[provider.values[0]] || words(provider.values[0]))}, used by ${esc(b.label)} itself`) : '') : 'Answers and keys stay on this machine'}</small></div>`
-        : `<div class="nb-pick-grid std-backends">${how('local', 'Local processes', 'Its commands run as you, on the machine, not sandboxed.', '')}`
+        : `<div class="nb-pick-grid std-backends">${how('local', 'Local processes', 'Its commands run as you, on the machine, not sandboxed.', C.containerOnly(rec) ? `Every ${noun} needs a container` : '')}`
           + how('container', 'Container', web ? 'Sandboxed: Nullius starts a container for each unit, whose only ways out are its relay and a public web proxy.'
             : 'Sandboxed: Nullius starts a container for each unit, whose only way out is its relay.', containerWhy) + '</div>'
           + (backend === 'container' ? networkTier(rec, selected.find(o => o.setup)) : ''))
@@ -776,10 +813,11 @@
       return `<p class="nb-note nb-error">${state ? `Replace the expired ${what}` : `Add ${provider ? 'a ' : ''}${what}`} in ${settings}${required ? '' : ' (some tasks may need it)'}.</p>`;
     }).join('');
   }
-  // one tile: {attr, key, on, title, mark, line, note, meta, foot, data (more attributes), tip (its title), radio (its role
+  // one tile: {attr, key, on, title, mark, badges, line, note, meta, foot, data (more attributes), tip (its title), radio (its role
   // and state in a group that holds one value, radioOf; else a toggle)}
   const tile = t => `<button class="nb-tile${t.disabled ? ' nb-tile-unfit' : ''}" data-${t.attr}="${esc(t.key)}" ${t.radio || `aria-pressed="${t.on}"`}${t.data || ''}${t.disabled ? ` disabled aria-disabled="true" title="${esc(t.why || '')}"` : t.tip ? ` title="${esc(t.tip)}"` : ''}>`
     + `<span class="nb-tile-head">${t.mark ? `<span class="nb-mark">${t.mark}</span>` : ''}<strong>${esc(t.title)}</strong><span class="nb-tile-check" aria-hidden="true">${t.on ? '<svg class="ic"><use href="#i-check"/></svg>' : ''}</span></span>`
+    + (t.badges || '')
     + (t.line ? `<span class="nb-tile-line" title="${esc(t.line)}">${esc(t.line)}</span>` : '') + (t.note ? `<span class="nb-tile-note">${esc(t.note)}</span>` : '')
     + (t.meta || t.foot ? `<span class="nb-tile-foot">${t.meta ? `<span>${esc(t.meta)}</span>` : ''}${t.foot || ''}</span>` : '') + '</button>';
   // A group that holds one value, as radios: radioOf(values, on)(v) is v's role and state. Its one tab stop is the first
@@ -795,8 +833,25 @@
   // pressed as the recipe chooses (nullius-pick changes the recipe).
   const grids = [
     {slot: 'nb-bench-grid', store: 'nb-bench-view', url: () => '/new-run/benchmarks?', chosen: rec => [C.benchKey(rec)], after: benchTasks},
-    {slot: 'nb-agent-grid', store: 'nb-agent-view', url: rec => '/new-run/agents?' + new URLSearchParams({benchmark: rec.benchmark}) + '&', chosen: rec => C.chosenOf(rec)},
+    {slot: 'nb-agent-grid', store: 'nb-agent-view', url: rec => '/new-run/agents?' + new URLSearchParams({benchmark: rec.benchmark,
+      ...((C.standardBench(rec) || {}).suite ? {members: JSON.stringify(C.datasetsOf(rec))} : {})}) + '&', chosen: rec => C.chosenOf(rec)},
   ];
+  const memberEdits = memberChoices({C, r});
+  const gridChoices = node => Object.fromEntries([...node.querySelectorAll('[data-pick]:not([disabled])')].map(e => {
+    const ways = e.closest('[data-ways]')?.dataset.ways;
+    return [e.dataset.pick, ways ? JSON.parse(ways) : null];
+  }));
+  const participantWays = (rec, o) => {
+    const g = grids[1], ref = g.url(rec) + (g.view === 'table' ? 'view=table' : '');
+    return g.node && g.ref === ref ? g.choices[o.key] : o.ways;
+  };
+  function membersChanged(before) {
+    if (!memberEdits.mark(before)) return;
+    const g = grids[1];
+    g.ref = g.url(r()) + (g.view === 'table' ? 'view=table' : '');
+    g.node = null;
+    if (C.datasetsOf(r()).length) loadGrid(g, g.ref);
+  }
   grids.forEach(g => { g.view = 'cards'; g.ref = ''; g.node = null; try { g.view = localStorage.getItem(g.store) === 'table' ? 'table' : 'cards'; } catch {} });
   const placeGrids = () => grids.forEach(placeGrid);
   function placeGrid(g) {
@@ -844,9 +899,10 @@
     });
   }
   async function loadGrid(g, ref) {
+    const request = g.request = {}, edit = g === grids[1] ? memberEdits.pending() : null;
     const res = await nulliusFetch(ref).catch(() => null);
     const html = res && res.ok ? await res.text().catch(() => null) : null;
-    if (g.ref !== ref) return;   // another benchmark or view was chosen while it loaded
+    if (g.request !== request || g.ref !== ref) return;   // another request, benchmark or view superseded this one
     if (html === null) {         // said once; the next render asks again
       g.ref = '';
       const slot = $('#' + g.slot);
@@ -854,6 +910,13 @@
       return;
     }
     g.node = Object.assign(document.createElement('div'), {id: g.slot, innerHTML: html});
+    g.choices = gridChoices(g.node);
+    const removed = memberEdits.accept(edit, g.choices);
+    if (removed) {
+      if (removed.length) status('Removed setups that cannot run every selected member: ' + removed.map(k => C.standardOthers(r()).find(o => o.key === k)?.label || k).join(', ') + '.');
+      refreshPlan();
+    }
+    if (g === grids[1]) renderForm();
     placeGrid(g);
   }
   function modelChoiceCards(rec) {
@@ -874,14 +937,16 @@
       const shown = nested ? b.datasets.filter(x => !x.subset_of) : b.datasets;
       const on = x => nested ? chosen.some(id => C.wholeOf(b, id) === x.id) : chosen.includes(x.id);
       const du = b.units || {noun: 'unit', nouns: 'units'};   // a dataset's count, and a task set's, is the benchmark's, whoever runs it
-      // a suite: its members are its datasets, each with the tasks the suite fixed; a run takes them all
-      if (b.suite) return `<div class="nb-sectionhead"><h2>Members</h2></div>`
-        + shown.map(x => fixed(x.label, x.units + ' ' + (x.units === 1 ? du.noun : du.nouns), 'suite')).join('');
-      return `<div class="nb-sectionhead"><h2>Which datasets?</h2></div>`
-        + `<div class="nb-pick-grid std-optgrid">${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label,
-          tip: x.summary || '', meta: x.units ? x.units + ' ' + du.nouns : '', foot: datasetChecks(b, x)})).join('')}</div>`
-        + b.datasets.filter(x => chosen.includes(x.id)).map(x => (nested ? familyChoice(rec, b, x, du) : taskSetChoice(rec, b, x, du)) + startChoice(rec, b, x, du)).join('')
-        + benchOptions(rec, b, 'dataset') + credentialWarnings(b, b.datasets.filter(x => chosen.includes(x.id)));
+      const labels = x => !x.labels ? '' : ['capabilities', 'domains'].map(family => !x.labels[family].length ? ''
+        : `<span class="run-tags" role="group" aria-label="${esc(words(family) + ': ' + x.labels[family].join(', '))}">${x.labels[family].map(a => `<span class="cat-tag">${esc(a)}</span>`).join('')}</span>`).join('')
+        + x.labels.notes.map(n => `<span class="muted small">${esc(n)}</span>`).join('');
+      return `<div class="nb-sectionhead"><h2>${b.suite ? 'Members' : 'Which datasets?'}</h2>`
+        + (b.suite ? '<div class="bench-card-actions"><button type="button" class="btn ghost sm" data-std-members="all">Select all</button><button type="button" class="btn ghost sm" data-std-members="none">Unselect all</button></div>' : '') + '</div>'
+        + `<div class="nb-pick-grid std-optgrid"${b.suite ? ' data-suite-members' : ''}>${shown.map(x => tile({attr: 'std-dataset', key: x.id, on: on(x), title: x.label,
+          tip: x.summary || '', badges: b.suite ? labels(x) : '', meta: x.units ? x.units + ' ' + (x.units === 1 ? du.noun : du.nouns) : '', foot: b.suite ? '' : datasetChecks(b, x)})).join('')}</div>`
+        + (b.suite ? ''
+          : b.datasets.filter(x => chosen.includes(x.id)).map(x => (nested ? familyChoice(rec, b, x, du) : taskSetChoice(rec, b, x, du)) + startChoice(rec, b, x, du)).join('')
+            + benchOptions(rec, b, 'dataset') + credentialWarnings(b, b.datasets.filter(x => chosen.includes(x.id))));
     }
     if (step === S.agent) {
       const agent = b.family === 'agent', all = C.standardOthers(rec), others = all.filter(o => !o.control && (!o.setup || o.own));
@@ -896,9 +961,11 @@
           // one a network tier sets the same way (network_requirements.AGENT_OPTIONS): no proxy holds a provider's own search
           const held = rec.network ? (schema.standardHere || {}).networkAgentOptions || {} : {};
           if (held[n] !== undefined) return fixed(label, (x.names || {})[held[n]] || held[n], 'Network');
-          const cur = mine[n] ?? x.default;
+          const ways = n === 'way' ? participantWays(rec, o) : null;
+          const cur = mine[n] ?? ways?.[0] ?? x.default;
+          const values = ways ? x.values.filter(v => ways.includes(v) || v === cur) : x.values;
           return x.values
-            ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(label)}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${x.values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc((x.names || {})[v] ? x.names[v] + (v === x.default ? ' (default)' : '') : v === 'default' ? 'Default' : v + (v === x.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
+            ? `<label class="nb-field std-optselect" title="${esc(x.summary)}">${esc(label)}<select data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}">${values.map(v => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''} ${ways && !ways.includes(v) ? 'disabled' : ''}>${esc((x.names || {})[v] ? x.names[v] + (v === x.default ? ' (default)' : '') : v === 'default' ? 'Default' : v + (v === x.default ? ' (default)' : ''))}</option>`).join('')}</select></label>`
             : `<label class="nb-field std-optselect" title="${esc(x.summary)}${x.example ? esc(' e.g. ' + x.example) : ''}">${esc(label)}<input data-std-option="${esc(n)}" data-std-option-of="${esc(o.key)}" value="${esc(mine[n] ?? '')}" placeholder="${esc(x.default ?? '')} (its default)" spellcheck="false" autocomplete="off"></label>`;
         }).join('') + '</div>'; };
       // the chosen ones' settings, one tab each: the benchmark's own way, the benchmark's settings every agent takes, each one's own
@@ -931,8 +998,10 @@
       // a judge beside the benchmark's score, never its own: run only when a model is named
       if (b.experiment_judge && !paper) lines.push(roleLine(rec, 'judge', b.experiment_judge.label + ' (experiment)', 'A second score beside ' + b.label + "'s, never in its place. Empty: none. Its source used " + b.experiment_judge.model + '.',
         modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', 'None', b.experiment_judge.label), who));
+      // the Model heading, only while a line shows a model
+      const modelHead = /list="nb-models"|class="nb-fixed"/.test(lines.join('')) ? 'Model' : '';
       return `<div class="nb-sectionhead"><h2>Choose the model.</h2></div>` + modelChoiceCards(rec)
-        + `<div class="std-roles" role="group" aria-label="Models"><div class="std-roles-head" aria-hidden="true"><span></span><small>Provider</small><small>Model</small><small>Reasoning</small><small>${C.servedRoles(rec).length ? 'Served by' : ''}</small></div>${lines.join('')}</div>`
+        + `<div class="std-roles" role="group" aria-label="Models"><div class="std-roles-head" aria-hidden="true"><span></span><small>Provider</small><small>${modelHead}</small><small data-reasoning-head>${reasoningHead(rec)}</small><small>${C.servedRoles(rec).length ? 'Served by' : ''}</small></div>${lines.join('')}</div>`
         + (lb ? Object.entries(lb.bench_options || {}).map(([k, v]) => fixed((b.options[k] || {}).label || k, ((b.options[k] || {}).names || {})[v] || v, 'leaderboard')).join('') : '')
         + keyLine(rec);
     }
@@ -1153,7 +1222,8 @@
   // after: what sits on the input's line, after it (a model's reasoning)
   const field = (label,key,value,{type='text',hint='',list='',min='',max='',placeholder='',declared=false}={}) => { const input = `<input${declared?' class="nb-declared"':''} aria-label="${esc(label)}" data-field="${key}" type="${type}" value="${esc(value)}" ${list?`list="${list}"`:''} ${min!==''?`min="${min}"`:''} ${max!==''?`max="${max}"`:''} ${type==='number'?'step="any"':''} placeholder="${esc(placeholder)}" autocomplete="off" spellcheck="false">`; return `<label class="nb-field">${label}${input}${hint?`<small>${hint}</small>`:''}</label>`; };
   // placeholder: shown while value is none of the options
-  const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}">${placeholder&&!options.some(([v,,off])=>v===value&&!off)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t,off])=>`<option value="${esc(v)}" ${v===value&&!off?'selected':''}${off?' disabled':''}>${esc(t)}</option>`).join('')}</select></label>`;
+  // a select with nothing to choose is disabled, so it never opens an empty menu
+  const select = (label,key,value,options,placeholder='') => `<label class="nb-field">${label}<select data-field="${key}"${options.some(([,,off])=>!off)?'':' disabled'}>${placeholder&&!options.some(([v,,off])=>v===value&&!off)?`<option value="" selected hidden data-placeholder>${esc(placeholder)}</option>`:''}${options.map(([v,t,off])=>`<option value="${esc(v)}" ${v===value&&!off?'selected':''}${off?' disabled':''}>${esc(t)}</option>`).join('')}</select></label>`;
   const fixed = (label,value,whose='official') => `<label class="nb-field ui-field-row"><span class="ui-field-copy">${esc(label)}</span><span class="nb-fixed">${esc(value)} (${whose})</span></label>`;
   const note = (title,text) => `<div class="nb-notice"><strong>${title}</strong>${text}</div>`;
   function customRows(agent = '') {
@@ -1393,7 +1463,7 @@
     }
     // a recipe with errors asks no machine (builder.py): nothing to list, so no heading either
     el.hidden=!prereq.busy&&!(out&&(out.machines.length||(out.errors||[]).length||(out.notes||[]).length));
-    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy);
+    const b=$('#nb-run'); if(b&&!b.hasAttribute('data-held'))b.disabled=!(out&&out.ready&&!prereq.busy)||!!memberEdits.pending();
   }
   const say=(t,cls='')=>{const el=$('#nb-runstate');if(el){el.textContent=t;if(cls==='nb-error')el.insertAdjacentHTML('afterbegin','<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> ');el.className='nb-note '+cls;}};
   async function testHost(entry){
@@ -1410,6 +1480,7 @@
     }catch(e){out.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-alert-circle"/></svg> '+esc(e);}
   }
   async function startRun(){
+    if(memberEdits.pending()){step=S.agent;render();return;}   // re-read a failed/pending eligibility list before Run
     // Each Run is a new job: the recipe's name plus the second, so a second press does not resume the first (Harbor refuses a job directory whose config differs and resumes one whose config matches).
     const now=new Date(), pad=n=>String(n).padStart(2,'0'), stamp=pad(now.getMonth()+1)+pad(now.getDate())+'-'+pad(now.getHours())+pad(now.getMinutes())+pad(now.getSeconds());
     const rec={...r(),name:r().name+'-'+stamp};
@@ -1463,7 +1534,8 @@
     else if(d.runner){toRunner(d.runner,C.benchKey(r()));}
     else if(d.stdBench){C.setStandardBenchmark(r(),d.stdBench);}
     else if(d.stdOther){C.toggleParticipant(r(),d.stdOther);}   // a check
-    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);C.keepStartWith(rec);}
+    else if(d.stdMembers){const before=C.datasetsOf(r());r().datasets=d.stdMembers==='all'?C.standardBench(r()).datasets.map(x=>x.id):[];delete r().dataset;membersChanged(before);}
+    else if(d.stdDataset){const rec=r(),c=C.datasetsOf(rec),b=C.standardBench(rec),mine=c.filter(k=>C.wholeOf(b,k)===d.stdDataset);rec.datasets=mine.length?(b.suite||c.length>mine.length?c.filter(k=>!mine.includes(k)):c):[...c,d.stdDataset];delete rec.dataset;C.keepTaskSets(rec);C.keepStartWith(rec);if(b.suite)membersChanged(c);}
     // the choice's group is drawn again as the chosen list's: so named (data-was), the redraw finds the choice in that group
     else if(d.stdFamily!==undefined){C.swapDataset(r(),d.was,d.stdFamily);d.was=d.stdFamily;}
     else if(d.stdFamilySet!==undefined){C.swapDataset(r(),d.was,d.in);C.setTaskSet(r(),d.in,d.stdFamilySet);d.was=d.in;}
@@ -1515,7 +1587,7 @@
   });
   // a benchmark chosen on the Benchmark step's grid, or an agent or Module picked or let go on the
   // Setup step's; the page stays where it is and the focus on its card
-  root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k);}inPlace(()=>render());event.target.focus({preventScroll:true});});
+  root.addEventListener('nullius-pick',event=>{const k=event.detail.value;if(event.target.closest('#nb-bench-grid')){toRunner(C.runnerFor(r(),k),k);}else{C.toggleParticipant(r(),k,participantWays(r(),C.standardOthers(r()).find(o=>o.key===k)||{}));}inPlace(()=>render());event.target.focus({preventScroll:true});});
   root.addEventListener('input',event=>{
     const el=event.target,d=el.dataset,rec=r();
     if(el.id==='nb-recipe-title'){updateSavePreview();return;}
@@ -1566,7 +1638,7 @@
     // the options that apply under it (`when`): the step is drawn again; a typed value is left as it is
     else if(d.benchOptSelect!==undefined){const rec=r(),n=d.benchOptSelect,o=((C.standardBench(rec)||{}).options||{})[n]||{};rec.bench_options={...(rec.bench_options||{})};const v=el.value.trim();if(!v||v===o.default)delete rec.bench_options[n];else rec.bench_options[n]=v;
       if(el.tagName==='SELECT')renderForm();refreshPlan();}
-    else if(d.stdOption!==undefined){const rec=r(),k=d.stdOptionOf,o=(C.standardOthers(rec).find(x=>x.key===k)||{}).options||{},x=o[d.stdOption]||{},v=el.value.trim();rec.options={...(rec.options||{})};const mine={...(rec.options[k]||{})};if(v===''||v===x.default)delete mine[d.stdOption];else mine[d.stdOption]=v;if(Object.keys(mine).length)rec.options[k]=mine;else delete rec.options[k];refreshPlan();}
+    else if(d.stdOption!==undefined){const rec=r(),k=d.stdOptionOf,o=(C.standardOthers(rec).find(x=>x.key===k)||{}).options||{},x=o[d.stdOption]||{},v=el.value.trim();rec.options={...(rec.options||{})};const mine={...(rec.options[k]||{})};if(v===''||v===x.default&&d.stdOption!=='way')delete mine[d.stdOption];else mine[d.stdOption]=v;if(Object.keys(mine).length)rec.options[k]=mine;else delete rec.options[k];refreshPlan();}
     // a release or a ref picked, a commit typed: an explicit choice, so its agents are asked for (built here the first time)
     else if(d.harborVersion!==undefined){r().harbor.version=el.value.trim();applyScan();renderForm();refreshPlan();askScan(true);}
     else if(d.harborRef!==undefined){const h=r().harbor,got=harbor.refs[C.harborRepoUrl(h.repo)]||{},x=((h.revisionKind==='tag'?got.tags:got.branches)||[]).find(y=>y.name===el.value);h.revision=el.value;h.commit=x?x.commit:'';applyScan();renderForm();refreshPlan();askScan(true);}

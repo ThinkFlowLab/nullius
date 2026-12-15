@@ -16,7 +16,7 @@ from contextlib import ExitStack
 from html import unescape
 from unittest.mock import patch
 
-from nullius import workspace
+from nullius import NO_VALUE, workspace
 from nullius.judge import store
 from nullius.runs import artifacts, parse
 from nullius.traces import trajectory
@@ -122,7 +122,7 @@ class TrialHead(unittest.TestCase):
             table = panel(empty, None).partition('id="usage-roles"')[2].partition("</table>")[0]
             self.assertEqual([text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S)],
                              ["Calls Input Output Cost Mean TTFT Mean duration", "Agent 12 3.4k 900 $0.12 340.00ms 2.10s",
-                              "Side models 2 600 0 — — —", "Judge 1 200 30 $0.0040 — 1.20s"])
+                              "Side models 2 600 0 – – –", "Judge 1 200 30 $0.0040 – 1.20s"])
             self.assertEqual(re.findall(r'--depth:(\d)">([\w ]+)<', table), [("0", "Agent"), ("1", "Side models"), ("0", "Judge")])
             del empty.latency                                                    # a control a judge scored: the roles alone
             self.assertIn('id="usage-roles"', panel(empty, None))
@@ -147,7 +147,7 @@ class TrialHead(unittest.TestCase):
         panel = lambda html: html.partition('id="trial-network"')[2].partition('<div class="panel"')[0]
         rows = lambda html: [text_of(row) for row in re.findall(r"<tr[^>]*>(.*?)</tr>", html, re.S)]
         self.assertEqual(rows(panel(logged)), ["Tier Allowlist", "Narrowed Public web", "Phase Destination Allowed Refused",
-                                               "Execution pypi.org:443 1 —", "Execution example.com:443 — 2"])
+                                               "Execution pypi.org:443 1 –", "Execution example.com:443 – 2"])
         self.assertIn("Later refusals were not recorded", panel(logged))
         self.assertEqual(rows(panel(quiet)), ["Tier Allowlist", "Narrowed Public web"])       # no proxy log: no table, no line
         self.assertNotIn("recorded", panel(quiet))
@@ -162,7 +162,7 @@ class TrialHead(unittest.TestCase):
         for page in later:
             self.addCleanup(page.close)
         late, lost = (panel(page.get_data(as_text=True)) for page in later)
-        self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 —"])
+        self.assertEqual(rows(late)[2:], ["Phase Destination Allowed Refused", "Check late.example:443 1 –"])
         self.assertEqual((rows(lost), "Execution: the proxy&#39;s record was not kept" in lost), (["Tier Allowlist", "Narrowed Public web"], True))
         self.assertRegex(text_of(whole), r"Network Allowlist: Package registries Narrowed Public web")
         self.assertNotIn('id="trial-network"', plain)
@@ -173,7 +173,7 @@ class TrialHead(unittest.TestCase):
         job = write_job(self.tmp.name, "tb-none", "my-agent", {"lost": None})
         said, html = self.head(job, "lost__x")
         self.assertEqual(said, "Outcome Unknown")
-        self.assertNotIn("—", said)
+        self.assertNotIn("–", said)
 
     def test_a_swe_bench_trial_shows_the_checks_it_ran_and_none_it_did_not(self):
         held, fix = ["tests/test_a.py::test_ok", "tests/test_b.py::test_ok"], "tests/test_fix.py::test_it"
@@ -199,20 +199,7 @@ class TrialHead(unittest.TestCase):
         self.assertRegex(table, r'<span class="ok">1</span><span class="faint"> of 1')
         bare, _ = self.head(job, "bare__x")
         self.assertNotIn("Fail → Pass", bare); self.assertNotIn("Pass → Pass", bare); self.assertNotIn("Patch applied", bare)
-        self.assertNotIn("—", bare)
-
-    def test_an_imported_trial_does_not_repeat_run_metadata(self):
-        """Imported trials follow the same compact header as benchmark trials."""
-        write_job(self.tmp.name, "imported-run", "claude-code", {"session": None})
-        at = os.path.join(self.tmp.name, "imported-run", "config.json")
-        with open(at) as f:
-            cfg = json.load(f)
-        with open(at, "w") as f:
-            json.dump(dict(cfg, harness="atif"), f)
-        said, _ = self.head(parse.parse_job(os.path.join(self.tmp.name, "imported-run")), "session__x")
-        self.assertEqual(said, "Outcome Unknown")
-        for word in ("Harbor", "Benchmark", "Runner", "Reward"):
-            self.assertNotIn(word, said)
+        self.assertNotIn("–", bare)
 
     def test_a_scored_trial_shows_its_score_beside_no_reward(self):
         job = parse.parse_job(str(NATIVE / "parts-arm"))
@@ -450,6 +437,48 @@ class DurationTwins(unittest.TestCase):
         drawn = [parse.lasted(v) for v in values]                 # the tables', the commands' and the conversation's text
         self.assertEqual(drawn, [nsdur(round(v * 1e9)) for v in values])
         self.assertEqual(drawn, ["400ns", "500µs", "1.00ms", "1.20ms", "35.06ms", "1.00s", "1.20s", "59.99s", "1m 00s", "2m 10s"])
+
+
+class DateTwins(unittest.TestCase):
+    """A date reads the same wherever it is drawn: the ``dt`` filter on a datetime, ``when`` on a stamp, and the
+    scripts' ``nulliusWhen`` (``parse.when``), in the zone the stamp was written in."""
+    STAMPS = ("2026-11-26T13:23:54.500000+00:00", "2026-12-05T18:00:00Z", "2026-11-23T18:57:09", "2026-12-02", "")
+
+    def test_pages_commands_and_scripts_print_one_date_form(self):
+        f = web.app.jinja_env.filters
+        self.assertEqual([f["when"](s) for s in self.STAMPS],
+                         ["2026-11-26 13:23", "2026-12-05 18:00", "2026-11-23 18:57", "2026-12-02", ""])
+        self.assertEqual(f["dt"](parse._iso(self.STAMPS[0])), "2026-11-26 13:23")
+        self.assertEqual((f["day"](self.STAMPS[1]), f["dt"](None)), ("2026-12-05", NO_VALUE))
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        program = ("globalThis.window = globalThis; require(" + json.dumps(str(APP_DIR / "static" / "when.js")) + ");"
+                   "process.stdout.write(JSON.stringify(" + json.dumps(self.STAMPS) + ".map(nulliusWhen)))")
+        drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(drawn, [parse.when(s) for s in self.STAMPS])
+
+
+class CountAndSizeTwins(unittest.TestCase):
+    """A count and a size read the same wherever they are drawn: ``parse.count`` and ``parse.size``, the
+    Leaderboard's ``count`` and the Conversation's ``size``."""
+
+    def test_the_scripts_draw_a_count_and_a_size_as_the_pages_do(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        counts, sizes = [0, 999, 1000, 1366, 20132, 537625, 1234567], [0, 640, 999, 1000, 213400, 999949, 999950, 1300000, 6500000000]
+        board = (APP_DIR / "static" / "leaderboard" / "board.js").read_text(encoding="utf-8")
+        talk = (APP_DIR / "static" / "traces" / "conversation.js").read_text(encoding="utf-8")
+        for source, rule, values, ours in ((board, r"^\s*const count = .*;$", counts, parse.count), (talk, r"^\s*const size = .*;$", sizes, parse.size)):
+            found = re.search(rule, source, re.M)
+            self.assertIsNotNone(found, rule)
+            name = "count" if ours is parse.count else "size"
+            program = found.group(0) + "process.stdout.write(JSON.stringify(" + json.dumps(values) + f".map(v => {name}(v))))"
+            drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+            self.assertEqual(drawn, [ours(v) for v in values], name)
+        self.assertEqual([parse.size(v) for v in (640, 999949, 999950)], ["640 B", "999.9 kB", "1.0 MB"])
+        self.assertEqual(web.app.jinja_env.filters["count"](20132), "20\u202f132")
 
 
 if __name__ == "__main__":

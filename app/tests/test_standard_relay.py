@@ -59,6 +59,7 @@ HOLLOW = {"hollow": json.dumps({"id": "gen-1", "provider": "Minimax", "model": "
           "hollow-402": json.dumps({"id": "gen-1", "error": {"code": 402, "message": "the request said x"}}).encode(),
           "hollow-404": json.dumps({"id": "gen-1", "error": {"code": 404, "message": "the request said x"}}).encode(),
           "count": json.dumps({"input_tokens": 12}).encode(), "no-choice": json.dumps({"choices": []}).encode(),
+          "list": json.dumps([{"index": 0, "score": 0.9}]).encode(),          # a rerank server's
           "not-json": b"<html>the request said x</html>"}
 
 
@@ -1064,6 +1065,21 @@ class CapTest(unittest.TestCase):
         self.assertEqual((got["spent_usd"], got["held_usd"]), (0.0, 0))
         self.assertAlmostEqual(got["unsettled_usd"], rec["booked_usd"])     # it may have been billed
 
+    def test_a_200_that_is_json_but_no_object_reaches_its_caller_and_leaves_nothing_held(self):
+        """A rerank or embedding server may answer a list: it reaches its caller as it came, is recorded once,
+        and its booking is settled. A list, a number or null holds no reply to read."""
+        r, led = self.capped(1.0)
+        body = {"model": "m", "mode": "list", "query": "q", "documents": ["a"]}
+        req = urllib.request.Request(r.url("u1") + "/rerank", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as answer:
+            self.assertEqual((answer.status, answer.read()), (200, HOLLOW["list"]))
+        (call,) = r.calls("u1")
+        got = led.state()
+        self.assertEqual((call["status"], call["reply"], got["held_usd"]), (200, {}, 0))
+        self.assertAlmostEqual(got["unsettled_usd"], call["booked_usd"])    # no token count: it may have been billed
+        for said in (b"[]", b"3", b"null"):
+            self.assertEqual(relay.read_reply("/rerank", said, False), {})
+
 
 class EffortTest(unittest.TestCase):
     def test_the_record_says_the_reasoning_effort_a_request_asked_for(self):
@@ -1736,6 +1752,20 @@ class Failure(unittest.TestCase):
                          "insufficient_quota")
         self.assertIsNone(relay._code(b'{"error": {"message": "x", "code": 429}}'))
         self.assertIsNone(relay._code(b"not json"))
+
+    def test_a_spent_credit_openrouter_passes_on_is_a_usage_limit(self):
+        """OpenRouter's ``code`` is its status, a number: a call's code is the provider's own, ``metadata.provider_code``
+        else the code of ``metadata.raw``, so OpenAI's spent credit is a usage limit no retry mends, as from OpenAI
+        directly, and an upstream rate limit said in words stays a rate limit."""
+        quota = {"error": {"message": "You exceeded your current quota", "type": "insufficient_quota", "code": "insufficient_quota"}}
+        for meta, code, kind in (({"raw": json.dumps(quota, indent=2), "provider_name": "OpenAI"}, "insufficient_quota", "ApiUsageLimitError"),
+                                 ({"provider_code": "insufficient_quota", "raw": "x"}, "insufficient_quota", "ApiUsageLimitError"),
+                                 ({"raw": "m is temporarily rate-limited upstream."}, None, "RateLimitError")):
+            body = json.dumps({"error": {"message": "Provider returned error", "code": 429, "metadata": meta}}).encode()
+            call = {"status": 429, "error": relay._said(429, body), "error_code": relay._code(body)}
+            with self.subTest(meta=meta):
+                self.assertEqual((call["error_code"], relay.failure([call])[0], relay.permanent(call)),
+                                 (code, kind, kind == "ApiUsageLimitError"))
 
     def test_a_providers_reason_beneath_the_routers_message_is_kept(self):
         """OpenRouter's "Provider returned error" keeps the provider's reason in ``error.metadata.raw``, JSON or

@@ -12,7 +12,7 @@ Personal-assistant tasks on one person's desktop: 17 logged-in web apps, mail an
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>184</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2606.16748">MyPCBench: A Benchmark for Personally Intelligent Computer-Use Agents</a>, arXiv · 2026</td></tr>
-<tr><th>Needs, ports proven</th><td><code>agent.<wbr>computer/<wbr>v1</code></td></tr>
+<tr><th>Needs</th><td><code>agent.<wbr>computer/<wbr>v1</code></td></tr>
 </tbody></table>
 
 ## Datasets

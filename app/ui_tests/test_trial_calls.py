@@ -133,7 +133,7 @@ class TrialCalls(unittest.TestCase):
         tab = re.search(r'<section class="trial-tab" id="trial-artifacts".*?</section>', html, re.S).group(0)
         row = re.search(r'<tr class="artifact-pictures">(.*?)</tr>', tab, re.S).group(1)
         self.assertIn("Pictures sent to the model <span class=\"muted\">· 3</span>", row)
-        self.assertIn(f"{3 * len(P1) / 1024:.2f} KB", row)
+        self.assertIn(parse.size(3 * len(P1)), row)
         self.assertIn('href="/trial/calls-run/kept__u0001?tab=conversation" data-open-tab="conversation">Conversation</a>', row)
         _, plain = self.tab("record__u0002")                     # a call record with no store keeps no picture
         self.assertNotIn("artifact-pictures", plain)

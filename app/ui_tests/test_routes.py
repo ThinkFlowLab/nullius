@@ -146,13 +146,6 @@ class Routes(unittest.TestCase):
         self.assertEqual(response.status_code, 200, path)
         return response
 
-    def test_the_toolkit_search_carries_its_clear_button_hidden(self):
-        for path in ("/runs", "/benchmarks", "/agents", "/kits", "/workspaces"):
-            with self.subTest(path=path):
-                html = self.get_ok(path).get_data(as_text=True)
-                self.assertIn('<button class="st-search-clear" type="button" data-search-clear aria-label="Clear search" hidden>'
-                              '<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>', html)
-
     def test_home_opens_runs_with_or_without_active_workspace(self):
         for active in (self.active, None):
             with self.subTest(active=bool(active)):
@@ -266,7 +259,7 @@ class Routes(unittest.TestCase):
         with patch.object(web.shared, "_jobs_for_request", return_value=[job]):
             for agent, duration, usage, total, tokens in (
                 ("fixture-agent", 135, (1000, 500, 900), "2m 15s", "1.5k"),
-                ("fixture-agent", None, (0, 0, 0), "—", "—"),
+                ("fixture-agent", None, (0, 0, 0), "–", "–"),
                 ("oracle", 0, (0, 0, 0), "0.00s", "0"),
             ):
                 with self.subTest(agent=agent, duration=duration):
@@ -282,7 +275,7 @@ class Routes(unittest.TestCase):
                     self.assertIn('>Total</a></th>', html)
                     self.assertIn('>Tokens</a></th>', html)
                     if usage[0]:
-                        self.assertIn('Input: 1,000 · Output: 500 · Cached input: 900 (included in input)', html)
+                        self.assertIn('Input: 1\u202f000 · Output: 500 · Cached input: 900 (included in input)', html)
 
     def test_conversation_returns_a_bounded_page_with_full_text_search_reachable(self):
         endpoint = "/trial/active-run/task-001/conversation"

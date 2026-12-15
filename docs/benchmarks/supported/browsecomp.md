@@ -12,7 +12,7 @@ Hard-to-find facts on the web: questions that take persistent searching, each wi
 <tr><th>Runs on</th><td>Nullius</td></tr>
 <tr><th>Tasks</th><td>1266</td></tr>
 <tr><th>Paper</th><td><a href="https://arxiv.org/abs/2504.12516">BrowseComp: A Simple Yet Challenging Benchmark for Browsing Agents</a>, arXiv · 2025</td></tr>
-<tr><th>Needs, ports proven</th><td><code>agent.<wbr>task/<wbr>v1</code>, <code>agent.<wbr>search/<wbr>v1</code></td></tr>
+<tr><th>Needs</th><td><code>agent.<wbr>task/<wbr>v1</code>, <code>agent.<wbr>search/<wbr>v1</code></td></tr>
 </tbody></table>
 
 ## Datasets

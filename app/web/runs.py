@@ -18,7 +18,7 @@ from flask import (
     url_for,
 )
 from markupsafe import Markup, escape
-from nullius import execution, workspace_runs
+from nullius import NO_VALUE, execution, workspace_runs
 from nullius.redact import redact
 from nullius.runs import attempts, classify, failure_analysis, feasibility, launches, live, parse
 from nullius.traces import calls as by_call
@@ -75,7 +75,7 @@ def index():
             {(j.dataset, shared.dataset_title(j.dataset)) for j in jobs}, key=lambda p: p[1]
         ),
         "model": sorted({(j.model_name, j.model_name) for j in jobs}),
-        "agent": sorted({(j.agent_label, shared.names().agent(j.agent_label) or "—") for j in jobs}),
+        "agent": sorted({(j.agent_label, shared.names().agent(j.agent_label) or NO_VALUE) for j in jobs}),
     }
     first_verdicts, first_ended = ({i: d[key(j)] for i, j in by_id.items()} for d in (verdicts, ended))
     groups = [_launch_view(g, by_id, first_verdicts, first_ended, runs.get, twice) for g in grouped]
@@ -192,10 +192,10 @@ def _state_of(job_id, j, ended, owner):
     if j is None:
         # named by a run record and not under this workspace's roots: still to be written while the run lives, refused
         # before it started (its folder says so, or no part was launched), stopped or failed while its folder in the
-        # run's job root held no job, else elsewhere
+        # run's job root held no job, or before it made that folder (no look read its feed), else elsewhere
         if ex is not None and ex.state not in execution.ALIVE:
             end, folder = (ex.job_state(job_id) or ("",))[0], os.path.join(ex.jobs, job_id)
-            unwritten = end in ("stopped", "failed") and os.path.isdir(folder) and not parse.looks_like_job_dir(folder)
+            unwritten = end in ("stopped", "failed") and not (parse.looks_like_job_dir(folder) if os.path.isdir(folder) else ex.wrote(job_id))
             return "refused" if ex.refused(job_id) else execution.NOT_RUN if ex.never_ran(job_id) else end if unwritten else "not in this workspace"
         return ex.state if ex is not None else "preparing"
     if j.is_preparing:
@@ -375,7 +375,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
             "summary": " · ".join(f"{n} {s}" for s, n in sorted(counts.items(), key=lambda kv: _STATE_ORDER.get(kv[0], 9))),
             "recipe": (g.job_ids + g.pending)[0] if known and g.source == "record" and ex is not None and ex.plan.recipe else None,
             "feasibility": checks[0][0].job_id if checks else None,
-            "dataset_title": shared.dataset_title(g.dataset, bench.pop() if len(bench) == 1 else "") if g.dataset else "—"}
+            "dataset_title": shared.dataset_title(g.dataset, bench.pop() if len(bench) == 1 else "") if g.dataset else NO_VALUE}
 
 
 def _roots_pulse() -> str:
@@ -812,7 +812,9 @@ def launch_ask(key):
     gone = _deletion(runs)
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
-    items = [str(x.get("agent") or x.get("name")) + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
+    named = lambda key, version: " ".join(filter(None, (shared.names().agent(key), version)))
+    items = [(named(*str(x["agent"]).partition("@")[::2]) if x.get("agent") else str(x.get("name")))
+             + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
     return render_template_string("{% from 'runs/_launch_ask.html' import ask %}{% call ask(L, gone, 'launches') %}"
                                   "{% for i in items %}<li>{{ i }}</li>{% endfor %}{% endcall %}", L=g, gone=gone, items=items)
 

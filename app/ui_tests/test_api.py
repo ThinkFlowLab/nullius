@@ -261,8 +261,8 @@ class Reads(Case):
         got = self.get("/leaderboard").json
         page = self.client.get("/api/leaderboard"); self.addCleanup(page.close)
         self.assertEqual(got, page.json)                                         # the document its page reads, of the open workspace
-        rows = {r["name"]: r for r in got["rows"] if r["has_runs"]}
-        row = rows["Codex"]
+        rows = {r["agent"]: r for r in got["rows"] if r["has_runs"]}
+        row = rows["codex"]
         self.assertEqual((row["shared"]["axes"]["Retrieval"]["n"], row["shared"]["axes"]["Retrieval"]["resolved"], row["rank"]["capabilities"], got["empty"]),
                          (2, .5, 2, ""))
         self.assertEqual(row["runs"], ["/one/same", "/two/same"])                # two runs of one name, told apart by folder

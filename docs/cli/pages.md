@@ -18,7 +18,7 @@ Each page's command, or why there is none.
 | Settings, API access | `nullius access create`, `list`, `revoke` |
 | `/benchmarks` | `nullius standard list` for standard entries and suites; Harbor entries on the page |
 | `/suites/<key>` | `nullius standard list`; its *Leaderboard*, `nullius leaderboard <root>... --suite KEY@VERSION` |
-| `/agents`, `/modules` | `nullius standard list` includes agents, Modules and their proven ports |
+| `/agents`, `/modules` | `nullius standard list` includes agents, Modules, their ports and kit scores |
 | A benchmark's *Task sets* | `nullius standard set list KEY` ([Task sets](task-sets.md)) |
 | `/benchmarks/<key>/tasks/<dataset>` | `nullius standard units KEY --dataset D`; a set's, `set show KEY NAME` |
 | Its *List tasks* (*List questions*) | `nullius standard units KEY --dataset D`, which makes the listing |
@@ -26,7 +26,7 @@ Each page's command, or why there is none.
 | Save, rename or delete a task set | `nullius standard set create`, `--questions FILE` for questions within conversations, `--from-job` for a job's; `set rename`, `set delete` |
 | A benchmark's *Prove it* | `nullius standard prove KEY [--units FILE]` ([Prove](prove.md)) |
 | *Prove its ports* | `nullius standard conform KEY` ([Conform](conform.md)) |
-| `/run` | `nullius standard run` per dataset and choice, `--shard I/N` per machine ([Run](run.md)); a suite, `nullius standard run SUITE@VERSION PARTICIPANT` per choice ([A suite](run.md#a-suite)) |
+| `/run` | `nullius standard run` per dataset and choice, `--shard I/N` per machine ([Run](run.md)); a suite, `nullius standard run SUITE@VERSION PARTICIPANT [--member BENCHMARK.DATASET]...` per choice ([A suite](run.md#a-suite)) |
 | A suite launch's *Run again* | The same `nullius standard run SUITE@VERSION PARTICIPANT --name LAUNCH` again ([A suite](run.md#a-suite)) |
 | A job's *Run selected again*, *Run the rest*, *Run a set* | `nullius standard rerun JOB_DIR --unit ID`, `--unfinished`, `--set NAME` ([Run tasks again](rerun.md)) |
 | A host run's *Copy back*, on its job page | `nullius remote copy-back RUN` against a served Nullius |

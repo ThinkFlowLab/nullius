@@ -149,6 +149,14 @@ def _said(status: int, body: bytes, keys=()) -> str:
         m = e.get("message") if isinstance(e, dict) else str(e)
     except Exception:
         e, m = None, body[:200].decode("utf-8", "replace")
+    m = _reason(e, m)
+    # a lone surrogate (JSON's "\ud83d", a string cut inside an emoji) would fail the trial's UTF-8 files
+    return f"HTTP {status}: {m or ''}".strip()[:300].encode("utf-8", "replace").decode("utf-8")
+
+
+def _reason(e, m):
+    """``m``, the message of the error object ``e``, then the provider's own reason beneath it when ``m``
+    does not say it (OpenRouter's ``error.metadata.raw``): the message of its JSON, else its text, on one line."""
     raw = e["metadata"].get("raw") if isinstance(e, dict) and isinstance(e.get("metadata"), dict) else None
     if raw:
         try:
@@ -162,19 +170,22 @@ def _said(status: int, body: bytes, keys=()) -> str:
         why = " ".join(why.split())
         if why not in str(m or ""):
             m = f"{m}: {why}" if m else why
-    # a lone surrogate (JSON's "\ud83d", a string cut inside an emoji) would fail the trial's UTF-8 files
-    return f"HTTP {status}: {m or ''}".strip()[:300].encode("utf-8", "replace").decode("utf-8")
+    return m
 
 
 def _code(body: bytes) -> Optional[str]:
-    """An error reply's own code (OpenAI's ``code`` or ``type``, Google's ``status``), None when it gives none."""
+    """An error reply's own code (OpenAI's ``code`` or ``type``, Google's ``status``), None when it gives none.
+    Under a ``code`` that is a number, OpenRouter's status, the provider's own first: ``metadata.provider_code``,
+    else the code of the provider's reply in ``metadata.raw``."""
     try:
         e = json.loads(body).get("error")
     except Exception:
         return None
     if not isinstance(e, dict):
         return None
-    code = e.get("code") if isinstance(e.get("code"), str) else e.get("type") or e.get("status")
+    meta = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
+    own = meta.get("provider_code") if isinstance(meta.get("provider_code"), str) else _code(meta.get("raw"))
+    code = e.get("code") if isinstance(e.get("code"), str) else own or e.get("type") or e.get("status")
     return code[:80] if isinstance(code, str) and code else None
 
 
@@ -402,6 +413,8 @@ def _read_reply(path: str, body: bytes, streamed: bool, reasoning: bool, limit: 
         try:
             got = json.loads(body)
         except ValueError:
+            return {}
+        if not isinstance(got, dict):            # a list (a rerank server's), a number, null: no reply to read
             return {}
         if "choices" in got:
             m = ((got.get("choices") or [{}])[0].get("message")) or {}
@@ -758,13 +771,17 @@ def _name(v) -> Optional[str]:
 
 def _an_error(e) -> Optional[dict]:
     """An error object, in one shape: its code (a word or a number), type and
-    message (words), as given; None when it has none of them of that kind.
-    Nothing else of the object is kept."""
+    message (words), as given, the provider's own reason after the message (:func:`_reason`) and the
+    provider's own code (OpenRouter's ``metadata.provider_code``); None when it has none of them of
+    that kind. Nothing else of the object is kept."""
     if not isinstance(e, dict) or not e:
         return None
-    got = {k: e[k] for k in ("code", "type") if isinstance(e.get(k), (str, int)) and not isinstance(e.get(k), bool)}
-    if isinstance(e.get("message"), str):
-        got["message"] = _cut(e["message"], 500)
+    meta = e["metadata"] if isinstance(e.get("metadata"), dict) else {}
+    got = {k: v for k, v in (("code", e.get("code")), ("type", e.get("type")), ("provider_code", meta.get("provider_code")))
+           if isinstance(v, (str, int)) and not isinstance(v, bool)}
+    m = _reason(e, e["message"] if isinstance(e.get("message"), str) else None)
+    if isinstance(m, str):
+        got["message"] = _cut(m, 500)
     return got or None
 
 
@@ -903,17 +920,20 @@ def _facts(path: str, body: bytes, streamed: bool) -> dict:
             if v is not None}
 
 
-def reply_facts(path: str, body: bytes, streamed: bool) -> dict:
+def reply_facts(path: str, body: bytes, streamed: bool, keys=()) -> dict:
     """What a reply says besides what :func:`read_reply` reads, read apart from
     it: the serving provider that answered (``served_by``), how it ended
     (``end``: ``finish_reason``, ``stop_reason``, a Responses status or Gemini's
     ``finishReason``; one per choice, by index, when there are several), an error it holds though its
-    status was a success (``error``: code, type and message; a top-level one
+    status was a success (``error``: code, type, message and the provider's own code; a top-level one
     whatever else the reply holds, else a choice's), its own ``id``, to find it in the provider's logs, and
     ``timing``, what its server says it took, in seconds, each as that server defines it (``_SERVER_TIMES``). A fact of the wrong type
     is left out, and a reply that cannot be read gives none: nothing here can
-    stop a reply reaching its caller."""
+    stop a reply reaching its caller. ``keys`` are cut out first, as :func:`_said` cuts them: an error's
+    message is cut short, which would leave a key's first part."""
     try:
+        for k in exchange_store.secret_keys(keys):
+            body = body.replace(k.encode(), b"[REDACTED]")
         return _facts(path, body, streamed)
     except Exception:
         return {}
@@ -1560,7 +1580,7 @@ class Relay:
                         COMPLETION.search(rest.split("?")[0]) or (gemini and gemini[1] == "streamGenerateContent")):
                     rec.update(latency(t0, body, marks, rec["reply"].get("usage"), headers_at))
                 try:
-                    rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed), self.secrets).items()
+                    rec["reply"].update({k: v for k, v in _clean(reply_facts(rest, body, streamed, self.secrets), self.secrets).items()
                                          if k not in rec["reply"]})
                 except Exception:
                     pass
