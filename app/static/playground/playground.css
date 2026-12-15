@@ -1,39 +1,48 @@
 /* The Playground (templates/playground/playground.html): placement only, its parts are the shared ones. One frame under
-   the page head, its rows apart by a line, the instruction filling what the rows leave. */
+   the page head, its rows apart by a line; its body the file tree beside the editor, which fills what the rows leave. */
+.pg-head { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pg-bench { display: inline-flex; min-width: 10rem; }
 .pg-frame { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-height) - 190px); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.pg-frame > #nb-form, #pg-form { display: flex; flex-direction: column; flex: 1 1 auto; }
-#pg-form { scroll-margin-top: calc(var(--topbar-height) + 24px); }   /* landed on, below the top bar */
+.pg-frame > #nb-form { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
 .pg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; border-bottom: 1px solid var(--border-soft); }
 .pg-pick { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
-.pg-frame .pg-grow { flex: 1 1 12rem; }
+.pg-frame .pg-grow { flex: 1 1 12rem; min-width: 0; }
 .pg-end { margin-left: auto; }
-.pg-bench { display: inline-flex; min-width: 10rem; }
-.pg-frame .pg-short { flex: 0 1 12rem; width: 12rem; }
-.pg-pick > input[type=text] { min-width: 8rem; }
-/* the instruction, and a Dockerfile under it, written in the frame itself */
-.pg-editor { display: block; width: 100%; flex: 1 1 auto; min-height: 220px; margin: 0; padding: 12px; border: 0; border-bottom: 1px solid var(--border-soft); border-radius: 0; resize: none; background: transparent; color: var(--text); }
-.pg-dockerfile { min-height: 140px; resize: vertical; }
-.pg-data { display: grid; gap: 8px; justify-items: start; }
-#pg-data { display: grid; gap: 8px; width: 100%; }
-#pg-data:empty { display: none; }
-.pg-data-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto auto; gap: 8px; align-items: center; }
+.pg-frame .pg-short { width: 10rem; }
+.pg-pick input[type=text] { width: 100%; }
+/* the body: the tree, then the editor, its tabs above, the selected task's row under */
+.pg-body { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); flex: 1 1 auto; border-bottom: 1px solid var(--border-soft); }
+.pg-tree { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border-right: 1px solid var(--border-soft); }
+.pg-tree-head { display: flex; align-items: center; gap: 2px; padding-left: 4px; }
+.pg-tree-head .menu { left: auto; right: 0; }
+.pg-tree .nav-row > input[type=checkbox] { flex: none; margin: 0 2px; }
+.pg-tree .nav-row > .mono { flex: 1; min-width: 0; }
+.pg-tree .bad { margin: 0 0 4px 36px; }
+#pg-ask, #pg-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
+#pg-ask[hidden], #pg-switch[hidden] { display: none; }
+#pg-switch { flex-basis: 100%; }
+.pg-main { display: flex; flex-direction: column; min-width: 0; }
+.pg-open { flex-wrap: wrap; align-self: flex-start; margin: 8px 8px 0; }
+.pg-open[hidden] { display: none; }
+.pg-editor { display: block; width: 100%; flex: 1 1 auto; min-height: 260px; margin: 0; padding: 12px; border: 0; border-radius: 0; resize: none; background: transparent; color: var(--text); }
+.pg-editor:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }   /* one ring, inside the frame */
+#pg-binary { flex: 1 1 auto; margin: 0; padding: 12px; }
+.pg-task { border-top: 1px solid var(--border-soft); border-bottom: 0; }
 /* what holds Run: a line each, none while there is nothing to say */
 .pg-said { display: grid; gap: 4px; padding: 0 12px; }
 .pg-said > :first-child:not(:empty) { margin-top: 8px; }
 .pg-said > :empty { display: none; }
 .pg-bar { border-bottom: 0; }
-.pg-tabs { flex: 1 1 12rem; max-width: max-content; flex-wrap: wrap; }   /* beside +, its tabs wrapping inside */
-.pg-tabs > * { gap: 6px; }
-.pg-tabs a { color: inherit; }
-.pg-editor:focus-visible { outline-offset: -2px; }   /* inside the frame */
 /* the model's cells on the first row: its field takes what the others leave */
-[data-pg-of="model"] { flex: 1 1 22rem; flex-wrap: nowrap; }   /* its word beside its cells, as Agent and Where */
-[data-pg-of="model"] > [data-pg-slot] { flex: 1 1 0; min-width: 0; }
-@media (min-width: 700px) { [data-pg-slot="model"] { flex-wrap: nowrap; } [data-pg-slot="model"] > :not(:nth-child(2)) { flex: none; } }   /* its cells on one line, names whole; Where wraps below when the row is short */
-[data-pg-slot="model"] > :nth-child(2) { flex: 1 1 9rem; min-width: 6rem; }
+[data-pg-of="model"], [data-pg-of="judge"] { flex: 1 1 22rem; flex-wrap: nowrap; }   /* its word beside its cells, as Agent and Where */
+[data-pg-of="model"] { min-width: min(100%, 28rem); }   /* room for its model's name, else the next pick wraps */
+[data-pg-of="judge"] { min-width: min(100%, 20rem); }
+:is([data-pg-of="model"], [data-pg-of="judge"]) > [data-pg-slot] { flex: 1 1 0; min-width: 0; }
+@media (min-width: 700px) { :is([data-pg-slot="model"], [data-pg-slot="judge"]) { flex-wrap: nowrap; } :is([data-pg-slot="model"], [data-pg-slot="judge"]) > :not(:nth-child(2)) { flex: none; } }   /* its cells on one line, names whole */
+:is([data-pg-slot="model"], [data-pg-slot="judge"]) > :nth-child(2) { flex: 1 1 9rem; min-width: 6rem; }
 #pg-more [data-pg-slot]:not(:empty), .pg-review { margin-top: 20px; }
-@media (max-width: 640px) {
-  .pg-data-row { grid-template-columns: minmax(0, 1fr) auto auto; }
-  .pg-data-row > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
-  .pg-frame .pg-short { flex: 1 1 8rem; width: auto; }
+@media (max-width: 760px) {
+  .pg-body { grid-template-columns: minmax(0, 1fr); }
+  .pg-tree { border-right: 0; border-bottom: 1px solid var(--border-soft); }
+  .pg-frame .pg-short { width: 100%; }
 }

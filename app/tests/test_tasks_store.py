@@ -284,13 +284,15 @@ class Store(Scratch):
         hello = self.add("hello", {"answer.txt": "hello"})
         self.add("judged", {"rubric.md": "Pass when it says judged."})
         b = self.bench()
-        self.assertEqual((store.judged(b), store.judged(b, {hello})), ("the task judged", ""))
+        self.assertEqual((store.judged(b), store.judged(b, {hello})), ("the task judged is judged by a model", ""))
+        self.add("graded", {"rubric.md": "r"})
+        self.assertEqual(store.judged(self.bench()), "the tasks judged and graded are judged by a model")
         bundled = {k: definitions.load(k)[0] for k in ("benchmark", "agent", "module")}
         given = {"version": 1, "harness": "standard", "name": "mine-0101-120000", "benchmark": KEY, "dataset": KEY, "other": "goose",
                  "provider": "openai", "model": "gpt-5-mini", "where": "local", "backend": "container"}
         model = lambda **kw: [(e["message"], e.get("field")) for e in recipe.compile(dict(given, **kw), bundled)["errors"]
                               if e["step"] == recipe.STEP["model"]]
-        self.assertEqual(model(), [("Choose a model for the judge: the task judged is judged by a model.", "judge_model")])
+        self.assertEqual(model(), [("Choose a model for the judge: the tasks judged and graded are judged by a model.", "judge_model")])
         self.assertEqual((model(judge_model="gpt-5-mini"), model(units={KEY: [hello]})), ([], []))
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()), mock.patch.object(cli.settings, "load"), \
@@ -301,7 +303,7 @@ class Store(Scratch):
                                        "--units", f"ids:{hello}"]), 0)
             self.assertEqual(cli.main(["run", KEY, "goose", "--model", "m", "--backend", "container", "--jobs", self.tmp,
                                        "--judge-model", "j"]), 0)
-        self.assertIn("refused: the task judged is judged by a model: name one with --judge-model", out.getvalue())
+        self.assertIn("refused: the tasks judged and graded are judged by a model: name one with --judge-model", out.getvalue())
         self.assertEqual([c.kwargs["judge_model"] for c in ran.call_args_list], [None, "j"])
 
     def test_a_suite_of_a_person_s_tasks_is_refused_for_what_the_tasks_it_lists_need_alone(self):

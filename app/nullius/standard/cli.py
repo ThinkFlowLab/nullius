@@ -816,7 +816,7 @@ def cmd_run(a):
         refused = task_store.refused(b, a.backend, ids=ids, limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
         judged = task_store.judged(b, ids, limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
         if judged and not a.judge_model and other["_kind"] != "control":
-            refused.append(f"{judged} is judged by a model: name one with --judge-model")
+            refused.append(f"{judged}: name one with --judge-model")
         for why in refused:
             print("refused:", why)
         if refused:

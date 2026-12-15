@@ -304,7 +304,7 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
                            "choice_label": v, "label": v, "origin": "official"} for v in s["versions"]],
                 controls=[{"key": c, "label": definitions.CONTROL_LABEL[c], "source": "nullius", "from": "Each member's own check.",
                            "expect": {}, "must": ""} for c in definitions.CONTROLS if any(g["bench"] and definitions.control(g["bench"], c) for g in rows)],
-                judged=bool(judges), judge=", ".join(dict.fromkeys(j["model"] for j in judges)),
+                judged=bool(judges), judge=", ".join(dict.fromkeys(j["model"] for j in judges if j.get("model"))),
                 judge_retired=bool(retired), simulator="each member's own" if any(definitions.simulator_of(of(g), m["dataset"]) for g in rows for m in g["members"]) else "",
                 datasets=[{"id": m["id"], "label": of(g)["label"] + (f" · {label_of(g, m)}" if several(g) else ""), "summary": "",
                            "units": len(m["units"]), "judge": "", "environment": "", "subset_of": "", "controls": [], "selections": [],
@@ -1173,7 +1173,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("where", why)
     judged = task_store.judged(b, chosen, limit=limit if isinstance(limit, int) and len(targets) == 1 else None)
     if judged and not judge_model and needs_model:
-        add("model", f"Choose a model for the judge: {judged} is judged by a model.", field="judge_model")
+        add("model", f"Choose a model for the judge: {judged}.", field="judge_model")
     # a benchmark whose units boot a VM of their own (OSWorld's guest): the VM starts on the machine the
     # driver runs on, which a container cannot do, and on Boat inside a VM big enough to hold it
     if b and definitions.boots_vms(b) and backend == "container":

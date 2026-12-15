@@ -16,8 +16,8 @@ folder changed under its saved id is not run (the driver), and a ``tasks.json`` 
 ``standard.json`` names stops the run (its sha256). The first task makes the entry; the last one removed removes
 it, a dataset holding one unit at least.
 
-The page and ``nullius standard task`` call :func:`save`, :func:`delete`, :func:`read`, :func:`export` and
-:func:`example`, the page :func:`benchmarks`, :func:`listing` and :func:`file` too; the run builder's compile and
+The page and ``nullius standard task`` call :func:`save` (the page through :func:`put`), :func:`delete`,
+:func:`read`, :func:`export` and :func:`example`, the page :func:`benchmarks`, :func:`listing` and :func:`file` too; the run builder's compile and
 ``nullius standard run`` ask :func:`refused` what a choice of machine cannot run, and :func:`judged` which tasks
 need a judge."""
 from __future__ import annotations
@@ -46,6 +46,7 @@ TASKS = "tasks.json"
 EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "example")
 _NAME = re.compile(r"^[a-z][a-z0-9-]{0,29}$")              # an environment's name too (definitions._ENV_KEY)
 _WORKDIR = re.compile(r"^(?:/[A-Za-z0-9_@+-][A-Za-z0-9_.@+-]*)+$")
+_PATH = re.compile(r"^[^/\x00\\]+(?:/[^/\x00\\]+)*$")
 TAKEN_NAMES = (definitions.BASE_ENV, driver.OWN)          # the base image's and the own images' environments
 VERIFIERS = {"none": "None", "answer": "An expected answer", "command": "A command", "rubric": "A model as judge"}
 ENVIRONMENTS = {"base": "The base image", "dockerfile": "A layer on the base image", "build": "Its own Dockerfile",
@@ -322,6 +323,32 @@ def save(key: str, folders: Dict[str, str], new: Iterable[str] = ()) -> dict:
     return {"tasks": {t["name"]: t["id"] for t in written if t["name"] in folders}}
 
 
+def put(key: str, tasks: Dict[str, Dict[str, Optional[bytes]]], new: Iterable[str] = ()) -> dict:
+    """:func:`save`, of tasks given by their files, as the page sends them: ``{name: {path in its folder: its bytes,
+    or None for the saved task's own}}``."""
+    with tempfile.TemporaryDirectory(prefix="nullius-tasks-") as given:
+        folders, bad = {}, []
+        for i, (name, files) in enumerate(tasks.items()):
+            folders[name] = root = os.path.join(given, str(i))
+            os.makedirs(root)
+            for rel, data in files.items():
+                if not _PATH.fullmatch(rel) or any(s in (".", "..") for s in rel.split("/")):
+                    bad.append(f"{name}/{rel}: not a path in a task's folder")
+                    continue
+                dest = os.path.join(root, rel)
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                if data is not None:
+                    Path(dest).write_bytes(data)
+                    continue
+                try:
+                    _link(container.within(_task(key, name), rel), dest)
+                except (Refused, ValueError, OSError):
+                    bad.append(f"{name}/{rel}: not saved yet; give its content")
+        if bad:
+            raise Refused(*bad)
+        return save(key, folders, new)
+
+
 def delete(key: str, name: str) -> dict:
     """Remove a task; the last one removes the benchmark. ``{removed: the folder, when it went}``."""
     with definitions._lock(f"{catalog.BENCHMARKS}/{key}"), _said():
@@ -542,9 +569,10 @@ def _chosen(bench: dict, ids=None, limit: Optional[int] = None, shard: Optional[
 
 
 def judged(bench: dict, ids=None, limit: Optional[int] = None, shard: Optional[tuple] = None, by: str = "id") -> str:
-    """The tasks a run takes (:func:`_chosen`) that a model judges, named ("the task notes"); "" for none."""
+    """The tasks a run takes (:func:`_chosen`) that a model judges, said so ("the task notes is judged by a model");
+    "" for none."""
     names = [t["name"] for t in _chosen(bench, ids, limit, shard, by) if t["verifier"] == "rubric"]
-    return _named(names) if names else ""
+    return f"{_named(names)} {'is' if len(names) == 1 else 'are'} judged by a model" if names else ""
 
 
 def refused(bench: dict, backend: str, elsewhere: bool = False, ids=None, limit: Optional[int] = None,
