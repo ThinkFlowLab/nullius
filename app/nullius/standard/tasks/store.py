@@ -184,7 +184,7 @@ def _copy(name: str, src: str, dest: str) -> None:
             elif stat.S_ISDIR(st.st_mode):
                 os.makedirs(os.path.join(dest, rel, n))
             elif stat.S_ISREG(st.st_mode):
-                shutil.copyfile(p, os.path.join(dest, rel, n), follow_symlinks=False)
+                shutil.copy2(p, os.path.join(dest, rel, n), follow_symlinks=False)      # its mode kept: a script runs
             else:
                 bad.append(f"{where}: not a plain file; give plain files")
         dirs[:] = [n for n in dirs if not os.path.islink(os.path.join(d, n))]

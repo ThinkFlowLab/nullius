@@ -359,6 +359,7 @@ class Command(Scratch):
         self.assertEqual(files(a), files(b))
         for rel in files(a):
             self.assertTrue(os.path.isdir(os.path.join(a, rel)) or filecmp.cmp(os.path.join(a, rel), os.path.join(b, rel), shallow=False), rel)
+            self.assertEqual(os.stat(os.path.join(a, rel)).st_mode, os.stat(os.path.join(b, rel)).st_mode, rel)   # a script still runs
 
     def test_the_example_goes_in_and_out_byte_for_byte_and_show_edit_delete_say_its_files(self):
         given, out_dir = os.path.join(self.tmp, "example"), os.path.join(self.tmp, "out")
@@ -375,6 +376,14 @@ class Command(Scratch):
         self.assertEqual(kinds, {"answer", "rubric", "command"})                  # one verifier each
         self.same(given, out_dir)
         self.same(store.EXAMPLE, out_dir)
+        modes = os.path.join(self.tmp, "modes", "modes")                         # a script of data/ keeps its mode
+        shutil.copytree(os.path.join(given, "boxed"), modes)
+        Path(modes, "data", "run.sh").write_text("#!/bin/sh\n")
+        os.chmod(os.path.join(modes, "data", "run.sh"), 0o755)
+        self.assertEqual(self.cli("add", KEY, modes)[0], 0)
+        self.assertEqual(self.cli("export", KEY, "modes", os.path.join(self.tmp, "modes-out"))[0], 0)
+        self.same(os.path.dirname(modes), os.path.join(self.tmp, "modes-out"))
+        self.assertEqual(self.cli("delete", KEY, "modes")[0], 0)
         self.assertEqual(self.cli("export", KEY, "hello", out_dir)[0], 2)          # never over a folder
         self.assertEqual(self.cli("example", given)[0], 2)
         code, out, _ = self.cli("show", KEY)
