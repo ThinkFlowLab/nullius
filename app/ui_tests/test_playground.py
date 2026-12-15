@@ -265,6 +265,9 @@ class Playground(unittest.TestCase):
         for writes in ("New benchmark", "New task", "Upload files", ">Save<", "Yes, delete"):     # to read, nothing that writes
             self.assertNotIn(writes, html)
         self.assertIn('id="pg-editor" class="mono pg-editor" aria-label="File" spellcheck="false" readonly', html)
+        html = self.get("/playground?new=", environ_base={"REMOTE_ADDR": "10.0.0.2"}).get_data(as_text=True)
+        self.assertNotIn('id="pg-key"', html)                                 # no new benchmark away from the host
+        self.assertIn(f'<span class="muted mono pg-grow">{KEY}</span>', html)
         self.assertEqual(self.page("/playground")[1]["example"], {})          # nothing to save it with
 
 

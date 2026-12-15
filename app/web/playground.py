@@ -73,11 +73,11 @@ def _page(key: str, new: bool = False, status: int = 200):
 
 @app.get("/playground")
 def playground():
-    """?benchmark=KEY, ?new for a benchmark of a new key. A benchmark that is not there opens the Playground at what
-    is, and says so. Asked for JSON (the page's Run, before it lists the ticked tasks' ids): {tasks: [{name, id}]},
+    """?benchmark=KEY, ?new for a benchmark of a new key (on the application host only: away from it nothing is
+    made). A benchmark that is not there opens the Playground at what is, and says so. Asked for JSON (the page's Run, before it lists the ticked tasks' ids): {tasks: [{name, id}]},
     the benchmark's now, none for one there is not."""
     mine = [b["key"] for b in store.benchmarks()]
-    new = "new" in request.args
+    new = "new" in request.args and shared._local_client()
     key = request.args.get("benchmark") or (mine[0] if mine else DEFAULT)
     if request.accept_mimetypes.best == "application/json":
         return jsonify(tasks=_named(store.read(key)["tasks"]) if key in mine else [])
