@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import ExitStack
 from html import unescape
@@ -441,22 +442,34 @@ class DurationTwins(unittest.TestCase):
 
 class DateTwins(unittest.TestCase):
     """A date reads the same wherever it is drawn: the ``dt`` filter on a datetime, ``when`` on a stamp, and the
-    scripts' ``nulliusWhen`` (``parse.when``), in the zone the stamp was written in."""
-    STAMPS = ("2026-11-26T13:23:54.500000+00:00", "2026-12-05T18:00:00Z", "2026-11-23T18:57:09", "2026-12-02", "")
+    scripts' ``nulliusWhen`` (``parse.when``), in local time naming its zone; a stamp with no zone is UTC."""
+    STAMPS = ("2026-11-26T13:23:54.500000+00:00", "2026-12-05T18:00:00Z", "2026-11-23T18:57:09", "2026-07-02 08:05:00+02:00",
+              "2026-12-02", "")
+    SHOWN = ["2026-11-26 14:23 CET", "2026-12-05 19:00 CET", "2026-11-23 19:57 CET", "2026-07-02 08:05 CEST", "2026-12-02", ""]
+
+    def setUp(self):
+        zone = patch.dict(os.environ, {"TZ": "Europe/Paris"})
+        zone.start()
+        self.addCleanup(time.tzset)
+        self.addCleanup(zone.stop)
+        time.tzset()
 
     def test_pages_commands_and_scripts_print_one_date_form(self):
         f = web.app.jinja_env.filters
-        self.assertEqual([f["when"](s) for s in self.STAMPS],
-                         ["2026-11-26 13:23", "2026-12-05 18:00", "2026-11-23 18:57", "2026-12-02", ""])
-        self.assertEqual(f["dt"](parse._iso(self.STAMPS[0])), "2026-11-26 13:23")
-        self.assertEqual((f["day"](self.STAMPS[1]), f["dt"](None)), ("2026-12-05", NO_VALUE))
+        self.assertEqual([parse.when(s) for s in self.STAMPS], self.SHOWN)
+        self.assertEqual([unescape(re.sub(r"<[^>]+>", "", f["when"](s))) for s in self.STAMPS], self.SHOWN)
+        self.assertEqual(f["dt"](parse._iso(self.STAMPS[0])), '<time datetime="2026-11-26T13:23:54Z">2026-11-26 14:23 CET</time>')
+        self.assertEqual((f["day"](self.STAMPS[1]), f["day"](self.STAMPS[3]), f["dt"](None)), ("2026-12-05", "2026-07-02", NO_VALUE))
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not installed")
         program = ("globalThis.window = globalThis; require(" + json.dumps(str(APP_DIR / "static" / "when.js")) + ");"
                    "process.stdout.write(JSON.stringify(" + json.dumps(self.STAMPS) + ".map(nulliusWhen)))")
-        drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
-        self.assertEqual(drawn, [parse.when(s) for s in self.STAMPS])
+        for zone, shown in (("Europe/Paris", self.SHOWN), ("America/Sao_Paulo", None), ("UTC", None)):
+            with self.subTest(zone=zone), patch.dict(os.environ, {"TZ": zone}):
+                time.tzset()
+                drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+                self.assertEqual(drawn, shown or [parse.when(s) for s in self.STAMPS])
 
 
 class CountAndSizeTwins(unittest.TestCase):

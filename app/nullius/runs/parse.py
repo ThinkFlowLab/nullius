@@ -332,17 +332,29 @@ def lasted(seconds: float) -> str:
             else f"{ns / 1e9:.2f}s" if ns < 59.995e9 else took(ns / 1e9))
 
 
-def when(value) -> str:
-    """A date and time as pages and commands print it, to the minute: "2026-12-10 16:58", in the zone it was written
-    in; a stamp that is a date alone stays one. The scripts' twin is ``nulliusWhen`` in ``static/when.js``."""
+def instant(value) -> datetime | None:
+    """A stamp as an aware datetime: a datetime or ISO 8601 text, UTC when it names no zone (stored times are UTC);
+    None for a date alone or what is no time."""
     if isinstance(value, datetime):
-        return value.strftime("%Y-%m-%d %H:%M")
-    return str(value or "")[:16].replace("T", " ")
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+    return _iso(value) if isinstance(value, str) and len(value) > 10 else None
+
+
+def when(value) -> str:
+    """A date and time as pages and commands print it, to the minute, in this machine's zone and naming it:
+    "2026-12-10 17:58 CET"; a stamp that is a date alone stays one. The scripts' twin is ``nulliusWhen`` in
+    ``static/when.js``, in the browser's zone."""
+    at = instant(value)
+    if at is None:
+        return str(value or "")[:16].replace("T", " ")
+    return at.astimezone().strftime("%Y-%m-%d %H:%M %Z")
 
 
 def day(value) -> str:
-    """A date alone as pages and commands print it: "2026-12-10"."""
-    return when(value)[:10]
+    """A date alone as pages and commands print it: "2026-12-10", the date the stamp was written with."""
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d")
+    return str(value or "")[:10]
 
 
 def _latency(said) -> dict:

@@ -10,6 +10,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from nullius.runs import parse
+
 BUILDER = Path(__file__).resolve().parents[1] / "static" / "builder" / "command-builder.js"
 OLD = {"nullius.recipes.v1": json.dumps([{"id": "harbor:a", "recipe": {"name": "a"}}]),
        "nullius.recipes.v1.ws": json.dumps([{"id": "harbor:b", "recipe": {"name": "b"}}, {"broken": 1}]),
@@ -81,7 +83,7 @@ class RecipeStoreScript(unittest.TestCase):
                               "const row=local=>savedList({saved,local,why:'Only here.',esc,button,state});"
                               "process.stdout.write(JSON.stringify([row(true),row(false),savedList({saved:[],local:false,why:'',esc,button,state})]));")
         here, there, empty = out
-        self.assertIn("harbor · 2026-11-17 00:00", here)                         # saved, as the Recipes page dates it
+        self.assertIn(f"harbor · {parse.when('2026-11-17T00:00:00Z')}", here)    # saved, as the Recipes page dates it
         self.assertIn('<button data-ask="0123456789abcdef">Delete</button>', here)   # it asks first: the question's button deletes
         self.assertNotIn("data-delete", here)
         self.assertIn('<button aria-disabled="true" title="Only here.">Delete</button>', there)
