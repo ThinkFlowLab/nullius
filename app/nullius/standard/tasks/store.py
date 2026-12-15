@@ -192,15 +192,20 @@ def _copy(name: str, src: str, dest: str) -> None:
         raise Refused(*bad)
 
 
+def _misnamed(name: str) -> List[str]:
+    """What is wrong with a task's name, which is a folder of the entry: nothing is copied under a name refused."""
+    if not _NAME.fullmatch(name):
+        return [f"{name}: a task's name is lower case letters, digits and dashes, starting with a letter, at most 30"]
+    if name in TAKEN_NAMES:
+        return [f"{name}: the standard's word for an environment; choose another name"]
+    return []
+
+
 def checked(name: str, folder: str) -> tuple:
     """(the task's index record, what is wrong with its folder, one line each as :class:`Refused` says them) of the
     folder ``folder``, a copy that holds plain files only (:func:`_copy`). The record's ``image`` is as given: a tag
     is read as its digest by :func:`save`."""
-    bad = []
-    if not _NAME.fullmatch(name):
-        bad.append(f"{name}: a task's name is lower case letters, digits and dashes, starting with a letter, at most 30")
-    elif name in TAKEN_NAMES:
-        bad.append(f"{name}: the standard's word for an environment; choose another name")
+    bad = _misnamed(name)
     here = set(os.listdir(folder))
     for n in sorted(here - set(LAYOUT) - {"data"}):
         bad.append(f"{name}/{n}: not a file of a task; move it into data/, or remove it")
@@ -293,7 +298,8 @@ def save(key: str, folders: Dict[str, str], new: Iterable[str] = ()) -> dict:
         _sweep(key)
         doc = _doc(folder)
         names = [t["name"] for t in doc["tasks"]]
-        bad = [f"{n}: {key} has a task {n} already; edit it" for n in folders if n in new and n in names]
+        bad = [line for n in folders for line in _misnamed(n)]
+        bad += [f"{n}: {key} has a task {n} already; edit it" for n in folders if n in new and n in names]
         if bad:
             raise Refused(*bad)
         gone = [n for n in folders if n not in new and n not in names]
@@ -336,9 +342,13 @@ def put(key: str, tasks: Dict[str, Dict[str, Optional[bytes]]], new: Iterable[st
                     bad.append(f"{name}/{rel}: not a path in a task's folder")
                     continue
                 dest = os.path.join(root, rel)
-                os.makedirs(os.path.dirname(dest), exist_ok=True)
-                if data is not None:
-                    Path(dest).write_bytes(data)
+                try:
+                    os.makedirs(os.path.dirname(dest), exist_ok=True)
+                    if data is not None:
+                        Path(dest).write_bytes(data)
+                        continue
+                except OSError as e:                     # a file and a folder of one name, a name too long
+                    bad.append(f"{name}/{rel}: cannot be written ({e.strerror or e}); rename it")
                     continue
                 try:
                     _link(container.within(_task(key, name), rel), dest)

@@ -141,6 +141,24 @@ class Store(Scratch):
         self.assertEqual(sorted(p.relative_to(self.here).as_posix() for p in Path(self.here).rglob("*")), before)
         self.assertEqual([n for n in os.listdir(os.path.dirname(self.here))], [KEY])
 
+    def test_a_name_that_is_not_a_task_s_copies_nothing_anywhere(self):
+        root = self.folder("given", {"answer.txt": "a"})
+        for name in ("../../../../escaped", os.path.join(self.tmp, "abs-escaped"), "../" + KEY):
+            with self.subTest(name), self.assertRaisesRegex(store.Refused, "a task's name is lower case"):
+                store.save(KEY, {name: root}, new={name})
+            with self.subTest(name), self.assertRaisesRegex(store.Refused, "a task's name is lower case"):
+                store.put(KEY, {name: {"instruction.md": b"x", "standard.json": b"{}"}}, new={name})
+        self.assertEqual(set(os.listdir(self.tmp)) - {"given", "home", "catalogue"}, set())
+        self.assertEqual(os.listdir(os.path.join(self.cat, "benchmarks")) if os.path.isdir(self.cat) else [], [])
+
+    def test_a_file_and_a_folder_of_one_name_or_a_name_too_long_are_refused_under_the_file(self):
+        for files, line in (({"data": b"x", "data/a.txt": b"a"}, "t/data/a.txt: cannot be written"),
+                            ({"data/a.txt": b"a", "data": b"x"}, "t/data: cannot be written"),
+                            ({"data/" + "a" * 300: b"a"}, f"t/data/{'a' * 300}: cannot be written")):
+            with self.subTest(line), self.assertRaises(store.Refused) as said:
+                store.put(KEY, {"t": {"instruction.md": b"x", **files}}, new={"t"})
+            self.assertTrue(any(x.startswith(line) for x in said.exception.lines), said.exception.lines)
+
     def test_a_removed_task_takes_its_folder_and_the_last_removes_the_benchmark(self):
         self.add("one", {"data/a.txt": "a", "Dockerfile": "RUN true\n"})
         self.add("two")
