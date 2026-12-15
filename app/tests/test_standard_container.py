@@ -163,6 +163,42 @@ class EngineTest(unittest.TestCase):
             self.assertEqual(container.unusable(), "podman info did not answer in 30 s")
 
 
+class RelayHostTest(unittest.TestCase):
+    def route(self, rows, *, inside=True):
+        def docker(args, **kwargs):
+            if args[0] == "port":
+                self.assertEqual(args, ["port", "unit-relay", "8080/tcp"])
+                return subprocess.CompletedProcess([], 0, "127.0.0.1:40537")
+            self.assertEqual(args[:2], ["container", "inspect"])
+            self.assertEqual(args[-2:], ["abcdef012345", "unit-relay"])
+            return subprocess.CompletedProcess([], 0 if rows else 1, rows)
+
+        with mock.patch.object(container.socket, "gethostname", return_value="abcdef012345"), \
+                mock.patch.object(container.os.path, "isfile", return_value=inside), \
+                mock.patch.object(container, "podman", return_value=False), \
+                mock.patch.object(container, "_docker", side_effect=docker) as run:
+            host = container.relay_host("unit-relay")
+            if not inside:
+                self.assertEqual(run.call_count, 1)
+            return host
+
+    def test_shared_bridge_uses_this_units_relay(self):
+        self.assertEqual(self.route("abcdef012345678 net 172.17.0.35\nother net 172.17.0.3"),
+                         "http://172.17.0.3:8080")
+
+    def test_host_and_unrelated_networks_keep_the_published_port(self):
+        self.assertEqual(self.route("", inside=False), "http://127.0.0.1:40537")
+        for rows in ("", "abcdef012345678\nother net 172.17.0.3",
+                     "abcdef012345678 net 172.17.0.35\nother different 172.17.0.3",
+                     "other net 172.17.0.35\nrelay net 172.17.0.3"):
+            self.assertEqual(self.route(rows), "http://127.0.0.1:40537")
+
+    def test_bad_address_is_never_used(self):
+        for ip in ("127.0.0.1", "0.0.0.0", "224.1.1.1", "example.com"):
+            with self.assertRaises(container.Unavailable):
+                self.route("abcdef012345678 net 172.17.0.35\nother net " + ip)
+
+
 class ArgvTest(unittest.TestCase):
     def setUp(self):
         self.enterContext(mock.patch.object(container, "_security", ""))      # a default rootful docker, never asked

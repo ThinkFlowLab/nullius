@@ -740,6 +740,28 @@ def install_argv(image: str, where: str, cmd: List[str], env: Optional[dict] = N
             *[w for k in INSTALL_KEEP if k in os.environ for w in ("-e", k)], image] + list(cmd)
 
 
+def relay_host(name: str) -> str:
+    """The driver's route to its relay. A sibling on the same Docker bridge
+    can reach the relay directly. The published port belongs to the host."""
+    here = socket.gethostname()
+    if os.path.isfile("/.dockerenv") and re.fullmatch(r"[0-9a-f]{12}", here) and not podman():
+        fmt = "{{.Id}} {{with .NetworkSettings.Networks.bridge}}{{.NetworkID}} {{.IPAddress}}{{end}}"
+        pair = _docker(["container", "inspect", "-f", fmt, here, name], check=False)
+        rows = [line.split() for line in pair.stdout.splitlines()]
+        if not pair.returncode and len(rows) == 2 and all(len(row) == 3 for row in rows):
+            runner, relay = rows
+            if runner[0].startswith(here) and runner[1] == relay[1]:
+                try:
+                    address = ipaddress.IPv4Address(relay[2])
+                except ipaddress.AddressValueError as exc:
+                    raise Unavailable("invalid relay address on the Docker bridge") from exc
+                if address.is_loopback or address.is_unspecified or address.is_multicast:
+                    raise Unavailable("invalid relay address on the Docker bridge")
+                return f"http://{address}:{RELAY_PORT}"
+    port = _docker(["port", name, f"{RELAY_PORT}/tcp"]).stdout.strip().splitlines()[0]
+    return "http://" + port.replace("0.0.0.0", "127.0.0.1")
+
+
 def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_file: str, base: str,
                model: Optional[str], routes: Dict[str, str], prices: Optional[dict] = None, side_models=(),
                key_header: str = "authorization", hosts: Optional[Dict[str, str]] = None,
@@ -1178,8 +1200,7 @@ class Unit:
             _docker(["network", "connect", "--alias", RELAY_ALIAS, self.names["network"], self.names["relay"]])
             self._wait(self.names["relay"], "the relay's container")
             self._forget_key()
-            port = _docker(["port", self.names["relay"], f"{RELAY_PORT}/tcp"]).stdout.strip().splitlines()[0]
-            self.host = "http://" + port.replace("0.0.0.0", "127.0.0.1")
+            self.host = relay_host(self.names["relay"])
             self.reach = {}
             for i, address in enumerate(self.servers, 1):
                 self.reach[address] = self._forward(i, address)
