@@ -169,9 +169,9 @@ class Icons(unittest.TestCase):
     def test_each_meaning_has_its_own_symbol_and_no_glyph_stands_for_one(self):
         """One icon, one meaning (ui.md): each place names the symbol of its own meaning, and no text glyph is an icon."""
         places = [  # (file, the markup around the icon: it names this symbol, never a neighbour's)
+            # The Leaderboard medals stay drawn by board.js: an illustration, not a symbol with a meaning (owner's call).
             ("templates/runs/index.html", r'id="density-btn"[^>]*><svg class="ic" aria-hidden="true"><use href="#i-density"/>'),
             ("templates/traces/trial.html", r'class="wf-zoom"[^>]*\n[^>]*><svg class="ic" aria-hidden="true"><use href="#i-zoom"/>'),
-            ("static/leaderboard/board.js", r"class:'ic ic-xl','aria-hidden':'true'\}\);icon\.append\(svg\('use',\{href:'#i-medal'\}\)\)"),
             ("templates/workspaces/workspaces.html", r'aria-label="Open"><title>Open</title><use href="#i-workspace-open"/>'),
             ("templates/base.html", r'id="rail-open"[^>]*>\s*<svg class="ic"><use href="#i-sidebar-left-expand"/>'),
             ("templates/base.html", r'id="onb-open"[^>]*><svg class="ic"><use href="#i-signpost"/>'),

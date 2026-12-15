@@ -177,12 +177,15 @@
 .lb-ev-table tfoot td { border-bottom: 0; padding-top: 10px; color: var(--accent); font-weight: 600; }
 
 /* medals */
-.lb-medal { position: relative; display: inline-block; vertical-align: middle; color: var(--lb-medal-gold); }
-.lb-medal svg { display: block; }
-.lb-medal-n { position: absolute; left: 50%; top: 43.75%; transform: translate(-50%, -50%); }
+.lb-medal { display: inline-block; width: 30px; height: 36px; vertical-align: middle; color: var(--lb-medal-gold); }
+.lb-medal svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.lb-medal text { font-family: var(--sans); }
 .lb-medal-2 { color: var(--lb-medal-silver); }.lb-medal-3 { color: var(--lb-medal-bronze); }.lb-medal-4 { color: var(--lb-medal-chocolate); }
-/* hovering a row makes its medal glow in its metal's colour */
-tr:hover .lb-medal svg { animation: lb-glow .9s ease-in-out; }
+/* hovering a row grows its wreath again leaf by leaf, then the disc glows in its metal's colour */
+.lb-medal .lb-leaf { transform-box: fill-box; transform-origin: center; }
+tr:hover .lb-medal .lb-leaf { animation: lb-leaf .42s cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i) * 45ms); }
+tr:hover .lb-medal .lb-disc { animation: lb-glow .9s ease-in-out .25s; }
+@keyframes lb-leaf { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes lb-glow { 50% { filter: drop-shadow(0 0 3px currentColor); } }
 :root { --lb-medal-gold: #e8c85a; --lb-medal-silver: #c0c5cf; --lb-medal-bronze: #dca475; --lb-medal-chocolate: #b88568; }
 :root[data-theme="light"] { --lb-medal-gold: #906500; --lb-medal-silver: #687282; --lb-medal-bronze: #975525; --lb-medal-chocolate: #633f2d; }

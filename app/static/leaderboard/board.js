@@ -176,9 +176,27 @@
     if (rank > 4) return document.createTextNode(String(rank));
     const names=['gold','silver','bronze','chocolate'];
     const span=element('span',null,{class:`lb-medal lb-medal-${rank}`,role:'img','aria-label':`Rank ${rank}, ${names[rank-1]}`});
-    /* the medal's colour is its metal's token (leaderboard.css); the rank sits on its disc */
-    const icon=svg('svg',{class:'ic ic-xl','aria-hidden':'true'});icon.append(svg('use',{href:'#i-medal'}));
-    span.append(icon,element('strong',String(rank),{class:'lb-medal-n small'}));return span;
+    span.append(laurel(rank));return span;
+  }
+  /* a laurel medal: the rank on a struck disc inside a wreath of eight leaves; the 4th, chocolate, has a bite out of
+     its upper right and two crumbs. Its colours are its metal's own, the same in both themes. */
+  const METAL={1:['#fff1b8','#e8c24a','#9a6b12','#4a3205'],2:['#ffffff','#dde3ea','#8f9aa6','#232a31'],3:['#ffd9b5','#d68a4c','#8a4a1c','#3a1d08'],4:['#a8714c','#6e4027','#3e2112','#f4dcc6']};
+  let medals=0;
+  function laurel(rank) {
+    const [light,mid,dark,ink]=METAL[rank], id=`lb-medal-${++medals}`, plot=svg('svg',{'aria-hidden':'true',viewBox:'0 0 40 48'}), defs=svg('defs');
+    const shade=svg('radialGradient',{id:id+'-disc',cx:'35%',cy:'30%',r:'80%'});
+    [[0,light],[.55,mid],[1,dark]].forEach(([at,color])=>shade.append(svg('stop',{offset:at,'stop-color':color})));defs.append(shade);
+    const body=svg('g');
+    if(rank===4){const mask=svg('mask',{id:id+'-bite'});mask.append(svg('rect',{x:-10,y:-10,width:60,height:68,fill:'#fff'}),svg('circle',{cx:31,cy:15,r:4}),svg('circle',{cx:34.6,cy:20,r:3.7}),svg('circle',{cx:26.8,cy:12,r:2.4}));defs.append(mask);body.setAttribute('mask',`url(#${id}-bite)`);}
+    for(const side of [-1,1])for(let i=0;i<4;i++){
+      const deg=124+i*30,a=deg*Math.PI/180,x=20+Math.cos(a)*15.6,y=25+Math.sin(a)*15.6;
+      const leaf=svg('g',{transform:`translate(${(side<0?x:40-x).toFixed(1)} ${y.toFixed(1)}) rotate(${side<0?deg+110:-(deg+110)})`});
+      const blade=svg('ellipse',{class:'lb-leaf',cx:0,cy:0,rx:2.9,ry:5.2,fill:i%2?mid:dark});blade.style.setProperty('--i',i);leaf.append(blade);body.append(leaf);
+    }
+    body.append(svg('circle',{class:'lb-disc',cx:20,cy:25,r:12,'stroke-width':1.4,fill:`url(#${id}-disc)`,stroke:dark}));
+    plot.append(defs,body,svg('path',{d:'M14 41l6-3 6 3',fill:'none',stroke:dark,'stroke-width':1.6,'stroke-linecap':'round'}),svg('text',{x:20,y:30.6,'text-anchor':'middle','font-size':16,'font-weight':800,fill:ink},rank));
+    if(rank===4)plot.append(svg('circle',{cx:36,cy:26,r:1,fill:mid}),svg('circle',{cx:33.8,cy:29.4,r:.75,fill:mid}));
+    return plot;
   }
   /* a score's chip: one blue whose perceived lightness moves in even steps from 50% to 100%, so every point of
      score is the same step of shade; at or below 50% it is the darkest */
