@@ -168,7 +168,7 @@ def size(files: int, n: int) -> str:
 def _copy(name: str, src: str, dest: str) -> None:
     """Copy the folder ``src`` to ``dest``, following no link: a link or a special file in it is refused, said by
     its path in the task (``NAME/data/x``)."""
-    if os.path.islink(src) or not os.path.isdir(src):
+    if os.path.islink(src.rstrip(os.sep) or src) or not os.path.isdir(src):      # "link/" a link too
         raise Refused(f"{name}: {src} is not a folder")
     os.makedirs(dest)
     def unread(e: OSError):

@@ -204,8 +204,9 @@ class Store(Scratch):
             store.save(KEY, {"look": root}, new={"look"})
         self.assertEqual(said.exception.lines, ["look/data/link: a link; give plain files", "look/data/sub/pipe: not a plain file; give plain files"])
         os.symlink(root, os.path.join(self.tmp, "linked"))
-        with self.assertRaisesRegex(store.Refused, "is not a folder"):
-            store.save(KEY, {"look": os.path.join(self.tmp, "linked")}, new={"look"})
+        for spelled in ("linked", "linked/"):                                      # a trailing slash follows no link either
+            with self.subTest(spelled), self.assertRaisesRegex(store.Refused, "is not a folder"):
+                store.save(KEY, {"look": os.path.join(self.tmp, spelled)}, new={"look"})
         self.assertEqual(sorted(p.relative_to(self.here).as_posix() for p in Path(self.here).rglob("*")), before)
         self.assertEqual([n for n in os.listdir(os.path.dirname(self.here))], [KEY])
 
