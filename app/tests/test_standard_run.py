@@ -789,6 +789,30 @@ class RunTest(unittest.TestCase):
         trial = [d for d in os.listdir(job_dir) if d.startswith("good__")][0]
         self.assertTrue(os.path.isdir(os.path.join(job_dir, trial, "workspace", ".git")))
 
+    def test_unfinished_request_at_shutdown_has_only_a_pending_receipt(self):
+        """Simulate a process exiting before its upstream can return a terminal row."""
+        from nullius.standard.calls import relay
+        original = relay.pending_calls
+
+        def stopped(directory, tag, calls):
+            if calls:
+                with open(os.path.join(directory, tag + ".orphan.inflight"), "w") as f:
+                    json.dump({"call_id": "orphan", "t0": calls[0]["t0"] + 0.01}, f)
+            return original(directory, tag, calls)
+
+        with mock.patch.object(relay, "pending_calls", side_effect=stopped):
+            job_dir = self.go("fakebench", "fake", dataset="responding")
+        unit = next(d for d in os.listdir(job_dir) if d.startswith("model__"))
+        agent = os.path.join(job_dir, unit, "agent")
+        with open(os.path.join(agent, "pending-calls.jsonl")) as f:
+            pending = json.load(f)
+        self.assertEqual((pending["call_id"], pending["outcome"]), ("orphan", "unknown"))
+        with open(os.path.join(agent, "calls.jsonl")) as f:
+            self.assertEqual(len(f.readlines()), 1)
+        with open(os.path.join(job_dir, unit, "result.json")) as f:
+            self.assertEqual(json.load(f)["agent_result"]["n_input_tokens"], 11)
+        self.assert_no_key(job_dir)
+
     def test_the_agent_gets_the_relay_and_a_placeholder_never_the_key(self):
         job_dir = self.go("fakebench", "fake", dataset="responding")
         trial = [d for d in os.listdir(job_dir) if d.startswith("model__")][0]

@@ -75,6 +75,15 @@ class Upstream(BaseHTTPRequestHandler):
         mode = body.get("mode")
         if mode in ("slow", "hang"):
             time.sleep(0.5 if mode == "slow" else 10)
+        if mode == "progress-test":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            self.wfile.write(CHAT_SSE[:8])
+            self.wfile.flush()
+            self.server.finish_progress.wait(10)
+            self.wfile.write(CHAT_SSE[8:])
+            return
         if mode == "429":
             self.reply(429, b'{"error":{"message":"Rate limit reached"}}', "application/json")
         elif mode == "unsupported-native-tools":
@@ -288,9 +297,34 @@ class RelayTest(unittest.TestCase):
         self.post("ut", "/chat/completions", {"model": "m", "mode": "429", "messages": []})
         self.assertNotIn("ttft", self.relay.calls("ut")[-1])        # no reply at all
 
+    def test_inflight_evidence_is_visible_before_the_completed_call(self):
+        tag = "progress1"
+        self.up.finish_progress = threading.Event()
+        req = urllib.request.Request(self.relay.url(tag) + "/chat/completions",
+                                     data=json.dumps({"model": "m", "mode": "progress-test", "stream": True}).encode())
+        def evidence():
+            return [json.loads(line) for line in relay.pending_calls(self.tmp, tag, self.relay.calls(tag)).splitlines()]
+
+        with urllib.request.urlopen(req, timeout=10) as response:
+            try:
+                self.assertEqual(response.read(8), CHAT_SSE[:8])
+                self.assertEqual(self.relay.calls(tag), [])
+                events = evidence()
+                self.assertEqual(len(events), 1)
+                self.assertEqual(events[0]["outcome"], "unknown")
+                self.assertGreaterEqual(events[0]["elapsed"], 0)
+                self.assertEqual(set(events[0]), {"call_id", "t0", "elapsed", "outcome"})
+                self.assertEqual(relay.pending_calls(self.tmp, tag, events), "")
+            finally:
+                self.up.finish_progress.set()
+            self.assertEqual(response.read(), CHAT_SSE[8:])
+        self.assertEqual(evidence(), [])
+        self.assertEqual([c["t0"] for c in self.relay.calls(tag)], [events[0]["t0"]])
+
     def test_a_stream_cut_off_after_its_headers_is_a_failed_call(self):
         for mode in ("cut", "short"):
             self.post("u" + mode, "/chat/completions", {"model": "m", "stream": True, "mode": mode, "messages": []})
+            self.assertEqual(relay.pending_calls(self.tmp, "u" + mode, self.relay.calls("u" + mode)), "")
             rec = self.relay.calls("u" + mode)[-1]
             self.assertEqual(rec["status"], 502)
             self.assertIn("cut off", rec["error"])

@@ -142,6 +142,9 @@
           }
         }
       }
+    },
+    "main-evaluation-v1": {
+      "proven": {}
     }
   }
 }

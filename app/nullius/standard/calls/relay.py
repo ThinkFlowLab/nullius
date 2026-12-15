@@ -81,6 +81,7 @@ import hashlib
 import http.client
 import json
 import os
+import uuid
 import re
 import select
 import socket
@@ -1487,6 +1488,9 @@ class Relay:
                 self._refuse(h, tag, rest, req, asked, why, by, number=number)
                 return
         t0 = time.time()
+        marker = None
+        call_id = uuid.uuid4().hex if agent_route(tag) and h.command == "POST" and not retrieval else None
+
         conn, r, back, body = None, None, [], b""
         marks: List[tuple] = []                  # a streamed reply's reads: (the bytes read by its end, when), for its latency
         headers_at = None                        # when the reply's headers came
@@ -1497,6 +1501,12 @@ class Relay:
             # a Responses reply names its provider in the routing facts alone; a Messages reply names it of itself
             facts = bool(pinned) and up.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
             sent_headers = self._headers(h.headers, tag, facts, bool(gemini))
+            if call_id:
+                marker = os.path.join(self.dir, f"{tag}.{call_id}.inflight")
+                try:
+                    ondisk.write_whole(marker, json.dumps(dict(call_id=call_id, t0=t0)))
+                except OSError:
+                    pass  # Evidence must never prevent forwarding.
             conn, r = pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
             headers_at = time.time()
             status, kind, back = r.status, r.getheader("Content-Type") or "application/json", returned(r.headers)
@@ -1639,6 +1649,11 @@ class Relay:
             with self.lock:
                 with open(os.path.join(self.dir, tag + ".jsonl"), "a") as f:
                     f.write(json.dumps(exchange_store._cut_key(rec, self.exchanges.keys) if self.exchanges else rec) + "\n")
+                if marker:
+                    try:
+                        os.unlink(marker)
+                    except OSError:
+                        pass  # A terminal row also supersedes a leftover marker.
                 if not side and not self.models.get(tag) and overflowed(rec):
                     with open(os.path.join(self.dir, STOP), "a") as f:
                         f.write(OVERFLOW + "\n")
@@ -1827,6 +1842,25 @@ class Relay:
                 self.landed.wait_for(lambda: not self.flying, 5)
         for p in pools:
             p.close()
+
+
+def pending_calls(directory: str, tag: str, calls: list) -> str:
+    """Only requests still unaccounted for at the trial boundary. No usage or outcome is inferred."""
+    import glob
+
+    done = {row.get("t0") for row in calls}
+    now = time.time()
+    rows = []
+    for path in sorted(glob.glob(glob.escape(os.path.join(directory, tag)) + ".*.inflight")):
+        try:
+            with open(path, encoding="ascii") as f:
+                row = json.load(f)
+            if row["t0"] not in done:
+                rows.append(json.dumps(dict(call_id=row["call_id"], t0=row["t0"],
+                                            elapsed=max(0, now - row["t0"]), outcome="unknown")))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return "".join(line + "\n" for line in rows)
 
 
 def agent_route(tag: str) -> bool:
