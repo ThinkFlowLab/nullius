@@ -30,7 +30,7 @@ A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a
 | `agent.tools/v1` | The agent calls the tools of the MCP servers given to its session | Two basic checks, three skills ([the tools kit](#the-tools-kit)) |
 | `agent.conversation/v1` | Several prompts in one session, the earlier turns remembered | Turn 2 asks for what turn 1 said |
 | `agent.search/v1` | Search an HTTP collection with the agent's own tools, retrieve a source and answer with evidence | Find a source, choose the current one, follow a reference (3 checks) |
-| `agent.browser/v1` | A browser, through an MCP server Nullius starts | Defined; its kit comes with the first browser benchmark |
+| `agent.browser/v1` | A browser Nullius starts for the session, given to it as [the tools of one MCP server](ports/agent-browser-v1.md), the agent a client alone | Five basic checks, four skills on a small website ([the kit](ports/agent-browser-v1.md#the-kit)) |
 | `agent.computer/v1` | A desktop seen in screenshots and driven by mouse and keyboard actions, through [the tools of an MCP server the benchmark's runner serves](ports/agent-computer-v1.md) | Four basic checks, five skills on a small desktop in a container ([the kit](ports/agent-computer-v1.md#the-kit)) |
 | `cap.memory/v1` | `add {session}` then `recall {question, date}` → `{memory}`; a session is `{id, date, turns: [{role, text}], text}`; `date`, when the question is asked, only when the benchmark has one | Recall a place and an exact name among distractors (2 checks); nothing it stores is a credential |
 

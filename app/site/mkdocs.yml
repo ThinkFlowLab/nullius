@@ -130,6 +130,7 @@ nav:
   - Reference:
       - Interfaces:
           - The standard: standard.md
+          - The browser port: ports/agent-browser-v1.md
           - The computer port: ports/agent-computer-v1.md
       - Examples:
           - Harbor benchmark entry: examples/new-benchmark/README.md
