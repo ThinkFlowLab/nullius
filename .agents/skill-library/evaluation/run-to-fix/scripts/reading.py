@@ -198,6 +198,6 @@ def cmd_read(args: argparse.Namespace) -> None:
     for line in leftout.summary(left, rows):
         print(line)
     print(f"eval info: {args.eval_info}"
-          + (": no script reads the output of the check beyond the reward, which --rewards governs" if hidden else "")
+          + (": no script reads the output of the check beyond the reward, whose trials.csv column --rewards governs" if hidden else "")
           + f"; rewards: {args.rewards}")
     print(f"wrote {round_dir}: input.json, health.txt, metrics.json, {LEFT_OUT}")

@@ -262,7 +262,7 @@ These follow `run-analysis`, with what the loop adds.
   task the benchmark may have wrong goes to `/find-flawed-tasks`.
 - **The answers stay here.** A fix changes how the agent works on any task. In both modes of eval info, no fix, no
   test of stage 3 and nothing the test records holds a value, a name or a text that one task's check expects. With
-  eval info hidden, the loop reads no verifier output beyond the trial's reward, which `--rewards` governs, and you
+  eval info hidden, the loop reads no verifier output beyond the trial's reward, whose `trials.csv` column `--rewards` governs, and you
   open no `verifier/` folder. With eval info allowed, you may read the verifier output to group failures and to
   understand them.
 - **The person decides.** Never start a written command, pick a size or keep a candidate for the person. `answer`,

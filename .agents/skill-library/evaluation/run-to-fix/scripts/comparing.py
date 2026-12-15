@@ -18,7 +18,7 @@ from stats import binomial_two_sided, fisher_two_sided, verdict
 from trials import TrialRow, solved_tasks, trial_dirs
 
 TARGET_TRIALS = 3
-PRINTED_WON_TASKS = 15
+PRINTED_TASKS = 15
 REPORT_NOT_READ = "this version does not read the agent's report in the new run"
 GROUP_MIN_TRIALS = 3
 
@@ -114,17 +114,21 @@ def won_and_lost(before: List[TrialRow], new: List[TrialRow], predictions: List[
 
 
 def won_and_lost_line(record: dict) -> str:
-    """The one line `compare` prints for the names of the won and the lost tasks: the first PRINTED_WON_TASKS won
-    tasks and a count of the rest, where result.json holds them all."""
+    """The one line `compare` prints for the names of the won and the lost tasks: the first PRINTED_TASKS of each
+    list and a count of the rest, where result.json holds them all."""
     shown = []
-    for task in record["won"][:PRINTED_WON_TASKS]:
+    for task in record["won"][:PRINTED_TASKS]:
         who = record["predicted"].get(task) or []
         inside = ", ".join(f"{c['candidate']}: {c['cause']}" for c in who) or "no prediction named it"
         shown.append(f"{task} ({inside})")
     rest = len(record["won"]) - len(shown)
     if rest:
         shown.append(f"and {rest} more")
-    return (f"won tasks: {'; '.join(shown) or 'none'}; lost tasks: {', '.join(record['lost']) or 'none'}; "
+    lost = record["lost"][:PRINTED_TASKS]
+    lost_rest = len(record["lost"]) - len(lost)
+    if lost_rest:
+        lost = lost + [f"and {lost_rest} more"]
+    return (f"won tasks: {'; '.join(shown) or 'none'}; lost tasks: {', '.join(lost) or 'none'}; "
             f"{record['named_by_no_prediction']['count']} of the won named by no prediction")
 
 

@@ -224,13 +224,18 @@ class WonAndLostTasks(LoopCase):
         self.assertEqual(len(result["won_and_lost"]["won"]), result["pairs"]["won"])
         self.assertEqual(len(result["won_and_lost"]["lost"]), result["pairs"]["lost"])
 
-    def test_the_printed_line_shows_fifteen_won_tasks_and_counts_the_rest(self) -> None:
-        result, out = self.compare_result((2, 20, 1, 1), [])
+    def test_the_printed_line_shows_fifteen_tasks_of_each_list_and_counts_the_rest(self) -> None:
+        result, out = self.compare_result((2, 20, 18, 1), [])
         self.assertEqual(len(result["won_and_lost"]["won"]), 20)
+        self.assertEqual(len(result["won_and_lost"]["lost"]), 18)
         line = next(l for l in out.splitlines() if l.startswith("won tasks:"))
-        self.assertIn("bench/task-016", line)
-        self.assertNotIn("bench/task-017", line)
-        self.assertIn("and 5 more", line)
+        won_part, lost_part = line.split("; lost tasks: ")
+        self.assertIn("bench/task-016", won_part)
+        self.assertNotIn("bench/task-017", won_part)
+        self.assertIn("and 5 more", won_part)
+        self.assertIn("bench/task-036", lost_part)
+        self.assertNotIn("bench/task-037", lost_part)
+        self.assertIn("and 3 more", lost_part)
 
 
 class StopRule(LoopCase):
