@@ -340,14 +340,27 @@ def instant(value) -> datetime | None:
     return _iso(value) if isinstance(value, str) and len(value) > 10 else None
 
 
+# The zone names Python's ``%Z`` and the browsers' ``Intl`` (en-US, then en-GB) both print, each for the one offset
+# it names, in minutes east of UTC; any other zone prints its offset: "+03", "+05:30". ``ZONES`` in ``static/when.js``
+# is the same list.
+ZONES = {"UTC": 0, "GMT": 0, "WET": 0, "WEST": 60, "CET": 60, "CEST": 120, "EET": 120, "EEST": 180,
+         "EST": -300, "EDT": -240, "CST": -360, "CDT": -300, "PST": -480, "PDT": -420, "AKST": -540, "AKDT": -480}
+
+
 def when(value) -> str:
-    """A date and time as pages and commands print it, to the minute, in this machine's zone and naming it:
-    "2026-12-10 17:58 CET"; a stamp that is a date alone stays one. The scripts' twin is ``nulliusWhen`` in
+    """A date and time as pages and commands print it, to the minute, in this machine's zone: "2026-12-10 17:58 CET",
+    "2026-12-10 19:58 +03"; a stamp that is a date alone stays one. The scripts' twin is ``nulliusWhen`` in
     ``static/when.js``, in the browser's zone."""
     at = instant(value)
     if at is None:
         return str(value or "")[:16].replace("T", " ")
-    return at.astimezone().strftime("%Y-%m-%d %H:%M %Z")
+    at = at.astimezone()
+    minutes = round(at.utcoffset().total_seconds() / 60)
+    name = at.tzname()
+    if ZONES.get(name) != minutes:
+        h, m = divmod(abs(minutes), 60)
+        name = ("-" if minutes < 0 else "+") + f"{h:02d}" + (f":{m:02d}" if m else "")
+    return at.strftime("%Y-%m-%d %H:%M ") + name
 
 
 def day(value) -> str:

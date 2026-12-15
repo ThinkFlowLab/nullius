@@ -442,7 +442,8 @@ class DurationTwins(unittest.TestCase):
 
 class DateTwins(unittest.TestCase):
     """A date reads the same wherever it is drawn: the ``dt`` filter on a datetime, ``when`` on a stamp, and the
-    scripts' ``nulliusWhen`` (``parse.when``), in local time naming its zone; a stamp with no zone is UTC."""
+    scripts' ``nulliusWhen`` (``parse.when``), in local time with its zone, named where both know its name; a stamp
+    with no zone is UTC."""
     STAMPS = ("2026-11-26T13:23:54.500000+00:00", "2026-12-05T18:00:00Z", "2026-11-23T18:57:09", "2026-07-02 08:05:00+02:00",
               "2026-12-02", "")
     SHOWN = ["2026-11-26 14:23 CET", "2026-12-05 19:00 CET", "2026-11-23 19:57 CET", "2026-07-02 08:05 CEST", "2026-12-02", ""]
@@ -463,13 +464,39 @@ class DateTwins(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("node is not installed")
+        zoned = ("2026-01-15T12:00:00Z", "2026-07-15T12:00:00Z")
         program = ("globalThis.window = globalThis; require(" + json.dumps(str(APP_DIR / "static" / "when.js")) + ");"
-                   "process.stdout.write(JSON.stringify(" + json.dumps(self.STAMPS) + ".map(nulliusWhen)))")
-        for zone, shown in (("Europe/Paris", self.SHOWN), ("America/Sao_Paulo", None), ("UTC", None)):
+                   "process.stdout.write(JSON.stringify([" + json.dumps(self.STAMPS + zoned) + ".map(nulliusWhen), nulliusWhen.zones]))")
+        for zone, shown in (("Europe/Paris", ["2026-01-15 13:00 CET", "2026-07-15 14:00 CEST"]),
+                            ("Europe/Moscow", ["2026-01-15 15:00 +03", "2026-07-15 15:00 +03"]),    # MSK: not in Intl
+                            ("Asia/Kolkata", ["2026-01-15 17:30 +05:30", "2026-07-15 17:30 +05:30"]),
+                            ("America/Sao_Paulo", ["2026-01-15 09:00 -03", "2026-07-15 09:00 -03"]),
+                            ("UTC", ["2026-01-15 12:00 UTC", "2026-07-15 12:00 UTC"])):
             with self.subTest(zone=zone), patch.dict(os.environ, {"TZ": zone}):
                 time.tzset()
-                drawn = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
-                self.assertEqual(drawn, shown or [parse.when(s) for s in self.STAMPS])
+                self.assertEqual([parse.when(s) for s in zoned], shown)
+                drawn, zones = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+                self.assertEqual(drawn, [parse.when(s) for s in self.STAMPS + zoned])
+                self.assertEqual(zones, parse.ZONES)                                     # one list, in two languages
+
+    def test_times_are_drawn_again_in_the_browser_s_zone_once_parsed_then_as_content_arrives(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node is not installed")
+        program = ("const el = (stamp, kids = []) => ({nodeType: 1, dateTime: stamp, textContent: 'server', kids,"
+                   " matches: q => !!stamp && q.includes('time'), querySelectorAll: () => kids});"
+                   "const first = el('2026-01-15T12:00:00Z'), late = el('2026-07-15T12:00:00Z'), panel = el('', [late]);"
+                   "let ready, seen; globalThis.window = globalThis;"
+                   "globalThis.document = {readyState: 'loading', body: {}, querySelectorAll: () => [first],"
+                   " addEventListener: (type, f) => { ready = f; }};"
+                   "globalThis.MutationObserver = class { constructor(f) { seen = f; } observe() {} };"
+                   "require(" + json.dumps(str(APP_DIR / "static" / "when.js")) + ");"
+                   "const parsing = [first.textContent, typeof seen]; ready();"                 # nothing watched while parsing
+                   "seen([{target: {nodeType: 1, matches: () => false}, addedNodes: [panel]}]);"  # Settings' Info, after a test
+                   "process.stdout.write(JSON.stringify([parsing, first.textContent, late.textContent]))")
+        with patch.dict(os.environ, {"TZ": "Europe/Moscow"}):
+            out = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out, [["server", "undefined"], "2026-01-15 15:00 +03", "2026-07-15 15:00 +03"])
 
 
 class CountAndSizeTwins(unittest.TestCase):
