@@ -17,7 +17,7 @@
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --set NAME
     PYTHONPATH=app python3 -m nullius.standard.cli run ... --start-with N|FILE|set:NAME|ids:ID,ID...
     PYTHONPATH=app python3 -m nullius.standard.cli units BENCHMARK --dataset D [--search TEXT] [--category FIELD=VALUE ...] [--json]
-    PYTHONPATH=app python3 -m nullius.standard.cli task add|edit KEY NAME [--title T] [--instruction TEXT|@FILE] [--answer TEXT | --command TEXT] [--data NAME[=PATH] ...] [--dockerfile FILE | --image REF] [--workdir DIR]
+    PYTHONPATH=app python3 -m nullius.standard.cli task add|edit KEY FOLDER [--name NAME]; task export KEY NAME DEST; task example DEST
     PYTHONPATH=app python3 -m nullius.standard.cli task show KEY [NAME] [--json]; task delete KEY NAME
     PYTHONPATH=app python3 -m nullius.standard.cli rerun JOB_DIR (--unit ID ... | --units FILE | --unfinished | --next N | --set NAME) [--reason TEXT] [-j N] [--retries N] [--max-usd USD]
     PYTHONPATH=app python3 -m nullius.standard.cli fidelity AGENT --model M [--provider P] [--option NAME=VALUE ...] [--passes N] --unsandboxed
@@ -812,8 +812,11 @@ def cmd_run(a):
         print("refused:", e)
         return 2
     if task_store.owns(b):                   # a person's tasks: what this backend cannot run, as the run builder says
-        refused = task_store.refused(b, a.backend, ids=task_set["units"] if task_set else (listed or {}).get("units"),
-                                     limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
+        ids = task_set["units"] if task_set else (listed or {}).get("units")
+        refused = task_store.refused(b, a.backend, ids=ids, limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
+        judged = task_store.judged(b, ids, limit=a.limit, shard=_shard(a.shard), by=a.shard_by)
+        if judged and not a.judge_model and other["_kind"] != "control":
+            refused.append(f"{judged} is judged by a model: name one with --judge-model")
         for why in refused:
             print("refused:", why)
         if refused:
@@ -1298,105 +1301,84 @@ def cmd_units(a):
 
 TASK_EPILOG = """\
 A person's own tasks are one benchmark of the user catalogue, of origin Custom:
-its first task makes it, its last one removed removes it. A task's id is its
-name and eight hex digits of what it asks: an edit gives it a new id, and the
-results of the old one stay. Listing and running are nullius standard units KEY
---dataset KEY and nullius standard run KEY AGENT.
+its first task makes it, its last one removed removes it. A task is a folder:
+
+  NAME/instruction.md   the agent's prompt
+  NAME/task.json        optional: {"title": T, "image": "name@sha256:...", "workdir": "/abs"}
+  NAME/answer.txt       a verifier, at most one: the expected answer,
+  NAME/verify.sh        a command that exits 0 in the workspace, in a container,
+  NAME/rubric.md        or what passes, judged by the run's judge model
+  NAME/Dockerfile       optional: no FROM, a layer on the base image; its own FROM, its own image
+  NAME/data/            optional: the trial's starting files, copied into its workspace
+
+A task's id is its name and eight hex digits of its files: an edit gives it a new
+id, and the results of the old one stay. Listing and running are nullius
+standard units KEY --dataset KEY and nullius standard run KEY AGENT.
 
 examples:
-  nullius standard task add my-tasks hello --instruction "Reply with one word: hello" --answer hello
-  nullius standard task add my-tasks notes --title "Sum the notes" --instruction @prompt.txt --data notes=./notes \\
-      --command "test -s notes/sum.txt"
-  nullius standard task add my-tasks tools --instruction "Run jq --version" --dockerfile layer.Dockerfile
-  nullius standard task edit my-tasks hello --answer "hello there"
+  nullius standard task example ./tasks
+  nullius standard task add my-tasks ./tasks/hello
+  nullius standard task edit my-tasks ./tasks/hello
+  nullius standard task export my-tasks hello ./out
   nullius standard task show my-tasks
   nullius standard task delete my-tasks hello
-  nullius standard run my-tasks goose --model M --backend container
+  nullius standard run my-tasks goose --model M --judge-model M --backend container
 
 exit codes:
   0  done
   1  unexpected error (a traceback: report it)
-  2  usage, or refused: a field not allowed, a data folder holding a link or a special file, an image whose
-     digest could not be read, a key another entry has
+  2  usage, or refused: a file not of a task, a link or a special file, an image whose digest could not be
+     read, a key another entry has, a folder already there
   3  not found: no such benchmark of your tasks, or task
 """
 
 
-def _task_form(a, was: dict) -> tuple:
-    """(the task ``save`` takes, the folders to take in): the flags over ``was``, the task as saved (``{}``: new)."""
-    task = dict(was, name=a.name)
-    if a.title is not None:
-        task["title"] = a.title
-    if a.instruction is not None:
-        if a.instruction.startswith("@"):
-            with open(a.instruction[1:], encoding="utf-8") as f:
-                task["instruction"] = f.read()
-        else:
-            task["instruction"] = a.instruction
-    if a.answer is not None or a.check is not None or getattr(a, "no_verifier", False):
-        task["verifier"] = {"answer": a.answer} if a.answer is not None else {"command": a.check} if a.check is not None else None
-    take = {}
-    if a.data is not None or getattr(a, "no_data", False):
-        task["data"] = []
-        for given in a.data or []:
-            n, eq, path = given.partition("=")
-            task["data"].append(n)
-            if eq:
-                take[n] = path
-    if a.dockerfile is not None:
-        with open(a.dockerfile, encoding="utf-8") as f:
-            task["environment"] = {"dockerfile": f.read()}
-    elif a.image is not None or getattr(a, "no_image", False):
-        task["environment"] = {"image": a.image} if a.image is not None else None
-    if a.workdir is not None or a.dockerfile is not None or a.image is not None or getattr(a, "no_image", False):
-        task["workdir"] = a.workdir                       # another image: its folder given again
-    return task, take
-
-
-def _task_line(t: dict, sizes: dict) -> str:
+def _task_line(t: dict) -> str:
     _lower = lambda label: label[:1].lower() + label[1:]
-    v, e = next(iter(t["verifier"] or {}), "none"), next(iter(t["environment"] or {}), "base")
-    data = ", ".join(f"{n} ({task_store.size(sizes.get(n))})" for n in t["data"])
-    return (f"  {t['id']}  {t['title'] or t['name']}\n    verifier: {_lower(task_store.VERIFIERS[v])}"
-            + (f"; data: {data}" if data else "") + f"; environment: {_lower(task_store.ENVIRONMENTS[e])}"
-            + (f" ({t['environment']['pull']})" if e == "pull" else "") + (f", from {t['workdir']}" if t["workdir"] else ""))
+    return (f"  {t['id']}  {t['title'] or t['name']}\n    verifier: {_lower(task_store.VERIFIERS[t['verifier']])}"
+            + (f"; data: {task_store.size(t['data']['files'], t['data']['bytes'])}" if t["data"]["files"] else "")
+            + f"; environment: {_lower(task_store.ENVIRONMENTS[t['environment']])}"
+            + (f" ({t['image']})" if t.get("image") else "") + (f", from {t['workdir']}" if t.get("workdir") else ""))
 
 
 def cmd_task(a):
     try:
+        if a.task_cmd == "example":
+            for path in task_store.example(a.dest):
+                print(f"wrote {path}")
+            return 0
         if a.task_cmd == "show":
             doc = task_store.read(a.benchmark)
             tasks = [t for t in doc["tasks"] if a.name in (None, t["name"])]
             if a.name and not tasks:
-                raise task_store.NotFound(f"{a.benchmark} has no task {a.name}")
+                raise task_store.NotFound(f"{a.name}: {a.benchmark} has no task {a.name}")
             if a.json:
-                print(json.dumps({"tasks": tasks, "data": doc["data"]} if not a.name else dict(tasks[0], sizes={n: doc["data"][n] for n in tasks[0]["data"]}),
+                files = task_store.listing(a.benchmark)
+                print(json.dumps([dict(t, files=files[t["name"]]) for t in tasks] if not a.name else dict(tasks[0], files=files[a.name]),
                                  indent=2, ensure_ascii=False))
                 return 0
             print(f"{a.benchmark}: {len(doc['tasks'])} task{'s' if len(doc['tasks']) != 1 else ''}")
             for t in tasks:
-                print(_task_line(t, doc["data"]))
+                print(_task_line(t))
                 if a.name:
-                    print("    instruction:\n" + "\n".join("      " + line for line in t["instruction"].splitlines()))
-                    if t["verifier"]:
-                        print(f"    {next(iter(t['verifier']))}: {next(iter(t['verifier'].values()))}")
+                    for f in task_store.listing(a.benchmark)[a.name]:
+                        print(f"    {f['path']}  {f['bytes']} byte{'' if f['bytes'] == 1 else 's'}")
+            return 0
+        if a.task_cmd == "export":
+            print(f"wrote {task_store.export(a.benchmark, a.name, a.dest)}")
             return 0
         if a.task_cmd == "delete":
             got = task_store.delete(a.benchmark, a.name)
             print(f"deleted the task {a.name} of {a.benchmark}" + (f"; its last: {got['removed']} removed" if got.get("removed") else "")
                   + "; jobs that ran it keep their results")
             return 0
-        was = task_store.form(a.benchmark, a.name) if a.task_cmd == "edit" else {}
-        task, take = _task_form(a, was)
-        got = task_store.save(a.benchmark, task, take, was=a.name if a.task_cmd == "edit" else None)
+        name = a.name or os.path.basename(os.path.normpath(a.folder))
+        got = task_store.save(a.benchmark, {name: a.folder}, new={name} if a.task_cmd == "add" else ())
     except OSError as e:
         return _refused(task_store.Refused(f"{e.filename}: {e.strerror}"))
     except task_store.Refused as e:
         return _refused(e)
-    t = got["task"]
-    print(f"saved the task {t['name']} of {a.benchmark}: {t['id']}")
-    for n, u in got["changed"].items():
-        print(f"  the task {n} shares a data folder it changed: now {u}")
+    print(f"saved the task {name} of {a.benchmark}: {got['tasks'][name]}")
     return 0
 
 
@@ -2053,35 +2035,26 @@ def main(argv=None):
                     help="the tasks of this category's value (repeatable: values of one field widen, fields narrow)")
     un.add_argument("--json", action="store_true",
                     help="one JSON document: total, of, described, tasks and each category's values with their counts")
-    tk = sub.add_parser("task", help="your own tasks: a Custom benchmark of the user catalogue, written task by task",
+    tk = sub.add_parser("task", help="your own tasks: a Custom benchmark of the user catalogue, a folder each",
                         epilog=TASK_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     ts = tk.add_subparsers(dest="task_cmd", required=True, metavar="COMMAND")
-    for verb, said in (("add", "a new task; the first makes the benchmark"), ("edit", "change a task: what is not given stays")):
+    for verb, said in (("add", "a new task from its folder; the first makes the benchmark"), ("edit", "replace a task whole with a folder")):
         tp = ts.add_parser(verb, help=said, epilog=TASK_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
         tp.add_argument("benchmark", metavar="KEY", help="the benchmark, my-tasks for one")
-        tp.add_argument("name", metavar="NAME", help="the task's short name: lower case letters, digits and dashes")
-        tp.add_argument("--instruction", metavar="TEXT|@FILE", required=verb == "add", help="the task's text, the agent's prompt")
-        tp.add_argument("--title", help="what lists show (default: its name)")
-        tv = tp.add_mutually_exclusive_group()
-        tv.add_argument("--answer", metavar="TEXT", help="the verifier: passes when the agent's final message is TEXT, spaces around it aside")
-        tv.add_argument("--command", dest="check", metavar="TEXT",
-                       help="the verifier: passes when sh -c TEXT exits 0 in the workspace, in a container (default: not checked)")
-        tp.add_argument("--data", action="append", metavar="NAME[=PATH]",
-                       help="a data folder, copied into each trial's workspace as NAME (repeatable); PATH takes a folder in, "
-                            "NAME alone is one the benchmark has")
-        te = tp.add_mutually_exclusive_group()
-        te.add_argument("--dockerfile", metavar="FILE",
-                       help="its environment: with no FROM, a layer on the base image; with its own FROM, its own image")
-        te.add_argument("--image", metavar="REF", help="its own image: name@sha256:..., or name:tag, read as its digest now")
-        tp.add_argument("--workdir", metavar="DIR", help="with its own image: where the agent starts, and its data lands")
-        if verb == "edit":
-            tv.add_argument("--no-verifier", action="store_true", help="not checked any more")
-            tp.add_argument("--no-data", action="store_true", help="no data folder any more")
-            te.add_argument("--no-image", action="store_true", help="the base image again")
-    tp = ts.add_parser("show", help="the tasks, or one, with their ids", epilog=TASK_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+        tp.add_argument("folder", metavar="FOLDER", help="the task's folder")
+        tp.add_argument("--name", help="the task's short name, lower case letters, digits and dashes (default: the folder's)")
+    tp = ts.add_parser("export", help="write a task's folder out, as add takes it back", epilog=TASK_EPILOG,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    tp.add_argument("benchmark", metavar="KEY")
+    tp.add_argument("name", metavar="NAME")
+    tp.add_argument("dest", metavar="DEST", help="the folder to write DEST/NAME in")
+    tp = ts.add_parser("example", help="write the example tasks out, a folder each", epilog=TASK_EPILOG,
+                       formatter_class=argparse.RawDescriptionHelpFormatter)
+    tp.add_argument("dest", metavar="DEST", help="the folder to write them in")
+    tp = ts.add_parser("show", help="the tasks, or one and its files, with their ids", epilog=TASK_EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
     tp.add_argument("benchmark", metavar="KEY")
     tp.add_argument("name", metavar="NAME", nargs="?")
-    tp.add_argument("--json", action="store_true", help="the tasks as one JSON document")
+    tp.add_argument("--json", action="store_true", help="the tasks and their files as one JSON document")
     tp = ts.add_parser("delete", help="remove a task; the last removes the benchmark", epilog=TASK_EPILOG,
                       formatter_class=argparse.RawDescriptionHelpFormatter)
     tp.add_argument("benchmark", metavar="KEY")

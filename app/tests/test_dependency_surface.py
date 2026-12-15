@@ -75,7 +75,7 @@ class TheSurfaceIsDeclared(unittest.TestCase):
         self.assertEqual({p.split(".")[0] for p in packages}, {"nullius", "_nullius_app"})
 
     def test_every_file_a_bundled_definition_runs_is_shipped(self):
-        """Every file a host's snapshot takes of a bundled entry is package data too."""
+        """Every file a host's snapshot takes of a bundled entry is package data too, and the example tasks."""
         from nullius.standard.runner import payload
         shipped = tomllib.loads((REPO / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["setuptools"]["package-data"]
 
@@ -90,6 +90,8 @@ class TheSurfaceIsDeclared(unittest.TestCase):
                    for e in sorted((base / "catalogue" / kind).iterdir()) if e.is_dir() and e.name != "__pycache__"]
         entries += [("nullius.standard", f"kits/{e.name}", payload._entry(e, kit=True))
                     for e in sorted((base / "standard" / "kits").iterdir()) if (e / "standard.json").is_file()]
+        example = base / "standard" / "tasks" / "example"
+        entries += [("nullius.standard.tasks", "example", [p.relative_to(example).as_posix() for p in example.rglob("*") if p.is_file()])]
         missing = [f"{where}/{name}" for package, where, files in entries for name in files
                    if not covered(package, f"{where}/{name}")]
         self.assertEqual(missing, [])

@@ -955,7 +955,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         add("model", f"{b['label']} declares no leaderboard; choose Like the paper or Any of your choice.")
     orig = (b.get("setups") or {}).get("original") or {}
     ds_judges = [j_ for x in dss or [{}] if (j_ := definitions.judge_of(b, x))]      # each dataset's official one
-    official = {"judge": ", ".join(dict.fromkeys(j_["model"] for j_ in ds_judges)), "simulator": (b.get("simulator") or {}).get("model", "")}
+    official = {"judge": ", ".join(dict.fromkeys(j_["model"] for j_ in ds_judges if j_.get("model"))), "simulator": (b.get("simulator") or {}).get("model", "")}
     fixed = {**official, **{k: lb[k] for k in ("judge", "simulator") if lb.get(k)}}
     if model_choice == "paper" and needs_model and orig.get("comparable") == []:
         add("model", "Paper models unavailable; choose Any of your choice.")
@@ -1171,6 +1171,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         {u for x in dss for u in (set_of[x["id"]]["ids"] if x["id"] in set_of else units_of[x["id"]])}
     for why in task_store.refused(b, backend, targets != ["local"], chosen, limit=limit if isinstance(limit, int) and len(targets) == 1 else None):
         add("where", why)
+    judged = task_store.judged(b, chosen, limit=limit if isinstance(limit, int) and len(targets) == 1 else None)
+    if judged and not judge_model and needs_model:
+        add("model", f"Choose a model for the judge: {judged} is judged by a model.", field="judge_model")
     # a benchmark whose units boot a VM of their own (OSWorld's guest): the VM starts on the machine the
     # driver runs on, which a container cannot do, and on Boat inside a VM big enough to hold it
     if b and definitions.boots_vms(b) and backend == "container":
@@ -1465,7 +1468,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                       + ((model or "not chosen") if not listed or any(not p["control"] for p in listed) else ", ".join(p["o"]["sent"] for p in picks if p.get("setup")) or "the judge only")
                       + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if simulates else "")
                       + (f" on {providers.label(out['roles']['simulator'])}" if "simulator" in out["roles"] else "")
-                      + (f" · judge {judge_model or official['judge']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") else "")
+                      + (f" · judge {judge_model or official['judge']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") and (judge_model or official["judge"]) else "")
                       + (f" · {b['score']['experiment_judge']['label']} {judge_model} (experiment)" if judges and not (b.get("score") or {}).get("judge") else "")
                       + (f" on {providers.label(out['roles']['judge'])}" if "judge" in out["roles"] else "")
                       + "".join(f" · {SERVED_LABEL[r_]} served by {', '.join(s)}" for r_, s in served.items())
