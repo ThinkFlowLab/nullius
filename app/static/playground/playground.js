@@ -1,6 +1,6 @@
 // The Playground's frame (templates/playground/playground.html): the benchmark's tasks, a folder each, in a tree beside
 // the editor of their files, and the Run of the ticked tasks. Another benchmark chosen in the head opens its tasks,
-// New benchmark a key of its own; with no tasks yet, the example tasks open as an unsaved draft.
+// New benchmark a key of its own; with no tasks yet, the examples are drafts in a closed folder.
 // The tree: a task's folder holds what store.LAYOUT lists and data/. New task, New file, Upload (into data/) and
 // Delete act on what is selected. A saved file's text is read when it is opened (/playground/file); a binary or large
 // one shows its size. Under the editor, the selected task's Title, Verifier and Environment write its task.json, its
@@ -48,8 +48,18 @@
         else { unkept = true; if (f.saved) files[p] = {keep: 1}; }
       }
       tree[t.name] = {saved: t.saved, files};
+      if (!t.saved) tree[t.name].example = !!t.example;
     }
     return {tree, unkept};
+  }
+  // Keep the example-only Save, but don't add untouched samples alongside a person's own task.
+  function toSave(tasks, example) {
+    if (tasks.every(t => t.example)) return tasks;
+    return tasks.filter(t => {
+      const original = example[t.name];
+      return !t.example || !original || Object.keys(original).length !== Object.keys(t.files).length
+        || Object.entries(original).some(([p, text]) => t.files[p]?.text !== text);
+    });
   }
   const FILE_ICON = {'instruction.md': '#i-text-lines', 'task.json': '#i-braces', 'answer.txt': '#i-equals', 'verify.sh': '#i-command',
     'rubric.md': '#i-gavel', 'Dockerfile': '#i-cube'};
@@ -77,16 +87,27 @@
         if (f.keep) { if (t?.files[p]) files[p] = t.files[p]; }
         else files[p] = {bytes: size(f.text), text: f.text, edited: true};
       if (t) t.gone = new Set(Object.keys(t.files).filter(p => !(p in files)));
-      (t || made(name)).files = files;
+      const restored = t || made(name);
+      restored.files = files;
+      restored.example = !t && (d.example ?? Object.hasOwn(P.example, name));
     }
-    if (!tasks.size && local) for (const [name, files] of Object.entries(P.example))
-      made(name).files = Object.fromEntries(Object.entries(files).map(([p, text]) => [p, {bytes: size(text), text, edited: true}]));
+    if (!tasks.size && local) for (const [name, files] of Object.entries(P.example)) {
+      const t = made(name);
+      t.example = true;
+      t.files = Object.fromEntries(Object.entries(files).map(([p, text]) => [p, {bytes: size(text), text, edited: true}]));
+    }
     const names = () => [...tasks.keys()];
     const dirty = t => !t.saved || t.gone.size > 0 || Object.values(t.files).some(f => f.edited || f.upload);
     let ticks = ticksOf(names().map(name => ({name})), kept.page.ticks), recipe = kept.recipe, lines = [];
-    // what is selected: [task, path], '' the task's folder; the files open in the editor, the shown one first
-    let sel = names().length ? [names()[0], 'instruction.md'] : null, opened = [], asking = null;
-    const folded = new Set(kept.page.folded || names().slice(1));
+    // The examples folder is only a group in the tree. A real task can itself be named examples.
+    const examples = '/examples', first = names().find(n => !tasks.get(n).example);
+    let sel = first ? [first, 'instruction.md'] : null, opened = [], shown = null, asking = null;
+    const folded = new Set(kept.page.folded || names().filter(n => n !== first));
+    // Older drafts kept only the individual folders, with the first example open.
+    for (const t of tasks.values()) if (t.example && !kept.page.tree?.[t.name]?.example) {
+      folded.add(examples);
+      folded.add(t.name);
+    }
 
     // The draft: the recipe, the ticks, the folded folders and the tasks changed (draftOf); what it cannot keep, said
     function write() {
@@ -104,20 +125,23 @@
     const unsaved = '<span class="muted" title="Not saved">•</span>';      // on a task not saved, or a saved task's file changed
     const item = (task, path, label, href, extra = '', more = '') => `<button type="button" class="tree-item${isOn(task, path) ? ' on' : ''}"`
       + ` data-task="${esc(task)}" data-path="${esc(path)}"${isOn(task, path) ? ' aria-current="true"' : ''}${more}>${icon(href)}<span class="lbl mono">${esc(label)}</span>${extra}</button>`;
-    // a folder: its caret, [its tick,] its name, then its folders and its files, folded or not
-    function folder(task, dir, label, tick = '', extra = '') {
-      const t = tasks.get(task), id = dir ? task + '/' + dir : task, open = !folded.has(id), at = dir ? dir + '/' : '';
-      const here = Object.keys(t.files).filter(p => p.startsWith(at)).map(p => p.slice(at.length));
-      const dirs = [...new Set(here.filter(p => p.includes('/')).map(p => p.split('/')[0]))].sort();
-      const files = ordered(here.filter(p => !p.includes('/')), dir ? [] : P.layout);
+    // The group and real folders share the same caret, keyboard controls and disclosure.
+    function branch(id, label, task, dir, children, tick = '', extra = '') {
+      const open = !folded.has(id);
       return `<div class="nav-tree${open ? '' : ' folded'}" data-fold="${esc(id)}"><div class="nav-row">`
         + `<button type="button" class="tree-caret" aria-expanded="${open}" aria-label="${open ? 'Fold' : 'Unfold'} ${esc(label)}">${icon('#i-chev')}</button>${tick}`
         + item(task, dir, label, open ? '#i-folder-open' : '#i-folder', extra, ` aria-expanded="${open}"`) + '</div>' + said(task, dir)
-        + `<div class="tree-kids"${open ? '' : ' hidden'}>`
-        + dirs.map(d => folder(task, at + d, d)).join('')
+        + `<div class="tree-kids"${open ? '' : ' hidden'}>${children}</div></div>`;
+    }
+    function folder(task, dir, label, tick = '', extra = '') {
+      const t = tasks.get(task), id = dir ? task + '/' + dir : task, at = dir ? dir + '/' : '';
+      const here = Object.keys(t.files).filter(p => p.startsWith(at)).map(p => p.slice(at.length));
+      const dirs = [...new Set(here.filter(p => p.includes('/')).map(p => p.split('/')[0]))].sort();
+      const files = ordered(here.filter(p => !p.includes('/')), dir ? [] : P.layout);
+      const children = dirs.map(d => folder(task, at + d, d)).join('')
         + files.map(f => { const p = at + f, x = t.files[p];
-          return item(task, p, f, !dir && FILE_ICON[f] || '#i-file', t.saved && (x.edited || x.upload) ? unsaved : '') + said(task, p); }).join('')
-        + '</div></div>';
+          return item(task, p, f, !dir && FILE_ICON[f] || '#i-file', t.saved && (x.edited || x.upload) ? unsaved : '') + said(task, p); }).join('');
+      return branch(id, label, task, dir, children, tick, extra);
     }
     function drawTree() {
       // the keyboard's place kept: a tick by its task, a row by its task and path, a caret by its folder
@@ -125,12 +149,16 @@
       const again = !at ? '' : at.matches('[data-check]') ? `[data-check][value="${CSS.escape(at.value)}"]`
         : at.matches('.tree-item') ? `.tree-item[data-task="${CSS.escape(at.dataset.task)}"][data-path="${CSS.escape(at.dataset.path)}"]`
         : at.matches('.tree-caret') ? `[data-fold="${CSS.escape(at.closest('[data-fold]').dataset.fold)}"] > .nav-row > .tree-caret` : '';
-      box.innerHTML = names().map(name => {
+      let mine = '', samples = '';
+      for (const name of names()) {
         const t = tasks.get(name), stuck = P.blocked[name];
         const tick = schema ? `<input type="checkbox" class="pg-tick" data-check value="${esc(name)}" aria-label="Run ${esc(name)}"${ticks[name] !== false ? ' checked' : ''}>` : '';
         const extra = (dirty(t) ? unsaved : '') + (stuck ? `<svg class="ic bad" role="img" aria-label="${esc(stuck)}"><title>${esc(stuck)}</title><use href="#i-alert-circle"/></svg>` : '');
-        return folder(name, '', name, tick, extra);
-      }).join('');
+        const row = folder(name, '', name, tick, extra);
+        if (t.example) samples += row;
+        else mine += row;
+      }
+      box.innerHTML = mine + (samples ? branch(examples, 'examples', '', '', samples) : '');
       if (again) box.querySelector(again)?.focus();
       $('#pg-lines').textContent = lines.filter(l => !about(l, names())).join(' ');
       const d = $('#pg-delete');
@@ -154,13 +182,26 @@
       const t = tasks.get(task);
       if (!t?.files[path]) return;
       await load(t, path);
-      opened = [[task, path], ...opened.filter(([a, b]) => !(a === task && b === path))].slice(0, 5);
+      if (!isOn(task, path) || !t.files[path]) return;
+      shown = opened.find(([a, b]) => a === task && b === path);
+      if (!shown) { shown = [task, path]; opened.push(shown); }
       drawEditor();
+      if (tabs.scrollWidth > tabs.clientWidth)
+        tabs.querySelector('[aria-pressed=true]')?.parentElement.scrollIntoView({block: 'nearest', inline: 'nearest'});
     }
     function drawEditor() {
       opened = opened.filter(([a, b]) => tasks.get(a)?.files[b]);
-      const [shown] = opened, f = shown && tasks.get(shown[0]).files[shown[1]], text = !!f && typeof f.text === 'string';
-      tabs.innerHTML = opened.map(([a, b], i) => `<button type="button" class="pg-tab" aria-pressed="${!i}" data-task="${esc(a)}" data-path="${esc(b)}">${esc(a + '/' + b)}</button>`).join('');
+      if (!opened.includes(shown)) shown = opened.at(-1);
+      const f = shown && tasks.get(shown[0]).files[shown[1]], text = !!f && typeof f.text === 'string';
+      const labels = opened.map(([, p]) => p.split('/').pop());
+      tabs.innerHTML = opened.map((file, i) => {
+        const [a, b] = file, path = esc(a + '/' + b), name = labels[i];
+        const label = labels.indexOf(name) === labels.lastIndexOf(name) ? esc(name) : path;
+        return `<span class="pg-tab" data-index="${i}">`
+          + `<button type="button" class="tree-item" aria-pressed="${file === shown}" title="${path}" aria-label="${path}">`
+          + `<span class="lbl mono">${label}</span></button>`
+          + `<button type="button" class="icon-btn" data-close aria-label="Close ${path}" title="Close">${icon('#i-x')}</button></span>`;
+      }).join('');
       tabs.hidden = !opened.length;
       editor.hidden = !!f && !text;
       if (document.activeElement !== editor || !text) editor.value = text ? f.text : '';
@@ -253,7 +294,7 @@
     for (const id of ['pg-verifier', 'pg-software']) field(id).addEventListener('change', e => { if (local && taskOf()) choose(id, e.target.value); });
     for (const [id, k] of [['pg-title', 'title'], ['pg-image', 'image'], ['pg-workdir', 'workdir']])
       field(id).addEventListener('input', () => { if (local && taskOf()) { setMeta(taskOf(), k, field(id).value.trim()); changed(); } });
-    editor.addEventListener('input', () => { if (local && opened.length) { put(tasks.get(opened[0][0]), opened[0][1], editor.value); changed(); } });
+    editor.addEventListener('input', () => { if (local && shown) { put(tasks.get(shown[0]), shown[1], editor.value); changed(); } });
 
     // ---- what changed: the tree drawn again, the editor and the task's row, the draft kept, the run told
     let formChanged = () => {};
@@ -344,7 +385,7 @@
       if (a) return act(a.dataset.pgAct);
       if (pick) { $('#pg-upload').hidden = true; field(pick.dataset.pgPick === 'files' ? 'pg-files' : 'pg-folder').click(); return; }
       const caret = e.target.closest('.tree-caret'), it = e.target.closest('.tree-item');
-      if (caret) return fold(caret.closest('[data-fold]'));
+      if (caret || it?.dataset.task === '') return fold((caret || it).closest('[data-fold]'));
       if (!it) return;
       unask();
       sel = [it.dataset.task, it.dataset.path];
@@ -355,7 +396,20 @@
       if (tasks.get(sel[0]).files[sel[1]]) open(...sel);
       else { fold(it.closest('[data-fold]')); drawTask(); }
     });
-    tabs.addEventListener('click', e => { const b = e.target.closest('[data-task]'); if (b) { sel = [b.dataset.task, b.dataset.path]; drawTree(); open(...sel); } });
+    tabs.addEventListener('click', e => {
+      const button = e.target.closest('button');
+      if (!button) return;
+      const i = Number(button.closest('[data-index]').dataset.index), file = opened[i];
+      if (button.hasAttribute('data-close')) {
+        opened.splice(i, 1);
+        if (shown === file) shown = opened[i] || opened[i - 1];
+      } else shown = file;
+      unask();
+      sel = shown || null;
+      drawTree();
+      drawEditor();
+      (tabs.querySelector('[aria-pressed=true]') || box.querySelector('button') || $('[data-pg-act="task"]'))?.focus();
+    });
     // the head's Delete: a saved task by the store, after its yes; a task not saved leaves the draft
     $('#pg-delete form')?.addEventListener('submit', e => {
       const t = taskOf();
@@ -370,8 +424,7 @@
     async function save() {
       const k = key(), body = new FormData(), tree = {};
       let n = 0;
-      for (const t of tasks.values()) {
-        if (!dirty(t)) continue;
+      for (const t of toSave([...tasks.values()].filter(dirty), P.example)) {
         const files = {};
         for (const [p, f] of Object.entries(t.files)) {
           if (f.upload) { body.append('u' + n, f.upload, f.upload.name); files[p] = {upload: 'u' + n++}; }
@@ -385,7 +438,13 @@
       try { j = await (await nulliusFetch('/playground', {method: 'POST', headers: {Accept: 'application/json'}, body})).json(); }
       catch (e) { j = {ok: false, lines: ['Not saved: ' + e]}; }
       lines = j.ok ? [] : j.lines || [];
-      for (const l of lines) { const at = about(l, names()); if (at) { folded.delete(at[0]); if (at[1].includes('/')) folded.delete(at[0] + '/' + at[1].split('/').slice(0, -1).join('/')); } }
+      for (const l of lines) {
+        const at = about(l, names());
+        if (!at) continue;
+        if (tasks.get(at[0]).example) folded.delete(examples);
+        folded.delete(at[0]);
+        if (at[1].includes('/')) folded.delete(at[0] + '/' + at[1].split('/').slice(0, -1).join('/'));
+      }
       drawTree();
       if (!j.ok) return false;
       try { store.removeItem(DRAFT + P.key); store.setItem(DRAFT + k, pack(C, recipe, {ticks, folded: [...folded]})); } catch {}
@@ -538,5 +597,5 @@
     plan();
     if (going) { $('#nb-run').scrollIntoView({block: 'center'}); run(null, true); }
   }
-  return {DRAFT, ticksOf, idsOf, pack, unpack, taskJson, about, ordered, draftOf, page};
+  return {DRAFT, ticksOf, idsOf, pack, unpack, taskJson, about, ordered, draftOf, toSave, page};
 });

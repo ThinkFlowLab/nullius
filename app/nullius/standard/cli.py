@@ -1316,9 +1316,9 @@ id, and the results of the old one stay. Listing and running are nullius
 standard units KEY --dataset KEY and nullius standard run KEY AGENT.
 
 examples:
-  nullius standard task example ./tasks
-  nullius standard task add my-tasks ./tasks/hello
-  nullius standard task edit my-tasks ./tasks/hello
+  nullius standard task example ./examples
+  nullius standard task add my-tasks ./examples/hello
+  nullius standard task edit my-tasks ./examples/hello
   nullius standard task export my-tasks hello ./out
   nullius standard task show my-tasks
   nullius standard task delete my-tasks hello

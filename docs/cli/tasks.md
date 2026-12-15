@@ -24,16 +24,17 @@ nullius standard run <key> <agent> --model M [--judge-model M] [--backend contai
 ```
 
 ```bash title="Examples"
-nullius standard task example ./tasks
-nullius standard task add my-tasks ./tasks/hello
-nullius standard task edit my-tasks ./tasks/hello
+nullius standard task example ./examples
+nullius standard task add my-tasks ./examples/hello
+nullius standard task edit my-tasks ./examples/hello
 nullius standard task export my-tasks hello ./out
 nullius standard run my-tasks goose --model gpt-5-mini --judge-model gpt-5-mini --backend container
 ```
 
 | Rule | Detail |
 | --- | --- |
-| The example | `task example` writes three: `hello` (an answer), `notes` (a rubric, data), `boxed` (a command, a Dockerfile, data). An empty Playground opens on them, unsaved. |
+| The examples | `task example` writes three tasks to the chosen folder. In an empty Playground, expand `examples` to edit the same unsaved tasks. They are `hello` (an answer), `notes` (a rubric and data) and `boxed` (a command, a Dockerfile and data). |
+| Save | With only examples, Save adds them all. When you create your own task, Save includes only the examples you edited. |
 | The benchmark | `benchmarks/<key>/` in the user catalogue: its first task makes it, its last one deleted removes it, with its task sets. A key another entry, a dataset or a conformance kit has is refused. |
 | Its files | `tasks/NAME/` exactly as given, `export` gives it back. `tasks.json`, `standard.json` and `benchmark.json` are written from them. Edit with this command or the Playground: a hand edit stops the run until the task is saved again. |
 | A folder | Anything else is refused, with what to do; links and special files too, never followed. `edit` replaces the task whole. Tasks of an older format are refused: delete the entry and add them again. |

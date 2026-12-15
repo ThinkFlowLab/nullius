@@ -18,7 +18,7 @@ from unittest.mock import patch
 from nullius.standard import cli
 from nullius.standard.contract import definitions
 from nullius.standard.tasks import store
-from .test_routes import web
+from .test_routes import Elements, web
 
 KEY = "my-tasks"
 NOTES = {"instruction.md": "Read the notes.\nSay done.\n", "task.json": '{"title": "Read notes"}\n',
@@ -183,7 +183,12 @@ class Playground(unittest.TestCase):
                    "const tree={three:{saved:false,files:{'instruction.md':{text:'x'}}}};"
                    "const back=P.unpack(C,P.pack(C,r,{ticks,tree}));"
                    "const builder=JSON.parse(C.packDraft({recipe:r,step:8,tab:'select',saved:''}));"
-                   "process.stdout.write(JSON.stringify({before,ticks,page:back.page,back:[back.recipe.units,back.recipe.model,back.recipe.concurrency],"
+                   "const example={hello:{'instruction.md':'Say hello'}},sample={name:'hello',example:true,saved:false,"
+                   "files:{'instruction.md':{text:'Say hello',edited:true}}},mine={name:'mine'};"
+                   "const save=list=>P.toSave(list,example).map(t=>t.name);"
+                   "const samples=[save([sample]),save([sample,mine]),save([{...sample,files:{}},mine]),"
+                   "P.draftOf([sample],()=>true).tree.hello.example];"
+                   "process.stdout.write(JSON.stringify({before,ticks,samples,page:back.page,back:[back.recipe.units,back.recipe.model,back.recipe.concurrency],"
                    "none:P.unpack(C,null),builder:'page' in builder,other:P.unpack(C,JSON.stringify({version:1,recipe:{version:1,harness:'other'}})),"
                    "json:[P.taskJson({workdir:'/w',title:'T',x:1}),P.taskJson({})],"
                    "about:['notes/data/a.txt: no','notes: no','key: no','gone/x: no'].map(l=>P.about(l,['notes'])),"
@@ -194,6 +199,7 @@ class Playground(unittest.TestCase):
         out = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out["before"], [tasks[0]["id"]])                               # two unticked, a name gone dropped
         self.assertEqual(out["ticks"], {"notes": True, "two": False, "three": True})
+        self.assertEqual(out["samples"], [["hello"], ["mine"], ["hello", "mine"], True])
         self.assertEqual(out["back"], [{KEY: ["notes-new", "three-1"]}, "echo-1", 2])
         self.assertEqual(out["page"]["tree"], {"three": {"saved": False, "files": {"instruction.md": {"text": "x"}}}})
         self.assertEqual(out["none"], {"recipe": None, "page": {}})
@@ -264,7 +270,8 @@ class Playground(unittest.TestCase):
         self.assertIn("Open this page on the application host to save tasks.", html)
         for writes in ("New benchmark", "New task", "Upload files", ">Save<", "Yes, delete"):     # to read, nothing that writes
             self.assertNotIn(writes, html)
-        self.assertIn('id="pg-editor" class="mono pg-editor" aria-label="File" spellcheck="false" readonly', html)
+        editor = next(attrs for tag, attrs in Elements(html).elements if tag == "textarea" and attrs.get("id") == "pg-editor")
+        self.assertIn("readonly", editor)
         html = self.get("/playground?new=", environ_base={"REMOTE_ADDR": "10.0.0.2"}).get_data(as_text=True)
         self.assertNotIn('id="pg-key"', html)                                 # no new benchmark away from the host
         self.assertIn(f'<span class="muted mono pg-grow">{KEY}</span>', html)
