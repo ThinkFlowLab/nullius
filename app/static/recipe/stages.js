@@ -728,7 +728,7 @@
   }
   // The standard's Model step: a line per role, each its provider, its model, its reasoning and its Served by; like the
   // paper or the leaderboard, their models. `part` 'line', for a page that holds the run on one row: the agent's
-  // cells alone, none for a run that calls no model.
+  // cells alone, none for a run that calls no model; 'judge', the judge's cells alone.
   function standardModel(rec, part = '') {
     const b = C.standardBench(rec);
     if (C.standardKeyless(rec))
@@ -739,11 +739,14 @@
     const who = 'Main model';
     const model = modelInput(rec, 'model', 'model', rec.model, paper && C.paperListed(rec) ? 'Choose a paper model' : 'Search or enter a model ID', who);
     if (part === 'line') return roleCells(rec, 'model', model, who, true);
+    // the judge's model: the official one unless named; with none (retired, or each run names one), named here
+    const named = b.judge_retired || !b.judge, judgeModel = () => modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', named ? 'Search or enter a model ID' : C.judgeOf(rec) + ' (official)', 'Judge');
+    if (part === 'judge') return roleCells(rec, 'judge', judgeModel(), who, true);
     const lines = [roleLine(rec, 'model', who, '', model, who)];
     if (b.simulator) lines.push(roleLine(rec, 'simulator', 'User simulator', (b.needs.includes('agent.conversation/v1') ? 'Plays the user in every conversation.' : 'Plays the desktop’s chat contacts.') + ' Empty: ' + b.label + "'s official one; another compares only with runs that used it.",
       paper ? fixedModel(lb && lb.simulator || b.simulator, lb && lb.simulator ? 'leaderboard' : 'official') : modelInput(rec, 'simulator', 'simulator_model', rec.simulator_model || '', b.simulator + ' (official)', 'User simulator'), who));
-    if (b.judge) lines.push(roleLine(rec, 'judge', 'Judge', b.judge_retired ? 'Grades the answers.' : 'Grades the answers. Empty: ' + b.label + "'s official judge; another compares only with runs that used it.",
-      paper ? fixedModel(lb && lb.judge || C.judgeOf(rec), lb && lb.judge ? 'leaderboard' : 'official') : modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', b.judge_retired ? 'Search or enter a model ID' : C.judgeOf(rec) + ' (official)', 'Judge'), who));
+    if (b.judged) lines.push(roleLine(rec, 'judge', 'Judge', named ? 'Grades the answers.' : 'Grades the answers. Empty: ' + b.label + "'s official judge; another compares only with runs that used it.",
+      paper ? fixedModel(lb && lb.judge || C.judgeOf(rec), lb && lb.judge ? 'leaderboard' : 'official') : judgeModel(), who));
     // a judge beside the benchmark's score, never its own: run only when a model is named
     if (b.experiment_judge && !paper) lines.push(roleLine(rec, 'judge', b.experiment_judge.label + ' (experiment)', 'A second score beside ' + b.label + "'s, never in its place. Empty: none. Its source used " + b.experiment_judge.model + '.',
       modelInput(rec, 'judge', 'judge_model', rec.judge_model || '', 'None', b.experiment_judge.label), who));
