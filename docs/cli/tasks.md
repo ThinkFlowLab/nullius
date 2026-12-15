@@ -40,7 +40,7 @@ nullius standard run my-tasks goose --model gpt-5-mini --judge-model gpt-5-mini 
 | A task's id | `NAME-` and eight hex digits of its files, `task.json` without its title. An edit gives a new id; jobs keep the old one's results. |
 | Verifier | None: the trial is Not checked. `answer.txt`: passes when the final message is the text, spaces around it aside. `verify.sh`: passes when `sh -c` of it exits 0 in the workspace, in a container. `rubric.md`: the run's judge reads the instruction, the rubric and the final message and says pass or fail, with why; a reply that is neither is an error of the task. |
 | The judge | No default: a run of a task with `rubric.md` needs `--judge-model`, the Playground's Judge. |
-| `Dockerfile` | No `FROM`: a layer on the base image. Its own `FROM`: the task's own image, built from the Dockerfile alone. |
+| `Dockerfile` | No `FROM`: a layer on the base image. Its own `FROM`: the task's own image, built from its folder. |
 | `image` | The task's own image, `name@sha256:...`; a tag is asked of its registry and its digest saved, else refused. Not with a Dockerfile. |
 | `workdir` | With its own image only, and needed: where the agent starts, and where `data/` lands. |
 | Its own image | Needs `sh` and glibc, else a setup error before the agent starts. No CA bundle: the agent gets the base image's. |
