@@ -38,12 +38,14 @@ lists every file the loop writes and reads.
 
 ```bash
 python3 L read --loop DIR --run JOB [--baseline JOB] --budget-usd B [--pass-threshold 1] [--fixed-copy COPY] \
-  --eval-info hidden|allowed
+  --eval-info hidden|allowed --rewards visible|hidden
 ```
 
-Ask the person whether the benchmark's check may be read for this run: its verifier output, its rewards and the
-messages of its exceptions of the check (`references/classes.md`). Pass `--eval-info allowed` only on the person's
-word, else `hidden`. `read` records the mode. Every later command of the round follows it.
+Ask the person whether the benchmark's check may be read for this run: its verifier output and the messages of its
+exceptions of the check (`references/classes.md`). Pass `--eval-info allowed` only on the person's word, else
+`hidden`. `--rewards` is a second question: `hidden` leaves the `reward` column out of `trials.csv`. Whether a trial
+passed is never hidden; the `class` and `pair` columns say it in either mode. The default is `--eval-info hidden
+--rewards visible`. `read` records both modes. Every later command of the round follows them.
 
 The person names `B`, the budget of the round. Before the person names it, say that `B` also pays for the new run
 that `compare` reads, unless that run is the round's own run or one of its trial runs (`references/files.md`, the
@@ -80,7 +82,11 @@ python3 L classify --loop DIR
 `classify` gives each trial one of seven classes and a signature, groups the failing trials in the search by
 signature, and attaches warnings (`references/classes.md`). It writes `trials.csv` and `groups.json`, and runs
 `commands.classes` of the adapter for the agent's own classes when the adapter has it. `trials.csv` keeps every trial,
-with the reason of each left-out one in `left_out`.
+with the reason of each left-out one in `left_out` and the round's two modes in `eval_info` and `rewards`.
+
+A group is a hypothesis, not a cause: `groups.json` marks each group `"kind": "hypothesis"` until its trials are read.
+One hint per task beat one shared hint in a teammate's measurement: the shared hint gave +3 ± 9 points, no gain, where
+one hint per task gave 60% to 79% pass^1. Treat a group as triage, and write one cause per thing the trials show.
 
 Then read two or three trials of each group, largest first, as `run-analysis/references/investigation.md` describes.
 With eval info hidden, open no `verifier/` folder of any trial, and skip what that file says about it. With eval info
@@ -125,6 +131,9 @@ ref before the fix (the candidate's `test_ref`, else `base_ref`) and at the fix.
 and fail give the table done and passed / done and failed / not done and passed / not done and failed, and the count of
 false successes, failed trials the agent reports as a success. `check` also counts the trials of the cause whose label
 the fix changes, by direction. A command named in `paid` is written to `round-NN/commands/` and not started.
+
+`check` grades no fix: a replay returns the agent's own label, which the table crosses with the reward the original
+trial recorded, and only the paid trial run of stage 4 and `compare` grade anything. A label change is not a score.
 
 **Stop 1.** Show the person `decision-1.md`: one row per candidate with its cause, effect, test, table before and after
 with its two refs, the trials of the cause whose label changes, false successes added and diff size; the candidates
@@ -200,7 +209,9 @@ python3 L compare --loop DIR --new JOB --against run [--new-cost-usd X]
 ```
 
 `compare` reads the new run against the round's run (`--against baseline` compares with the round's baseline) and
-writes `result.json`: the pass rates with their standard error; the tasks both runs share, won and lost; the verdict
+writes `result.json`: the pass rates with their standard error; the tasks both runs share, won and lost; the names of
+the won and the lost tasks, each won task with the candidates whose prediction named it and a count of the won tasks
+no prediction named; the verdict
 "improved" or "regressed" when an exact two-sided binomial test on won and lost gives p under 0.05, "noise" otherwise;
 the targets' trials with Fisher's exact test, given only when the selection is complete; each prediction of stage 3
 beside its result; each found class counted on the tasks both runs share; and the stop rule. Stop 2 and `compare` use
@@ -255,9 +266,9 @@ These follow `run-analysis`, with what the loop adds.
   eval info hidden, the loop reads no verifier output, and you open no `verifier/` folder. With eval info allowed,
   you may read the verifier output to group failures and to understand them.
 - **The person decides.** Never start a written command, pick a size or keep a candidate for the person. `answer`,
-  `select --size` and `read --continue-after-stop` store the person's words with each answer. `read` stores five
-  answers in `input.json` as values without words: the budget, the pass threshold, the baseline, the eval info, and
-  the SHA-256 of the adapter the person confirmed.
+  `select --size` and `read --continue-after-stop` store the person's words with each answer. `read` stores six
+  answers in `input.json` as values without words: the budget, the pass threshold, the baseline, the eval info, the
+  rewards mode, and the SHA-256 of the adapter the person confirmed.
 - **Nothing sensitive.** No keys, tokens, host addresses or personal identifiers from logs.
 
 ## Limits
@@ -286,6 +297,8 @@ These follow `run-analysis`, with what the loop adds.
   SIGKILL cannot: its worktree stays under `<loop folder>/worktrees/`, and `git worktree remove --force <path>` in the
   agent's checkout removes it.
 - Every amount in US dollars on the command line is a finite number of 0 or more.
+- `--rewards hidden` covers the `reward` column of `trials.csv` alone. The files of `run-analysis` hold the mean of
+  each reward in either mode, and the `class` and `pair` columns still say whether a trial passed.
 - Eval info hidden covers only what `loop.py` writes and prints:
   - `health.txt`, `metrics.json` and `compare-metrics.json` come from `run-analysis` in either mode. They hold the
     mean of each reward of every run and its most frequent exception messages, one of the check included.

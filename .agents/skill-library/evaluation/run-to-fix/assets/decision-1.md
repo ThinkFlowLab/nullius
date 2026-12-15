@@ -10,6 +10,9 @@ Replay counts are of the {{TRIALS}} recorded trials: done and passed / done and 
 done and failed. A false success is a failed trial that the agent reports as a success. A trial that keeps its
 recorded label is one the replay could not reproduce; its label comes from the recorded run.
 
+A label change is not a score: the replay returns the agent's own label and grades no fix. Only the trial run of
+stage 4 and the comparison of stage 5 grade one.
+
 ## Candidates whose fix changes no label of their cause
 
 {{UNCHANGED}}

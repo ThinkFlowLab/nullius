@@ -56,7 +56,8 @@ With eval info hidden, the `exception` or `time_limit` detail of an exception of
 is its `example`. An exception of the check has a type that starts with `Verifier`, or belongs to a trial whose check
 had begun (`verifier.started_at` in `result.json`) and is not recorded before that start (`exception_info.occurred_at`).
 The message of an exception raised before the check began stays, a setup failure included. `groups.json` and
-`result.json` record `eval_info`, so that a reader knows why a group has no detail.
+`result.json` record `eval_info` and `rewards`, so that a reader knows why a group has no detail and whether
+`trials.csv` holds the rewards.
 
 A detail longer than 200 characters is cut at the last space before that limit, or at the limit when that space
 lies in its first half. The printout of `classify` cuts a
@@ -70,7 +71,8 @@ info allowed only, keep their quoted values, because those separate one assertio
 A group is the set of failing trials in the search with one signature: a trial of a flagged task, or one labelled
 `environment` or `evaluator`, is in no group (`references/files.md`, `left-out.json`). Groups are numbered `g01`,
 `g02`, ... from the largest, and groups of one size in the order of their signatures.
-`example` holds the detail of the group's first trial as written, with only key-shaped strings masked.
+`example` holds the detail of the group's first trial as written, with only key-shaped strings masked. Every group
+holds `"kind": "hypothesis"`: a signature groups failures for triage and names no cause until its trials are read.
 Each group also holds `found_classes`, the count of its trials each found class matches, and `agent_classes`, the
 count of its trials each of the agent's own classes and flags names. `classify` prints the counts that are not zero
 under each printed group. The groups of `result.json` hold neither.

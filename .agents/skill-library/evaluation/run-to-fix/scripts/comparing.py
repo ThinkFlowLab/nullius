@@ -98,6 +98,30 @@ def predictions_of(predictions: List[dict], new: List[TrialRow]) -> List[dict]:
     return out
 
 
+def won_and_lost(before: List[TrialRow], new: List[TrialRow], predictions: List[dict]) -> dict:
+    """The names of the won and the lost tasks, and for each won task the candidates whose prediction named it."""
+    sb, sn = solved_tasks(before)[0], solved_tasks(new)[0]
+    common = set(sb) & set(sn)
+    won = sorted(t for t in common if sn[t] and not sb[t])
+    predicted = {t: [{"candidate": p["candidate"], "cause": p["cause"]} for p in predictions if t in p["tasks"]]
+                 for t in won}
+    named = {t: who for t, who in predicted.items() if who}
+    unnamed = [t for t in won if t not in named]
+    return {"won": won, "lost": sorted(t for t in common if sb[t] and not sn[t]), "predicted": named,
+            "named_by_no_prediction": {"count": len(unnamed), "tasks": unnamed}}
+
+
+def won_and_lost_line(record: dict) -> str:
+    """The one line `compare` prints for the names of the won and the lost tasks."""
+    shown = []
+    for task in record["won"]:
+        who = record["predicted"].get(task) or []
+        inside = ", ".join(f"{c['candidate']}: {c['cause']}" for c in who) or "no prediction named it"
+        shown.append(f"{task} ({inside})")
+    return (f"won tasks: {'; '.join(shown) or 'none'}; lost tasks: {', '.join(record['lost']) or 'none'}; "
+            f"{record['named_by_no_prediction']['count']} of the won named by no prediction")
+
+
 def found_on_both(rules: List[Rule], shared: Set[str], runs: List[Tuple[str, List[TrialRow], Dict[str, str]]]) -> dict:
     """Each found class, as found-classes.json holds it now, counted on the trials of the shared tasks of each run."""
     kept = [(label, [r for r in rows if r.task in shared], classes) for label, rows, classes in runs]
@@ -218,7 +242,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
     rule = stop_rule(result_verdict, groups, float(record["budget_usd"]), spent, task_costs(new_rows))
     result = {
         "schema": "run-to-fix.result/v1", "created": now(), "round": os.path.basename(round_dir),
-        "eval_info": record["eval_info"],
+        "eval_info": record["eval_info"], "rewards": record["rewards"],
         "counts": "tasks for pairs; a task is solved when at least half of its trials pass. Trials for targets. "
                   "pass_rate counts every task, its outside_left_out the trials outside the tasks of left_out; pairs "
                   "and what follows leave out the tasks of left_out",
@@ -227,6 +251,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
                           **({"outside_left_out": {"before": passes(before_rows), "new": passes(new_rows)}}
                              if left_out_any else {})),
         "pairs": pairs,
+        "won_and_lost": won_and_lost(before_rows, new_rows, entry.get("predictions") or []),
         "left_out": {"tasks": sorted({r.task for r in all_before + all_new} & set(left.tasks)),
                      "trials": {"before": len(all_before) - len(before_rows), "new": len(all_new) - len(new_rows)}},
         "test": {"name": "exact two-sided binomial test on won and lost tasks", "p": p}, "verdict": result_verdict,
@@ -259,6 +284,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
     print(f"tasks on both: {pr['common_tasks']}; solved by both {pr['both']}, won {won}, lost {lost}, "
           f"neither {pr['neither']}")
     print(f"verdict: {result_verdict} (exact two-sided binomial test on won and lost, p = {p:.3g})")
+    print(won_and_lost_line(result["won_and_lost"]))
     print(f"targets: {result['targets']['text']}")
     for rid, f in found.items():
         print(f"found class {rid} on {len(shared)} shared tasks: " + "; ".join(

@@ -275,6 +275,16 @@ class GroupsAndPairs(LoopCase):
         self.assertEqual(len(repeat), 1)
         self.assertEqual(repeat[0]["tasks"], 2)
 
+    def test_a_group_is_a_hypothesis(self) -> None:
+        trials = [shared_failure("a__r", "bench/a"), trial("p__r", "bench/p", 1.0)]
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", trials)
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(run_dir, None)
+        r = run(["classify", "--loop", self.loop])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertIn("hypothesis", r.out)
+        self.assertEqual(load(self.round_file("groups.json"))["groups"][0]["kind"], "hypothesis")
+
     def test_a_count_that_disagrees_with_run_analysis_stops(self) -> None:
         run_dir = write_job(self.jobs, "run", "alpha", "harbor",
                             [trial("p__r", "bench/p", 1.0), trial("f__r", "bench/f", 0.0)])

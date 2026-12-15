@@ -196,8 +196,11 @@ class LoopCase(unittest.TestCase):
         return self.read_in(run_dir, baseline, "allowed")
 
     def read_in(self, run_dir: str, baseline: Optional[str], eval_info: str) -> Result:
+        return self.read_modes(run_dir, baseline, eval_info, "visible")
+
+    def read_modes(self, run_dir: str, baseline: Optional[str], eval_info: str, rewards: str) -> Result:
         args = ["read", "--loop", self.loop, "--run", run_dir, "--budget-usd", "10", "--pass-threshold", "1",
-                "--eval-info", eval_info]
+                "--eval-info", eval_info, "--rewards", rewards]
         if baseline is not None:
             args += ["--baseline", baseline]
         return run(args)

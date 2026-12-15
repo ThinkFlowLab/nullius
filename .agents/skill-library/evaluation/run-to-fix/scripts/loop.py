@@ -27,7 +27,7 @@ from comparing import cmd_compare
 from deciding import cmd_answer, cmd_decide
 from found import RuleError
 from reading import cmd_read
-from rounds import EVAL_INFO, EVAL_INFO_DEFAULT, LoopError, stop_on_signal
+from rounds import EVAL_INFO, EVAL_INFO_DEFAULT, REWARDS, REWARDS_DEFAULT, LoopError, stop_on_signal
 from selecting import cmd_select
 from trials import TrialError
 
@@ -57,6 +57,9 @@ def main(argv: List[str]) -> int:
     rd.add_argument("--eval-info", choices=EVAL_INFO, default=EVAL_INFO_DEFAULT,
                     help="allowed: the round may read the benchmark's check, on the person's word "
                          f"(default {EVAL_INFO_DEFAULT})")
+    rd.add_argument("--rewards", choices=REWARDS, default=REWARDS_DEFAULT,
+                    help="hidden: trials.csv holds no reward column; the class of a trial says pass or fail in "
+                         f"either mode (default {REWARDS_DEFAULT})")
     rd.set_defaults(func=cmd_read)
     timeout = argparse.ArgumentParser(add_help=False)
     timeout.add_argument("--command-timeout-s", type=float, default=3600.0,

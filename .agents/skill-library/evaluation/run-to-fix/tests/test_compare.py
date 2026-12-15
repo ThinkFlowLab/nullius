@@ -166,6 +166,46 @@ class Targets(LoopCase):
         self.assertIn("no targets", got["text"])
 
 
+class WonAndLostTasks(LoopCase):
+    """result.json names the won and the lost tasks, and says which candidate predicted which won task."""
+
+    def compare_with_predictions(self, predictions: List[dict]) -> Tuple[dict, str]:
+        before, new = paired(5, 2, 1, 1)
+        before_dir = write_job(self.jobs, "before", "alpha", "harbor", before)
+        new_dir = write_job(self.jobs, "new", "alpha", "harbor", new)
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        self.read_ok(before_dir, None)
+        ledger_path = os.path.join(self.loop, "ledger.json")
+        ledger = load(ledger_path)
+        ledger["rounds"][-1]["predictions"] = predictions
+        write_json(ledger_path, ledger)
+        r = run(["compare", "--loop", self.loop, "--new", new_dir, "--against", "run"])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        return load(self.round_file("result.json"))["won_and_lost"], r.out
+
+    def prediction(self, candidate: str, cause: str, tasks: List[str]) -> dict:
+        return {"candidate": candidate, "cause": cause, "rule": cause, "effect": "outcome",
+                "trials": [], "tasks": tasks, "expect": "pass"}
+
+    def test_the_names_beside_the_counts(self) -> None:
+        got, out = self.compare_with_predictions([])
+        self.assertEqual(got["won"], ["bench/task-005", "bench/task-006"])
+        self.assertEqual(got["lost"], ["bench/task-007"])
+        self.assertEqual(got["named_by_no_prediction"], {"count": 2, "tasks": ["bench/task-005", "bench/task-006"]})
+        self.assertIn("bench/task-005", out)
+        self.assertIn("bench/task-007", out)
+
+    def test_a_won_task_is_attributed_to_the_candidates_that_predicted_it(self) -> None:
+        got, out = self.compare_with_predictions([
+            self.prediction("c1", "slow-write", ["bench/task-005", "bench/task-000"]),
+            self.prediction("c2", "bad-path", ["bench/task-005"])])
+        self.assertEqual(got["predicted"], {"bench/task-005": [{"candidate": "c1", "cause": "slow-write"},
+                                                               {"candidate": "c2", "cause": "bad-path"}]})
+        self.assertEqual(got["named_by_no_prediction"], {"count": 1, "tasks": ["bench/task-006"]})
+        self.assertIn("c1", out)
+        self.assertIn("c2", out)
+
+
 class StopRule(LoopCase):
     def compare_with_group(self, budget: str, with_group: bool) -> dict:
         before, new = paired(20, 1, 1, 1)

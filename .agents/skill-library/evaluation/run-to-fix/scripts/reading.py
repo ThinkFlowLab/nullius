@@ -168,7 +168,7 @@ def cmd_read(args: argparse.Namespace) -> None:
         "baseline": {"spec": args.baseline, "job_dir": None} if args.baseline else None,
         "adapter_sha256": adapter.sha256, "budget_usd": args.budget_usd, "pass_threshold": args.pass_threshold,
         "run_analysis": {"runs_py": runs, "sha256": sha256_of(runs)}, "stop_rule": STOP_RULE,
-        "eval_info": args.eval_info,
+        "eval_info": args.eval_info, "rewards": args.rewards,
         "refused": bool(refused),
         "reason": "; ".join(refused) or None,
     }
@@ -197,5 +197,6 @@ def cmd_read(args: argparse.Namespace) -> None:
     write_json(os.path.join(round_dir, "input.json"), record)
     for line in leftout.summary(left, rows):
         print(line)
-    print(f"eval info: {args.eval_info}" + (": no script reads the benchmark's check" if hidden else ""))
+    print(f"eval info: {args.eval_info}" + (": no script reads the benchmark's check" if hidden else "")
+          + f"; rewards: {args.rewards}")
     print(f"wrote {round_dir}: input.json, health.txt, metrics.json, {LEFT_OUT}")

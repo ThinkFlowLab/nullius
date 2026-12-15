@@ -102,7 +102,7 @@ class Canary(LoopCase):
             self.assertNotIn(MARKER, r.out)
             self.assertNotIn(MARKER, r.err)
         self.assertEqual(self.leaks(), [])
-        self.assertNotIn("reward", self.rows()[0])
+        self.assertIn("reward", self.rows()[0])
         self.assertEqual(self.by_trial()["f__c"]["signature"], "verifier_failed")
         self.assertEqual(self.by_trial()["e__c"]["signature"], "exception: VerifierError")
         groups = load(self.round_file("groups.json"))
@@ -486,6 +486,47 @@ class FoundClassesOfTheCheck(LoopCase):
         self.assertEqual(r.code, 0, r.out + r.err)
 
 
+class Rewards(LoopCase):
+    """`--rewards` controls the `reward` column of trials.csv alone, in either mode of eval info."""
+
+    def classify_with(self, eval_info: str, rewards: str) -> List[str]:
+        """The columns of trials.csv of a round read with these two modes."""
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", canary_trials())
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read_modes(run_dir, None, eval_info, rewards)
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertIn(f"rewards: {rewards}", r.out)
+        r = run(["classify", "--loop", self.loop])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        return list(self.rows()[0])
+
+    def check(self, eval_info: str, rewards: str) -> None:
+        columns = self.classify_with(eval_info, rewards)
+        self.assertEqual("reward" in columns, rewards == "visible", columns)
+        self.assertIn("class", columns)
+        self.assertIn("pair", columns)
+        rows = self.by_trial()
+        self.assertEqual(rows["p0__c"]["class"], "pass")
+        self.assertEqual(rows["f__c"]["class"], "verifier_failed")
+
+    def test_hidden_eval_info_and_visible_rewards(self) -> None:
+        self.check("hidden", "visible")
+
+    def test_hidden_eval_info_and_hidden_rewards(self) -> None:
+        self.check("hidden", "hidden")
+
+    def test_allowed_eval_info_and_visible_rewards(self) -> None:
+        self.check("allowed", "visible")
+
+    def test_allowed_eval_info_and_hidden_rewards(self) -> None:
+        self.check("allowed", "hidden")
+
+    def test_every_row_carries_both_modes(self) -> None:
+        self.classify_with("allowed", "hidden")
+        for row in self.rows():
+            self.assertEqual((row["eval_info"], row["rewards"]), ("allowed", "hidden"), row)
+
+
 class Recorded(LoopCase):
     def test_read_records_the_default(self) -> None:
         run_dir = write_job(self.jobs, "run", "alpha", "harbor", canary_trials())
@@ -506,5 +547,37 @@ class Recorded(LoopCase):
         r = run(["classify", "--loop", self.loop])
         self.assertNotEqual(r.code, 0)
         self.assertIn("eval_info", r.err)
+        self.assertIn("start a new loop folder", r.err)
+        self.assertFalse(os.path.exists(self.round_file("trials.csv")))
+
+    def test_read_records_the_rewards_default(self) -> None:
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", canary_trials())
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = run(["read", "--loop", self.loop, "--run", run_dir, "--budget-usd", "10", "--pass-threshold", "1"])
+        self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertEqual(load(self.round_file("input.json"))["rewards"], rounds.REWARDS_DEFAULT)
+        self.assertIn(f"rewards: {rounds.REWARDS_DEFAULT}", r.out)
+
+    def test_groups_and_result_record_the_rewards_mode(self) -> None:
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", canary_trials())
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        for r in (self.read_modes(run_dir, None, "allowed", "hidden"), run(["classify", "--loop", self.loop]),
+                  run(["compare", "--loop", self.loop, "--new", run_dir, "--against", "run"])):
+            self.assertEqual(r.code, 0, r.out + r.err)
+        self.assertEqual(load(self.round_file("groups.json"))["rewards"], "hidden")
+        self.assertEqual(load(self.round_file("result.json"))["rewards"], "hidden")
+
+    def test_a_round_with_no_rewards_is_refused(self) -> None:
+        run_dir = write_job(self.jobs, "run", "alpha", "harbor", canary_trials())
+        self.set_adapter(adapter("alpha", NO_LIMITS, {}))
+        r = self.read_in(run_dir, None, "hidden")
+        self.assertEqual(r.code, 0, r.out + r.err)
+        record = load(self.round_file("input.json"))
+        del record["rewards"]
+        write_json(self.round_file("input.json"), record)
+        r = run(["classify", "--loop", self.loop])
+        self.assertNotEqual(r.code, 0)
+        self.assertIn("rewards", r.err)
+        self.assertIn(self.loop, r.err)
         self.assertIn("start a new loop folder", r.err)
         self.assertFalse(os.path.exists(self.round_file("trials.csv")))

@@ -19,7 +19,8 @@ FREQUENT_MIN_TRIALS = 3
 FREQUENT_MIN_SHARE = 0.05
 PRINTED_SIGNATURE_CHARS = 110
 BASE_COLUMNS = ["trial", "task", "class", "signature", "reward", "pair", "left_out", "cost_usd", "model_calls",
-                "agent_s", "max_completion_tokens", "exception_type"]
+                "agent_s", "max_completion_tokens", "exception_type", "eval_info", "rewards"]
+HYPOTHESIS = "a group is a hypothesis until its trials are read"
 
 
 def read_rows(job_dir: str, threshold: float) -> List[TrialRow]:
@@ -148,6 +149,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
     record = read_input(round_dir)
     rules: List[Rule] = load_rules(args.loop)
     hidden = record["eval_info"] == "hidden"
+    no_rewards = record["rewards"] == "hidden"
     threshold = float(record["pass_threshold"])
     left = leftout.load(round_dir)
     rows = read_rows(record["run"]["job_dir"], threshold)
@@ -162,7 +164,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
     base_solved = solved_tasks(base_rows)[0] if base_rows is not None else None
     own_classes = sorted({c for v in agent["trials"].values() for c in v.get("classes", [])})
     own_flags = sorted({f for v in agent["trials"].values() for f in v.get("flags", [])})
-    columns = ([c for c in BASE_COLUMNS if not (hidden and c == "reward")] + [f"found:{r.id}" for r in rules]
+    columns = ([c for c in BASE_COLUMNS if not (no_rewards and c == "reward")] + [f"found:{r.id}" for r in rules]
                + [f"agent_class:{c}" for c in own_classes] + [f"agent_flag:{f}" for f in own_flags])
 
     classes, signatures = classes_of(rows, adapter.limits, hidden)
@@ -177,8 +179,9 @@ def cmd_classify(args: argparse.Namespace) -> None:
                  "model_calls": "" if row.model_calls is None else row.model_calls,
                  "agent_s": "" if row.agent_s is None else round(row.agent_s, 1),
                  "max_completion_tokens": "" if row.max_completion_tokens is None else row.max_completion_tokens,
-                 "exception_type": row.exception_type or ""}
-        if not hidden:
+                 "exception_type": row.exception_type or "",
+                 "eval_info": record["eval_info"], "rewards": record["rewards"]}
+        if not no_rewards:
             cells["reward"] = "" if row.reward is None else row.reward
         for rule in rules:
             cells[f"found:{rule.id}"] = found[rule.id][row.trial]
@@ -208,7 +211,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
         writer.writerows(table)
     count = collections.Counter(classes.values())
     write_json(os.path.join(round_dir, "groups.json"), {
-        "schema": "run-to-fix.groups/v1", "eval_info": record["eval_info"],
+        "schema": "run-to-fix.groups/v1", "eval_info": record["eval_info"], "rewards": record["rewards"],
         "counts": "trials and classes: every trial of the run, each with one class; failures, groups, found "
                   "classes and agent classes: the trials in the search, a group being the failing ones of one signature; found_classes "
                   "and agent_classes of a group: its trials each class or flag matches; left_out: the trials and "
@@ -229,7 +232,7 @@ def cmd_classify(args: argparse.Namespace) -> None:
     })
     print(f"wrote {round_dir}: trials.csv, groups.json")
     print(f"{len(rows)} trials of the run, {len(rows) - len(searched)} of them left out of the search; "
-          f"{len(failing)} failing trials in the search, in {len(groups)} groups")
+          f"{len(failing)} failing trials in the search, in {len(groups)} groups; {HYPOTHESIS}")
     for c in CLASSES:
         print(f"  {c:16s} {count[c]:5d} trials")
     for g in groups[:15]:
@@ -258,7 +261,7 @@ def failure_groups(rows: List[TrialRow], classes: Dict[str, str], signatures: Di
         by_sig[signatures[r.trial].text].append(r)
     ordered = sorted(by_sig.items(), key=lambda kv: (-len(kv[1]), kv[0]))
     return [{
-        "id": f"g{i + 1:02d}", "class": classes[members[0].trial], "signature": sig,
+        "id": f"g{i + 1:02d}", "kind": "hypothesis", "class": classes[members[0].trial], "signature": sig,
         "example": signatures[members[0].trial].example, "trials": len(members),
         "tasks": len({m.task for m in members}), "trial_names": sorted(m.trial for m in members),
         "task_names": sorted({m.task for m in members}),
