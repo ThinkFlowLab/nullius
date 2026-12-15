@@ -1032,9 +1032,13 @@ class Run:
         # An experiment judge (``score.experiment_judge``) runs only when the run names its model.
         j = definitions.judge_of(bench, self.ds)
         # A retired one is never the default: an agent's run names another; a control's run without one sends none.
+        # A judge with no default model is none until the run names one: a person's tasks refuse their judged
+        # tasks without one first (tasks.store.judged), and a unit judged with none is an error.
         if j and j.get("retired") and not judge_model:
             if other.get("_kind") != "control":
                 raise Refused(f"{bench.get('label') or bench['key']}'s official judge, {j['model']}, is retired: name another with --judge-model")
+            j = None
+        if j and not j.get("model") and not judge_model:
             j = None
         self.judge_model = ((judge_model or providers.official_as(j, asked.get("judge", provider))) if j
                             else judge_model or None if (bench.get("score") or {}).get("experiment_judge") else None)

@@ -328,8 +328,8 @@ def served_as(model: str, provider: str) -> str:
 def official_as(spec: dict, provider: str) -> str:
     """A benchmark's official judge or simulated user ({model, served_as?}) as ``provider`` serves it:
     its own name there when the definition gives one (OpenRouter serves gpt-4.1-2025-04-14 as
-    openai/gpt-4.1), else ``served_as``."""
-    return (spec.get("served_as") or {}).get(provider) or served_as(spec["model"], provider)
+    openai/gpt-4.1), else ``served_as``. "" for a judge with no default model."""
+    return (spec.get("served_as") or {}).get(provider) or (served_as(spec["model"], provider) if spec.get("model") else "")
 
 
 def available(env=os.environ, apis=None) -> List[str]:

@@ -1482,8 +1482,10 @@ def paper_models(orig: dict) -> List[str]:
     return [m for m in orig.get("models") or [] if not isinstance(c, list) or m in c]
 
 
-def _judge(j) -> bool:
-    return isinstance(j, dict) and bool(_MODEL_NAME.match(str(j.get("model", "")))) and bool(j.get("says"))
+def _judge(j, named: bool = True) -> bool:
+    """A judge's definition: {model, says}; not ``named``, its model may be left out: no default, each run names one."""
+    return isinstance(j, dict) and bool(j.get("says")) and (bool(_MODEL_NAME.match(str(j.get("model", ""))))
+                                                            or not named and "model" not in j)
 
 
 def _leaderboard(d: dict) -> List[str]:
@@ -2072,8 +2074,9 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append("kit_version: a kit's version, a whole number from 1")
         bad += _skills(d)
         j = s.get("judge")
-        if j is not None and not _judge(j):
-            bad.append("score.judge: {model: the official judge, as the provider names it; says: what it is asked}")
+        if j is not None and not _judge(j, named=False):
+            bad.append("score.judge: {model: the official judge, as the provider names it, or none when each run names one; "
+                       "says: what it is asked}")
         elif j is not None and not isinstance(j.get("retired", False), bool):
             bad.append("score.judge.retired: true when the official judge can no longer be called")
         bad += _served_as("score.judge", j)
