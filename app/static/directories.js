@@ -1,5 +1,5 @@
 // Directory completion on the application host (GET /new-run/dirs): the folders a typed path goes on with, as the
-// options of the input's own datalist. The run builder's paths and the Playground's data folders.
+// options of the input's own datalist. The run builder's paths.
 (() => {
   let pending, sequence = 0;
   window.nulliusDirectories = input => {
