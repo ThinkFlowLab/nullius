@@ -215,7 +215,7 @@
 #nullius-builder label.nb-field.ui-field-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 38%); align-items: center; gap: 12px 24px; padding: 16px 0; margin: 0; border-bottom: 1px solid var(--nb-line); }
 #nullius-builder .ui-field-copy { color: var(--nb-text); font-size: 14px; font-weight: 500; }
 #nullius-builder .ui-field-copy small { display: block; color: var(--nb-muted); font-weight: 400; font-size: 12px; line-height: 1.6; margin-top: 5px; }
-#nullius-builder .ui-field-row > input, #nullius-builder .ui-field-row > textarea, #nullius-builder .ui-select-trigger { width: 100%; min-height: 34px; padding: 6px 11px; font: 13px/1.5 var(--sans); border-radius: 8px; }
+#nullius-builder .ui-field-row > input, #nullius-builder .ui-field-row > textarea, #nullius-builder .ui-select-trigger { width: 100%; min-height: var(--control-h, 34px); padding: 6px 11px; font: 13px/1.5 var(--sans); border-radius: 8px; }
 #nullius-builder .ui-field-row > input, #nullius-builder .ui-field-row > textarea { background: var(--nb-surface); }
 @media (max-width: 650px) { #nullius-builder label.nb-field.ui-field-row { grid-template-columns: minmax(0, 1fr); gap: 10px; } #nullius-builder .ui-field-row > input, #nullius-builder .ui-select-trigger { font-size: 16px; } }
 

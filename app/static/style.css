@@ -1777,10 +1777,10 @@ a.chip { text-decoration: none; }
 /* A compact editor's controls (the Playground), on their container: each as high as a select, its text the select's;
    on a phone the select's 16 px (no zoom on a field) and its 38 px. Set, never inherited: a control in a block of
    another size keeps it. */
-.dense { --dense-size: 13px; --dense-h: 34px; font-size: var(--dense-size); }
+.dense { --dense-size: 13px; --dense-h: 28px; --control-h: var(--dense-h); font-size: var(--dense-size); }
 @media (max-width: 650px) { .dense { --dense-size: 16px; --dense-h: 38px; } }
 .dense .btn, .dense input[type=text], .dense .seg-toggle > *, .dense .tree-item, .dense .ui-select-trigger { font-size: var(--dense-size); }
-.dense .btn, .dense input[type=text] { height: var(--dense-h); padding-block: 0; }
+.dense .btn, .dense input[type=text], .dense .ui-select-trigger { height: var(--dense-h); padding-block: 0; }
 .dense .icon-btn { width: var(--dense-h); height: var(--dense-h); }
 .dense .seg-toggle > * { min-height: calc(var(--dense-h) - 8px); padding-block: 0; }   /* in its 3 px padding and its border */
 .dense .tree-item { min-height: var(--dense-h); }
@@ -1928,7 +1928,7 @@ pre.instruction { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 32
 
 /* Shared compact menus: original selects still own values and form submission. */
 select.ui-select-native { display: none !important; }
-.ui-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; width: 100%; min-height: 34px; padding: 6px 11px; border: 1px solid var(--text-faint); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 13px/1.5 var(--sans); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.ui-select-trigger { display: inline-flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 0; width: 100%; min-height: var(--control-h, 34px); padding: 6px 11px; border: 1px solid var(--text-faint); border-radius: 8px; background: var(--surface-2); color: var(--text); font: 13px/1.5 var(--sans); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .ui-select-trigger::after { content: ''; flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--text-dim); border-bottom: 1.5px solid var(--text-dim); transform: translateY(-2px) rotate(45deg); }
 .ui-select-trigger:hover { border-color: var(--text-dim); }
 .ui-select-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
