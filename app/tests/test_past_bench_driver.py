@@ -6,10 +6,13 @@ upstream's shape stands for what `past-bench evolve` writes.
 import importlib.util
 import json
 import os
+import runpy
+import sys
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import Mock, patch
 
 try:
     import yaml  # noqa: F401  (the driver's own dependency, installed with it)
@@ -18,6 +21,22 @@ except ImportError:
 
 
 DRIVER = Path(__file__).resolve().parents[1] / "nullius/catalogue/benchmarks/past-bench/driver.py"
+
+
+class PastBenchService(unittest.TestCase):
+    def test_service_resolves_annotations_in_its_own_module(self):
+        serve = runpy.run_path(str(DRIVER.with_name("serve.py")))
+        uvicorn = Mock()
+        with tempfile.TemporaryDirectory() as repo, patch.object(sys, "path", sys.path.copy()), \
+                patch.dict(sys.modules, uvicorn=uvicorn):
+            Path(repo, "server.py").write_text(
+                "from typing import Any, get_type_hints\n"
+                "class Update:\n"
+                "    payload: 'dict[str, Any]'\n"
+                "app = get_type_hints(Update)['payload']\n"
+            )
+            serve["main"](["serve.py", repo, "server.py", "41001"])
+            self.assertEqual(uvicorn.run.call_args.args[0], dict[str, Any])
 
 
 @unittest.skipUnless(yaml, "the driver's environment has PyYAML")
@@ -30,6 +49,10 @@ class PastBenchOriginal(unittest.TestCase):
             spec = importlib.util.spec_from_file_location("nullius_test_past_bench_driver", DRIVER)
             self.driver = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(self.driver)
+
+    def test_prelude_leaves_tool_access_to_the_agent(self):
+        self.assertNotIn("mcp", self.driver.PRELUDE.lower())
+        self.assertIn("reply READY", self.driver.PRELUDE)
 
     def test_sequential_skips_only_learning_anchors(self):
         driver = self.driver

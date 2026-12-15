@@ -71,8 +71,7 @@ DATASET_ID = "past-bench"
 PRELUDE = (
     "This session works through a series of tasks for the same user. That is all this message says: "
     "the tasks follow one at a time, each as its own message, and your final message answers the task "
-    "in front of you. Tools for the current task are the MCP tools given to you; they change with the "
-    "task. Do not act on this message - reply READY and wait for the first task."
+    "in front of you. Do not act on this message - reply READY and wait for the first task."
 )
 
 DATASETS: Dict[str, tuple] = {
