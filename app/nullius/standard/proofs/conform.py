@@ -13,6 +13,11 @@ basic: it passes when every check has reward 1.
 a skill, passes when it passes in a majority of its runs, and the record
 counts them (``2/3``). One run each by default.
 
+For a single run, a profile may set ``basic_max_tries`` in
+``config/conformance.json``. Each basic check stops on its first pass.
+The runner preserves earlier tries under ``retried/``. An explicit
+multi-run majority check never uses this policy.
+
 The record keeps the score, the model it passed on, the version of the agent,
 the version of the kit (``kit_version``) and the skills it showed or missed;
 never the date or the job, which only the machine that ran it could read.
@@ -23,9 +28,12 @@ unchanged.
 """
 from __future__ import annotations
 
+import json
+import os
 import time
 from typing import Callable, Dict, List, Optional
 
+from nullius import paths
 from nullius.runs import parse
 from nullius.standard.contract import definitions, ports
 from nullius.standard.runner import retries, run
@@ -94,6 +102,38 @@ def said(port: str, rec: dict) -> List[str]:
     return lines
 
 
+def _basic_max_tries() -> Optional[int]:
+    """Profile policy, including the first try. No file keeps the rate-limit-only default."""
+    path = os.path.join(paths.config_dir(), "conformance.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            policy = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError) as e:
+        raise run.Refused(f"cannot read conformance policy {path}: {e}") from e
+    tries = policy.get("basic_max_tries") if isinstance(policy, dict) else None
+    if type(tries) is not int or not 1 <= tries <= retries.MAX_RETRIES + 1 or len(policy) != 1:
+        raise run.Refused(f"{path}: expected only basic_max_tries, an integer from 1 to {retries.MAX_RETRIES + 1}")
+    return tries
+
+
+def _retry_basic(kit: dict):
+    """A missed basic check or a transient failure. Leave stop and spending guards to the runner."""
+    skills = definitions.skills_of(kit)
+
+    def retry(result):
+        unit = result["standard"]["unit"]
+        if unit in skills:
+            return False
+        if result.get("exception_info"):
+            return retries.retryable(result)
+        verdict = result.get("verifier_result") or {}
+        return not verdict.get("stopped") and (verdict.get("rewards") or {}).get("reward") == 0
+
+    return retry
+
+
 def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] = None, jobs_root: str = "jobs",
           write: bool = True, say: Callable[[str], None] = print, env=None, unsandboxed: bool = False,
           stamp: Optional[str] = None, backend: str = "local", options: Optional[dict] = None,
@@ -118,10 +158,12 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
     nothing is written and the check is refused. An explicit ``which``, or a
     refusal of the whole command (the agent, its options, the key), still ends
     the check with nothing written."""
-    import os
     env = env if env is not None else os.environ
     repeat = max(1, int(repeat or 1))
     other = definitions.by_way(other, (options or {}).get("way"))
+    tries = _basic_max_tries() if repeat == 1 else None
+    if tries is not None:
+        say(f"Basic checks: up to {tries} tries each, stop on first pass. Skills run once.")
     kits = [(p, definitions.kit(p)) for p in which or candidates(other)]
     if fixture_image:
         from ..backends import container
@@ -164,16 +206,21 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
                               say=lambda s: say("  " + s), env=env, unsandboxed=unsandboxed,
                               backend=backend, options=options, repeat=repeat,
                               max_usd_per_unit=max_usd_per_unit, max_calls=max_calls,
-                              # a unit the provider's rate limit refused runs once more, after its pause: a proof says
-                              # what the agent does, never how busy the endpoint was
-                              retries=1, retry_if=retries.rate_limited)
+                              retries=1 if tries is None else tries - 1,
+                              retry_if=retries.rate_limited if tries is None else _retry_basic(kit))
         except run.BenchmarkRefused as e:
             if which:
                 raise
             say(f"{p}: refused: {e}")
             refused[p] = str(e)
             continue
-        o = outcome(kit, _runs(parse.parse_job(job_dir)), repeat)
+        job = parse.parse_job(job_dir)
+        if tries is not None:
+            for trial in job.trials:
+                if trial.n_retries:
+                    status = "passed" if trial.reward == 1.0 else "failed"
+                    say(f"  {trial.task_name}: {status} after {trial.n_retries + 1} tries")
+        o = outcome(kit, _runs(job), repeat)
         got[p] = {"passed": o["passed"], "ok": o["ok"], "model": model, "provider": provider,
                   "version": str((other.get("upstream") or {}).get("version") or ""), **definitions.through(other),
                   "kit_version": definitions.kit_version(kit), "backend": backend, "job": os.path.basename(job_dir),
