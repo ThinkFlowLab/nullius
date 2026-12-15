@@ -469,7 +469,7 @@ class RunDelete(unittest.TestCase):
                 with patch.object(trash.os, "rename", self.refusing(folder, code, why)):
                     self.assertEqual(execution.delete(["r1"], self.home, self.root)["stays"], ["r1"])
                 self.assertEqual(sorted(os.path.relpath(os.path.join(d, f), folder) for d, _, fs in os.walk(folder) for f in fs), whole)
-                self.assertEqual([w.name for w, _ in workspace.holding(self.home, folder)], ["a", "b"])   # its roots too
+                self.assertEqual(sorted(w.name for w, _ in workspace.holding(self.home, folder)), ["a", "b"])   # its roots too
                 self.assertEqual(trash.entries("run", execution._env(os.path.realpath(self.root), self.home)), [])
         self.assertEqual(execution.delete(["r1"], self.home, self.root)["stays"], [])
         self.assertFalse(os.path.exists(folder))
