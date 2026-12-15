@@ -102,7 +102,7 @@
       .map(l => `<p class="bad small">${esc(l.slice(l.indexOf(': ') + 2))}</p>`).join('');
     const isOn = (task, path) => !!sel && sel[0] === task && sel[1] === path;
     const unsaved = '<span class="muted" title="Not saved">•</span>';      // on a task not saved, or a saved task's file changed
-    const item = (task, path, label, href, extra = '', more = '') => `<button type="button" class="tree-item${isOn(task, path) ? ' on' : ''}" role="treeitem"`
+    const item = (task, path, label, href, extra = '', more = '') => `<button type="button" class="tree-item${isOn(task, path) ? ' on' : ''}"`
       + ` data-task="${esc(task)}" data-path="${esc(path)}"${isOn(task, path) ? ' aria-current="true"' : ''}${more}>${icon(href)}<span class="lbl mono">${esc(label)}</span>${extra}</button>`;
     // a folder: its caret, [its tick,] its name, then its folders and its files, folded or not
     function folder(task, dir, label, tick = '', extra = '') {

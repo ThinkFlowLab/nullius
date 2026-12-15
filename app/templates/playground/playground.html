@@ -61,10 +61,10 @@
         {% endif %}
       </div>
       <p id="pg-ask" hidden></p>
-      <div class="nav-tree" id="pg-files-tree" role="tree" aria-label="Tasks"></div>
+      <div class="nav-tree" id="pg-files-tree"></div>
     </nav>
     <div class="pg-main">
-      <div class="seg-toggle pg-open" id="pg-open" role="tablist" aria-label="Open files"></div>
+      <div class="seg-toggle pg-open" id="pg-open" role="group" aria-label="Open files"></div>
       <textarea id="pg-editor" class="mono pg-editor" aria-label="File" spellcheck="false"{{ ' readonly' if not local }}></textarea>
       <p class="muted" id="pg-binary" hidden></p>
       {#- the selected task's title, verifier and environment: each a file of its folder #}
