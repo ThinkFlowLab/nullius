@@ -187,7 +187,10 @@ class Playground(unittest.TestCase):
                    "none:P.unpack(C,null),builder:'page' in builder,other:P.unpack(C,JSON.stringify({version:1,recipe:{version:1,harness:'other'}})),"
                    "json:[P.taskJson({workdir:'/w',title:'T',x:1}),P.taskJson({})],"
                    "about:['notes/data/a.txt: no','notes: no','key: no','gone/x: no'].map(l=>P.about(l,['notes'])),"
-                   "order:P.ordered(['z.txt','Dockerfile','instruction.md','rubric.md','a.txt'],['instruction.md','task.json','answer.txt','verify.sh','rubric.md','Dockerfile'])}));")
+                   "order:P.ordered(['z.txt','Dockerfile','instruction.md','rubric.md','a.txt'],['instruction.md','task.json','answer.txt','verify.sh','rubric.md','Dockerfile']),"
+                   # a saved file replaced by an upload, a new upload, an edit: the saved one kept by its path, the new one lost
+                   "draft:P.draftOf([{name:'notes',saved:true,files:{'data/a.bin':{saved:true,upload:{},edited:true},'data/b.bin':{upload:{},edited:true},"
+                   "'instruction.md':{saved:true,text:'y',edited:true},'rubric.md':{saved:true}}},{name:'same',saved:true,files:{'instruction.md':{saved:true}}}],t=>t.name!=='same')}));")
         out = json.loads(subprocess.run([node, "-"], input=program, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out["before"], [tasks[0]["id"]])                               # two unticked, a name gone dropped
         self.assertEqual(out["ticks"], {"notes": True, "two": False, "three": True})
@@ -199,6 +202,8 @@ class Playground(unittest.TestCase):
         self.assertEqual(out["json"], ['{"title": "T", "workdir": "/w", "x": 1}\n', None])
         self.assertEqual(out["about"], [["notes", "data/a.txt"], ["notes", ""], None, None])
         self.assertEqual(out["order"], ["instruction.md", "rubric.md", "Dockerfile", "a.txt", "z.txt"])
+        self.assertEqual(out["draft"], {"tree": {"notes": {"saved": True, "files": {"data/a.bin": {"keep": 1}, "instruction.md": {"text": "y"},
+                                                                                   "rubric.md": {"keep": 1}}}}, "unkept": True})
 
     def test_the_selects_change_the_recipe_and_a_judged_task_asks_its_judge(self):
         """recipe/stages.js under Node, with the page's data: an agent picked leaves it alone chosen; a place sets the

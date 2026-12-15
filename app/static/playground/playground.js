@@ -34,6 +34,23 @@
   const about = (line, names) => { const m = /^([a-z][a-z0-9-]*)(?:\/([^:]+))?: /.exec(line); return m && names.includes(m[1]) ? [m[1], m[2] || ''] : null; };
   // a folder's files in the tree's order: store.LAYOUT's, then the others by name
   const ordered = (paths, layout) => [...paths].sort((a, b) => ((layout.indexOf(a) + 1 || 99) - (layout.indexOf(b) + 1 || 99)) || a.localeCompare(b));
+  // the tasks changed as the draft keeps them: a file by its text, or by its path while saved and unchanged. A change
+  // it cannot hold, an upload not text or text past KEPT, is lost on a reload (unkept): a saved file's own comes back
+  // (kept by its path), a file never saved goes
+  function draftOf(tasks, dirty) {
+    const tree = {}; let held = 0, unkept = false;
+    for (const t of tasks) {
+      if (!dirty(t)) continue;
+      const files = {};
+      for (const [p, f] of Object.entries(t.files)) {
+        if (!f.edited) files[p] = {keep: 1};
+        else if (typeof f.text === 'string' && (held += f.text.length) <= KEPT) files[p] = {text: f.text};
+        else { unkept = true; if (f.saved) files[p] = {keep: 1}; }
+      }
+      tree[t.name] = {saved: t.saved, files};
+    }
+    return {tree, unkept};
+  }
   const FILE_ICON = {'instruction.md': '#i-text-lines', 'task.json': '#i-braces', 'answer.txt': '#i-equals', 'verify.sh': '#i-command',
     'rubric.md': '#i-gavel', 'Dockerfile': '#i-cube'};
 
@@ -71,20 +88,9 @@
     let sel = names().length ? [names()[0], 'instruction.md'] : null, opened = [], asking = null;
     const folded = new Set(kept.page.folded || names().slice(1));
 
-    // The draft: the recipe, the ticks, the folded folders and the tasks changed, a file kept by its path or its text;
-    // an upload not text, or text past KEPT, is not kept, and said
+    // The draft: the recipe, the ticks, the folded folders and the tasks changed (draftOf); what it cannot keep, said
     function write() {
-      const tree = {}; let held = 0, unkept = false;
-      for (const t of tasks.values()) {
-        if (!dirty(t)) continue;
-        const files = {};
-        for (const [p, f] of Object.entries(t.files)) {
-          if (!f.edited) files[p] = {keep: 1};
-          else if (typeof f.text === 'string' && (held += f.text.length) <= KEPT) files[p] = {text: f.text};
-          else unkept = true;
-        }
-        tree[t.name] = {saved: t.saved, files};
-      }
+      const {tree, unkept} = draftOf(tasks.values(), dirty);
       $('#pg-kept').textContent = unkept && local ? 'Save to keep the uploaded files: a reload forgets them.' : '';
       if (local) try { store.setItem(DRAFT + P.key, pack(C, recipe, {ticks, tree, folded: [...folded]})); } catch {}
     }
@@ -310,7 +316,7 @@
         let text = null;
         if (file.size <= P.shown_bytes) try { text = new TextDecoder('utf-8', {fatal: true}).decode(await file.arrayBuffer()); } catch {}
         if (text !== null) put(t, p, text);
-        else { t.files[p] = {bytes: file.size, upload: file, binary: true, edited: true}; t.gone.delete(p); }
+        else { t.files[p] = {bytes: file.size, upload: file, binary: true, edited: true, saved: !!t.files[p]?.saved}; t.gone.delete(p); }
       }
       folded.delete(t.name);
       for (let at = base; at; at = at.split('/').slice(0, -1).join('/')) folded.delete(t.name + '/' + at);
@@ -532,5 +538,5 @@
     plan();
     if (going) { $('#nb-run').scrollIntoView({block: 'center'}); run(null, true); }
   }
-  return {DRAFT, ticksOf, idsOf, pack, unpack, taskJson, about, ordered, page};
+  return {DRAFT, ticksOf, idsOf, pack, unpack, taskJson, about, ordered, draftOf, page};
 });
