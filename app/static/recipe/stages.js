@@ -262,7 +262,7 @@
     g.choices = gridChoices(g.node);
     const removed = memberEdits.accept(edit, g.choices);
     if (removed) {
-      if (removed.length) window.nulliusNotify?.('Removed setups that cannot run every selected member: ' + removed.map(k => C.standardOthers(r()).find(o => o.key === k)?.label || k).join(', ') + '.');
+      if (removed.length) window.nulliusNotify?.('Removed setups that cannot run every selected member: ' + removed.map(k => C.standardOthers(r()).find(o => o.key === k)?.label || k).join(', ') + '.', {key: 'builder'});
       changed('plan');
     }
     if (g === grids[0]) changed('form');
