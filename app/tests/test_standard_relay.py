@@ -352,9 +352,15 @@ class RelayTest(unittest.TestCase):
                 self.assertNotIn("answered", self.relay.calls(tag)[-1])
 
     def test_streamed_responses_read_from_the_completed_event(self):
-        status, body = self.post("u3", "/responses", {"model": "m", "stream": True, "input": "x"})
+        with mock.patch.object(relay, "json", wraps=json) as decoder:
+            status, body = self.post("u3", "/responses", {"model": "m", "stream": True, "input": "x"})
         self.assertEqual(body, RESP_SSE)
+        # Accounting, timing and the reply record share one decode per event.
+        decoded = [json.loads(call.args[0]) for call in decoder.loads.call_args_list]
+        self.assertEqual([ev for ev in decoded if "type" in ev],
+                         [json.loads(line[5:]) for line in body.splitlines() if line.startswith(b"data:")])
         rec = self.relay.calls("u3")[-1]
+        self.assertEqual(rec["pieces"], 1)
         self.assertEqual(rec["reply"]["text"], "hi")
         self.assertEqual(rec["reply"]["tool_calls"][0]["name"], "shell")
         self.assertEqual(rec["reply"]["usage"]["cached"], 10)
@@ -1591,6 +1597,7 @@ class PassThroughTest(unittest.TestCase):
                 self.assertEqual(status, 401)
                 self.assertIn(b"Incorrect API key provided: [REDACTED]", body)
             self.assertEqual(["provided: [REDACTED]" in c["error"] for c in r.calls("u")], [True, True])
+            r.flush_exchanges()
             for folder, _, names in os.walk(r.dir):
                 for name in names:
                     with open(os.path.join(folder, name), "rb") as f:
