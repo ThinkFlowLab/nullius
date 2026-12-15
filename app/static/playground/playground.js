@@ -99,7 +99,7 @@
     const box = $('#pg-files-tree');
     const icon = href => `<svg class="ic" aria-hidden="true"><use href="${href}"/></svg>`;
     const said = (task, path) => lines.filter(l => { const a = about(l, names()); return a && a[0] === task && a[1] === path; })
-      .map(l => `<p class="bad small">${esc(l.slice(l.indexOf(': ') + 2))}</p>`).join('');
+      .map(l => `<p class="bad small pg-line">${esc(l.slice(l.indexOf(': ') + 2))}</p>`).join('');
     const isOn = (task, path) => !!sel && sel[0] === task && sel[1] === path;
     const unsaved = '<span class="muted" title="Not saved">•</span>';      // on a task not saved, or a saved task's file changed
     const item = (task, path, label, href, extra = '', more = '') => `<button type="button" class="tree-item${isOn(task, path) ? ' on' : ''}"`
@@ -127,7 +127,7 @@
         : at.matches('.tree-caret') ? `[data-fold="${CSS.escape(at.closest('[data-fold]').dataset.fold)}"] > .nav-row > .tree-caret` : '';
       box.innerHTML = names().map(name => {
         const t = tasks.get(name), stuck = P.blocked[name];
-        const tick = schema ? `<input type="checkbox" data-check value="${esc(name)}" aria-label="Run ${esc(name)}"${ticks[name] !== false ? ' checked' : ''}>` : '';
+        const tick = schema ? `<input type="checkbox" class="pg-tick" data-check value="${esc(name)}" aria-label="Run ${esc(name)}"${ticks[name] !== false ? ' checked' : ''}>` : '';
         const extra = (dirty(t) ? unsaved : '') + (stuck ? `<svg class="ic bad" role="img" aria-label="${esc(stuck)}"><title>${esc(stuck)}</title><use href="#i-alert-circle"/></svg>` : '');
         return folder(name, '', name, tick, extra);
       }).join('');
@@ -160,7 +160,7 @@
     function drawEditor() {
       opened = opened.filter(([a, b]) => tasks.get(a)?.files[b]);
       const [shown] = opened, f = shown && tasks.get(shown[0]).files[shown[1]], text = !!f && typeof f.text === 'string';
-      tabs.innerHTML = opened.map(([a, b], i) => `<button type="button" aria-pressed="${!i}" data-task="${esc(a)}" data-path="${esc(b)}">${esc(a + '/' + b)}</button>`).join('');
+      tabs.innerHTML = opened.map(([a, b], i) => `<button type="button" class="pg-tab" aria-pressed="${!i}" data-task="${esc(a)}" data-path="${esc(b)}">${esc(a + '/' + b)}</button>`).join('');
       tabs.hidden = !opened.length;
       editor.hidden = !!f && !text;
       if (document.activeElement !== editor || !text) editor.value = text ? f.text : '';
@@ -264,7 +264,7 @@
     function prompt(after, label, done) {
       const row = document.createElement('div');
       row.className = 'nav-row';
-      row.innerHTML = `<span class="mono"><input type="text" aria-label="${esc(label)}" placeholder="${esc(label)}" spellcheck="false" autocomplete="off"></span>`;
+      row.innerHTML = `<span class="mono pg-name"><input type="text" aria-label="${esc(label)}" placeholder="${esc(label)}" spellcheck="false" autocomplete="off"></span>`;
       after ? after.after(row) : box.prepend(row);
       const input = row.querySelector('input');
       let over = false;

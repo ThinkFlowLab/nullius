@@ -14,15 +14,16 @@
 .pg-body { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); flex: 1 1 auto; border-bottom: 1px solid var(--border-soft); }
 .pg-tree { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border-right: 1px solid var(--border-soft); }
 .pg-tree-head { display: flex; align-items: center; gap: 2px; padding-left: 4px; }
-.pg-tree-head .menu { left: auto; right: 0; }
-.pg-tree .nav-row > input[type=checkbox] { flex: none; margin: 0 2px; }
-.pg-tree .nav-row > .mono { flex: 1; min-width: 0; }
-.pg-tree .bad { margin: 0 0 4px 36px; }
+#pg-upload { left: auto; right: 0; }   /* opens leftwards, inside the frame */
+.pg-tick { flex: none; margin: 0 2px; }
+.pg-name { flex: 1; min-width: 0; }
+#pg-tree .pg-line { margin: 0 0 4px 36px; }   /* under its row, past the builder sheet's p { margin: 0 } */
 #pg-ask, #pg-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
 #pg-ask[hidden], #pg-switch[hidden] { display: none; }
 #pg-switch { flex-basis: 100%; }
 .pg-main { display: flex; flex-direction: column; min-width: 0; }
-.pg-open { flex-wrap: wrap; align-self: flex-start; margin: 8px 8px 0; }
+.pg-open { flex-wrap: wrap; align-self: flex-start; max-width: calc(100% - 16px); margin: 8px 8px 0; }
+.pg-tab { min-width: 0; overflow-wrap: anywhere; text-align: left; }   /* a long path wraps, as its row in the tree */
 .pg-open[hidden] { display: none; }
 .pg-editor { display: block; width: 100%; flex: 1 1 auto; min-height: 260px; margin: 0; padding: 12px; border: 0; border-radius: 0; resize: none; background: transparent; color: var(--text); }
 .pg-editor:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }   /* one ring, inside the frame */
