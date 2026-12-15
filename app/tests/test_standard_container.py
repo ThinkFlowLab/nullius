@@ -16,6 +16,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from unittest import mock
 
@@ -756,6 +757,19 @@ class DockerTest(unittest.TestCase):
     """A unit's network and relay, for real: the relay answers the host and
     the agent's container; nothing else does; everything goes when it stops."""
 
+    def start_relay(self, unit):
+        import tests
+        unit.start()
+        if urllib.parse.urlsplit(unit.host).hostname in tests._LOCAL:
+            return
+        # A containerized test driver reaches a sibling on this machine.
+        # Only admit the address Docker assigned to this test's own relay.
+        address = subprocess.check_output(
+            [container.DOCKER, "inspect", "-f", "{{.NetworkSettings.Networks.bridge.IPAddress}}", unit.names["relay"]],
+            text=True, timeout=30).strip()
+        self.assertEqual(unit.host, f"http://{address}:{container.RELAY_PORT}")
+        self.enterContext(mock.patch.object(tests, "_LOCAL", (*tests._LOCAL, address)))
+
     def test_the_relay_is_the_only_way_out_and_nothing_is_left(self):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -765,7 +779,7 @@ class DockerTest(unittest.TestCase):
         u = container.Unit(job, "u0000", os.path.join(tmp, "rec"), image=image, app=app,
                            base="http://127.0.0.1:9/v1", key="sk-test-not-real")      # an endpoint no one serves
         try:
-            u.start()
+            self.start_relay(u)
             seen = subprocess.run([container.DOCKER, "inspect", u.names["relay"]], stdout=subprocess.PIPE, text=True).stdout
             self.assertIn(container.RELAY_KEY_IN, seen)
             self.assertNotIn("sk-test-not-real", seen)                                 # the key is in no configuration
@@ -811,7 +825,7 @@ class DockerTest(unittest.TestCase):
         u = container.Unit(job, "u0000", os.path.join(tmp, "rec"), image=container.base_image(), app=app,
                            base=door.base, key="sk-test-not-real", hosts=door.hosts)
         try:
-            u.start()
+            self.start_relay(u)
             got = urllib.request.urlopen(urllib.request.Request(u.url("u0000") + "/chat/completions", data=b'{"model": "m"}',
                                                                 headers={"Content-Type": "application/json"}), timeout=60)
             self.assertEqual(json.load(got)["choices"][0]["message"]["content"], "hi")
