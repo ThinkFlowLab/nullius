@@ -9,7 +9,7 @@
 .pg-frame .pg-grow { flex: 1 1 12rem; min-width: 0; }
 .pg-end { margin-left: auto; }
 .pg-frame .pg-short { width: 10rem; }
-.pg-pick input[type=text] { width: 100%; }
+.pg-pick input[type=text], .pg-tree input[type=text] { width: 100%; }
 /* the body: the tree, then the editor, its tabs above, the selected task's row under */
 .pg-body { display: grid; grid-template-columns: minmax(14rem, 18rem) minmax(0, 1fr); flex: 1 1 auto; border-bottom: 1px solid var(--border-soft); }
 .pg-tree { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 8px; border-right: 1px solid var(--border-soft); }

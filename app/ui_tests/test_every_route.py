@@ -215,6 +215,8 @@ class EveryRoute(unittest.TestCase):
                     self.assertEqual(resp.location, {"/": "/runs", "/compare/pick": "/compare?cohort=whole"}[raw])
                 elif raw == "/capabilities":                   # a Module page's earlier address
                     self.assertEqual((resp.status_code, resp.location), (308, "/modules"), url)
+                elif raw == "/playground/file":                # a saved task's file: none of a person's tasks here
+                    self.assertEqual((resp.status_code, resp.get_json()["ok"]), (404, False), url)
                 else:
                     self.assertEqual(resp.status_code, 200, url)
         self.assertGreater(attempted, 0)
