@@ -2,7 +2,7 @@
 
 A web browser Nullius starts for the agent's session and gives it as the MCP server `browser`. The browser is the pinned Playwright MCP, `@playwright/mcp@0.0.87`, with the Chromium that pin installs (`playwright install --no-shell chromium`), headless and isolated, keeping no profile from one unit to the next. The agent is a client alone. It never starts a browser and never reaches Playwright's own server: the one tool list it sees is the layer's.
 
-The layer denies by default. `tools/list` shows the tools below alone, under the child's own names and schemas; a call of any other name is refused before it reaches the browser. One call reaches the browser at a time, in the order the calls arrive.
+The layer denies by default. `tools/list` shows the tools below alone, under the child's own names and schemas; a call of any other name is refused before it reaches the browser. One call reaches the browser at a time.
 
 ## Acting
 
@@ -26,7 +26,7 @@ None of these is a step.
 | Tool | What it returns |
 | --- | --- |
 | `browser_snapshot` | The accessibility snapshot of the current page, with a reference for each element the acting tools take |
-| `browser_wait_for` | Waits for text to appear or go, or for a time, and answers with the page as it then is |
+| `browser_wait_for` | Waits for text to appear or go, or for a time. Answers with the page's address, a link to a snapshot file that no tool of this port reads, and the changes since the last snapshot when they are under 4000 characters and shorter than the snapshot. The page itself comes from `browser_snapshot` |
 | `browser_tabs` with `action` `list` | The open tabs |
 
 `browser_tabs` is offered for `list`, `select` and `close`. Its `new` action is refused, and so is any call of it carrying `url` or `isolatedContext`: the shown description reads "List, close, or select a browser tab." and the shown schema holds the three offered actions alone, without those two arguments. A browser whose own `browser_tabs` cannot be shown that way fails the handshake. The server never starts with a tool list it could not trim.
@@ -63,10 +63,10 @@ A credential the benchmark names (HTTP Basic, for one origin) reaches the browse
 | What | Where |
 | --- | --- |
 | Each tool call | One line of the call log: `{tool, start, end, isError}`. A call the layer refused, and an answer over 24 MiB, are errors there |
-| Each request of the browser | One JSON line of the proxy's record: `allowed`, `refused` or `unreachable` with the host and port, and `quiet` once past 2000 refusals, the later ones unsaid |
+| Each connection the browser makes | One JSON line of the proxy's record: `allowed` with the host, port and method, `refused` or `unreachable` with the host and port, and `quiet` once past 2000 refusals, the later ones unsaid. Over plain HTTP each request opens a connection of its own. Over `https://` the connection is one `CONNECT` tunnel; every request inside it shares that one line |
 | The steps | The progress file, when the benchmark named one |
 
-No argument and no result is recorded: not the address opened, not the text typed, not the snapshot. What the page held is in the benchmark's own records alone.
+The call log holds no argument and no result: not the address opened, not the text typed, not the snapshot. What the page held is in the benchmark's own records alone.
 
 ## Bounds
 
@@ -75,6 +75,8 @@ No argument and no result is recorded: not the address opened, not the text type
 | A message | At most 24 MiB either way, its newline counted. An answer over it fails its call |
 | A call | Fails after 90 s without an answer, above Playwright's own navigation and wait caps |
 | A browser that exited | Every call fails saying so |
+| A client that stops reading | Its connection is closed once 48 MiB of its answers wait unread |
+| The kit's site record | The first 1000 requests, each field cut to 200 characters; later requests are counted as dropped |
 | Closing | The browser is given 10 s to end before its process group is killed; the unit's folder is removed, and by a reaper of its own once the benchmark's process is gone, however it went |
 
 ## Known limits
@@ -82,8 +84,11 @@ No argument and no result is recorded: not the address opened, not the text type
 - An agent that runs as the same user as the unit (the local backend) can read the unit's folder and the configuration file in it, which holds the credential the browser was given. Only the container backend keeps that out of reach.
 - Every record under `verifier/` but the one the site keeps in memory is forgeable by an agent running as that user: any process of that user can write those files.
 - A page's own timer can still send a request in the milliseconds between the proxy's end and the browser's kill.
+- Where the system lets a process of that user read another's memory, such an agent can read the benchmark driver's memory. That memory holds the credential and what each check expects.
 - Any local user can use the unit's proxy while it listens on 127.0.0.1.
 - The proxy's record is world-readable (0644).
+- The proxy's record stops naming refusals past 2000 and has no bound on its `allowed` lines; a browser that keeps opening connections grows it without end.
+- With public addresses open, the browser's own background services reach any global address through the proxy. Only its autofill query is pointed at a dead address (`--autofill-server-url`).
 - Chromium's own sandbox is off, which is Playwright MCP's default.
 - The kit's verdicts judge outcomes, never the tool that made them. An agent that reads the kit's source and does the thing asked can also reach the code by other honest means.
 
@@ -111,5 +116,5 @@ A benchmark whose browser tools are its upstream's own code declares `agent.tool
 
 | Piece | What it needs |
 | --- | --- |
-| The machine | Node.js on PATH, which runs Playwright MCP, and the libraries and fonts Chromium needs. The first unit installs the pinned package and its Chromium |
+| The machine | Node.js on PATH, which runs Playwright MCP, and the libraries and fonts Chromium needs. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run |
 | The controls | The null control passes no check; the reference passes all nine |
