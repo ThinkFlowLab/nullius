@@ -10,7 +10,11 @@ Check the launch's state and the launch log first. A failed launch is not a benc
 
 ### What was measured?
 
-Use solve rates for pass/fail benchmarks and mean score for graded ones. No verdict means no solve rate, not 0%.
+Use solve rates for pass/fail benchmarks and mean score for graded ones. No verdict means no solve rate (`–`), not 0%.
+
+Read the adjusted solve rate and the [outcome breakdown](#outcomes) before the [raw rate](#jobs). The raw rate counts infrastructure failures as misses, most often rate limits (`rate_limited`, Harbor's `ApiRateLimitError`): a throughput problem, not an agent failure. The gap between the two rates does not predict the excluded tasks.
+
+`nop` and `oracle` runs are checks on the tasks, never ranked with agents.
 
 ### Why that result?
 
@@ -26,7 +30,7 @@ Benchmarks measure performance. Kits check that an agent or Module implements a 
 
 - **Native and combined setups.** A Module's proof does not prove an agent uses it. Native, augmented and replacement setups need separate evidence. A replacement must disable or redirect the native path; an extra tool alone is not a swap. General agent-plus-Module recipes are not supported yet.
 
-- **Null and reference controls.** The null control leaves the task unanswered; the reference uses the benchmark's declared answer or solution. Inspect both before trusting a new benchmark's scores. Control runs stay out of rankings.
+- **Null and reference controls.** The null control leaves the task unanswered; the reference uses the benchmark's declared answer or solution. Inspect both before trusting a new benchmark's scores.
 
 - **Isolation matters.** Local agents run as your user and can read accessible scorer files. Docker conformance keeps the driver and oracle outside the agent's mounts. Public kit checks remain compatibility checks, not evidence of resistance to cheating.
 
