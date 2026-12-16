@@ -49,9 +49,4 @@ folder; editing a bundled definition first copies it into user storage.
 
 ## Reading a result
 
-- Harbor's headline `mean` counts infra failures as misses; the usual one is
-  `ApiRateLimitError`, a throughput problem. Read the **adjusted** rate and
-  the outcome breakdown first.
-- A job with no verdict has no rate (`–`), not 0%; a scored-only benchmark
-  shows its mean score.
-- `nop` and `oracle` are checks on the tasks, never ranked with agents.
+Before reading or reporting a result, read `docs/field-guide.md#read-result`.
