@@ -138,7 +138,7 @@ nullius remote stop RUN
 nullius remote copy-back RUN
 ```
 
-`RECIPE`: a recipe file, or a saved recipe's name or id. `--workspace NAME` on `jobs`, `job`, `compare`, `leaderboard`, `judgements` and `judge` names another workspace. One JSON document on stdout. Exit 3 not found, 4 refused or unreachable; `run --follow` exits 4 unless the run ends `done`, `copy-back` while the job is still on the host.
+`RECIPE`: a recipe file, or a saved recipe's name or id. `--workspace NAME` on `jobs`, `job`, `compare`, `leaderboard`, `judgements` and `judge` names another workspace. One JSON document on stdout. [Exit codes](cli/exit-codes.md).
 
 ## Assistants
 
