@@ -28,8 +28,8 @@ process is gone, however it went.
 The caller names what the unit's browser may reach (``Network``): local destinations, an address and port each, such
 as a site it serves on the loopback, and whether public addresses are open, as ``backends/egress.py`` defines them;
 naming neither reaches nothing. Every request of the browser goes through that proxy (``Proxy``), on 127.0.0.1 and
-narrowed to the network, which writes one JSON line per request to a file the caller names. The browser and each of its
-contexts are given the proxy with no bypass, the loopback included, no name lookup of their own, no UDP of WebRTC's
+narrowed to the network, which writes one JSON line per connection to a file the caller names. The browser and each of
+its contexts are given the proxy with no bypass, the loopback included, no name lookup of their own, no UDP of WebRTC's
 outside the proxy and no QUIC (``playwright``); a proxy that is gone leaves the browser no network, never a direct
 one. The proxy ends with the browser, and on its own once its owner's process is gone, however it went.
 

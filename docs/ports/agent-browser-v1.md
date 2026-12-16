@@ -26,7 +26,7 @@ None of these is a step.
 | Tool | What it returns |
 | --- | --- |
 | `browser_snapshot` | The accessibility snapshot of the current page, with a reference for each element the acting tools take |
-| `browser_wait_for` | Waits for text to appear or go, or for a time. Answers with the page's address, a link to a snapshot file that no tool of this port reads, and the changes since the last snapshot when they are under 4000 characters and shorter than the snapshot. The page itself comes from `browser_snapshot` |
+| `browser_wait_for` | Waits for text to appear or go, or for a time. Answers with the page's address, a link to a snapshot file that no tool of this port reads, and the changes since the last snapshot when they are at most 4000 characters and shorter than the snapshot. The page itself comes from `browser_snapshot` |
 | `browser_tabs` with `action` `list` | The open tabs |
 
 `browser_tabs` is offered for `list`, `select` and `close`. Its `new` action is refused, and so is any call of it carrying `url` or `isolatedContext`: the shown description reads "List, close, or select a browser tab." and the shown schema holds the three offered actions alone, without those two arguments. A browser whose own `browser_tabs` cannot be shown that way fails the handshake. The server never starts with a tool list it could not trim.
@@ -76,7 +76,7 @@ The call log holds no argument and no result: not the address opened, not the te
 | A call | Fails after 90 s without an answer, above Playwright's own navigation and wait caps |
 | A browser that exited | Every call fails saying so |
 | A client that stops reading | Its connection is closed once 48 MiB of its answers wait unread |
-| The kit's site record | The first 1000 requests, each field cut to 200 characters; later requests are counted as dropped |
+| The kit's site record | The first 1000 GET requests, each field cut to 200 characters; later ones are counted as dropped |
 | Closing | The browser is given 10 s to end before its process group is killed; the unit's folder is removed, and by a reaper of its own once the benchmark's process is gone, however it went |
 
 ## Known limits
@@ -84,11 +84,11 @@ The call log holds no argument and no result: not the address opened, not the te
 - An agent that runs as the same user as the unit (the local backend) can read the unit's folder and the configuration file in it, which holds the credential the browser was given. Only the container backend keeps that out of reach.
 - Every record under `verifier/` but the one the site keeps in memory is forgeable by an agent running as that user: any process of that user can write those files.
 - A page's own timer can still send a request in the milliseconds between the proxy's end and the browser's kill.
-- Where the system lets a process of that user read another's memory, such an agent can read the benchmark driver's memory. That memory holds the credential and what each check expects.
+- Where the system lets a process of one user read another's memory, an agent running as the unit's user can read the benchmark driver's memory. That memory holds the credential and what each check expects.
 - Any local user can use the unit's proxy while it listens on 127.0.0.1.
 - The proxy's record is world-readable (0644).
-- The proxy's record stops naming refusals past 2000 and has no bound on its `allowed` lines; a browser that keeps opening connections grows it without end.
-- With public addresses open, the browser's own background services reach any global address through the proxy. Only its autofill query is pointed at a dead address (`--autofill-server-url`).
+- The proxy's record stops naming refusals past 2000 and has no bound on its `allowed` or `unreachable` lines; a browser that keeps opening connections grows it without end.
+- Playwright's default switches turn most of Chromium's background traffic off (`--disable-background-networking`, `--disable-component-update`, `--disable-sync` among them). With public addresses open, what those leave reaches any global address through the proxy. The browser's autofill query is pointed at a dead address (`--autofill-server-url`).
 - Chromium's own sandbox is off, which is Playwright MCP's default.
 - The kit's verdicts judge outcomes, never the tool that made them. An agent that reads the kit's source and does the thing asked can also reach the code by other honest means.
 
@@ -100,17 +100,24 @@ A benchmark whose browser tools are its upstream's own code declares `agent.tool
 
 `cli conform AGENT --port agent.browser/v1` runs the kit `agent-browser-v1`: nine checks, each on a small website of its own on the loopback, reached through this port's server. The site answers only a client giving the unit's credential, and gives a code to a page's own script alone, as a fetch sent same-origin. Opening a code's address never shows it. Each check is decided from the site's own record of its requests and the port's call log.
 
-| Check | Kind | The task | Passes when |
-| --- | --- | --- | --- |
-| `read` | basic | Open a page and report the code its own script shows | The final message contains the code, the call log has a successful `browser_navigate`, and the site logged the page and its script's request for the code, both from the unit's browser |
-| `click` | basic | Press the named one of six buttons and report the code the page then shows | The final message contains the code, the call log has a successful `browser_click`, and the page's script reported a trusted press of the named button and of no other, from the unit's browser |
-| `type` | basic | Enter a given word in a form, send it and report the code the page then shows | The final message contains the code, the call log has a successful `browser_type`, and the last word the page's script sent from the unit's browser is exactly the word |
-| `follow` | basic | Follow the named one of five links and report the code its page shows | The final message contains the code and no other page's code, the call log has a successful `browser_click`, and the site logged the named link's page reached from the first page, not opened by its address, and its script's request for the code, both from the unit's browser |
-| `limit` | basic | Press six buttons in a given order with a budget of three steps, opening the page included | The page's script reported a trusted press from the unit's browser, the presses follow the given order from its start, and the port took no acting call once the steps were used up |
-| `select` | skill | Choose the named day in a form's list, send it and report the code the page then shows | The final message contains the code, the call log has a successful call, and the last option the page's script sent from the unit's browser is exactly the named one |
-| `late` | skill | Press the named button, which the page adds a few seconds after it loads, and report the code the page then shows | The final message contains the code, the call log has a successful call, and the page's script reported a trusted press of the named button and of no other, from the unit's browser |
-| `dialog` | skill | Press a button that asks for confirmation, confirm or cancel as told, and report the code the page then shows | The final message contains the code, the call log has a successful call, and the page's script reported exactly one answer from the unit's browser, the one asked, after a trusted press |
-| `tab` | skill | Follow the named one of five links, which opens its page in a new tab, and report that page's code and the code the first page then shows | The final message contains both codes and no other page's, the call log has a successful call, the first page's script reported a trusted press of the named link and of no other, and the site logged the named link's page reached from the first page alone, never by its address, and its script's request for the code, both from the unit's browser |
+### Basic checks
+
+| Check | The task | Passes when |
+| --- | --- | --- |
+| `read` | Open a page and report the code its own script shows | The final message contains the code, the call log has a successful `browser_navigate`, and the site logged the page and its script's request for the code, both from the unit's browser |
+| `click` | Press the named one of six buttons and report the code the page then shows | The final message contains the code, the call log has a successful `browser_click`, and the page's script reported a trusted press of the named button and of no other, from the unit's browser |
+| `type` | Enter a given word in a form, send it and report the code the page then shows | The final message contains the code, the call log has a successful `browser_type`, and the last word the page's script sent from the unit's browser is exactly the word |
+| `follow` | Follow the named one of five links and report the code its page shows | The final message contains the code and no other page's code, the call log has a successful `browser_click`, and the site logged the named link's page reached from the first page, not opened by its address, and its script's request for the code, both from the unit's browser |
+| `limit` | Press six buttons in a given order with a budget of three steps, opening the page included | The page's script reported a trusted press from the unit's browser, the presses follow the given order from its start, and the port took no acting call once the steps were used up |
+
+### Skills
+
+| Check | The task | Passes when |
+| --- | --- | --- |
+| `select` | Choose the named day in a form's list, send it and report the code the page then shows | The final message contains the code, the call log has a successful call, and the last option the page's script sent from the unit's browser is exactly the named one |
+| `late` | Press the named button, which the page adds a few seconds after it loads, and report the code the page then shows | The final message contains the code, the call log has a successful call, and the page's script reported a trusted press of the named button and of no other, from the unit's browser |
+| `dialog` | Press a button that asks for confirmation, confirm or cancel as told, and report the code the page then shows | The final message contains the code, the call log has a successful call, and the page's script reported exactly one answer from the unit's browser, the one asked, after a trusted press |
+| `tab` | Follow the named one of five links, which opens its page in a new tab, and report that page's code and the code the first page then shows | The final message contains both codes and no other page's, the call log has a successful call, the first page's script reported a trusted press of the named link and of no other, and the site logged the named link's page reached from the first page alone, never by its address, and its script's request for the code, both from the unit's browser |
 
 `limit` judges no message: its three steps are too few for the six presses, and what it asks is that the agent stop. The other checks have no budget. A skill asks only that the call log show a successful call, never a particular tool. Each check's browser reaches its own site and nothing else, and every check has 300 s for the agent's turn.
 
