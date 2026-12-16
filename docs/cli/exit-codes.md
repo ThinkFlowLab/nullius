@@ -8,7 +8,7 @@
 | 1 | unexpected error (a traceback) |
 | 2 | usage: bad flag or missing argument |
 | 3 | input not found |
-| 4 | an ambiguous job id, or (`flags`) invalid input or another dataset |
+| 4 | an ambiguous job id, or (`flags`) invalid input or another dataset, or (`remote`) a refused or unreachable request, `run --follow` not ending `done`, `copy-back` with the job still on the host |
 
 `nullius migrate` exits 1 on invalid input or a destination conflict, with
 a diagnostic and no planned files written. `--apply` performs the copy; the
