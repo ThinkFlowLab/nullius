@@ -1,16 +1,6 @@
 ---
 name: import-benchmark
-description: >-
-  Bring a benchmark into Nullius - the entry point and the workflow. Finds the
-  route first, and asks the user which - Harbor or Nullius (the standard):
-  already in the catalogue (refresh it), in Harbor's registry, Hub or Harbor's
-  adapters, or container tasks an agent works in (Harbor, via a new adapter),
-  or scripts that answer and score (Nullius: its own scripts run as published
-  as its Original setup, beside any agent or Module that fits; a user's fork
-  is a version of it). Writes a Harbor catalogue entry when asked; for
-  Nullius, hands over to import-standard. Use whenever someone wants to add,
-  import, onboard or "support" a benchmark, a paper's repo or their own fork.
-  Not for converting existing run output (nullius import).
+description: Bring a benchmark into Nullius, the entry point - find the route and ask which, Harbor (its registry, Hub or a new adapter) or the Nullius standard (its own scripts as its Original setup, via import-standard), or refresh a catalogue entry. Use whenever someone wants to add, import, onboard or support a benchmark, a paper's repo or their own fork. Not for converting run output (nullius import).
 ---
 
 # Import a benchmark

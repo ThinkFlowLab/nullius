@@ -1,20 +1,11 @@
 ---
 name: import-agent
-description: >-
-  Bring an agent into the Nullius standard (docs/standard.md): find its own
-  ACP support or a maintained ACP adapter (else its own non-interactive
-  command), pin it, point its model at the relay, write agent.json, check it,
-  prove its ports with the conformance kits, compare ACP with its own CLI, and
-  report decision first. Uses the agent as its vendor ships it; never writes
-  an agent loop of its own. Use whenever someone wants to add, import,
-  onboard, wrap, integrate or "plug in" an agent - a coding agent, a CLI
-  agent, an ACP adapter, a new release of an agent already here - including
-  a pasted "Add the agent NAME to Nullius. Source: LINK. Remark:
-  TEXT." Not for a benchmark (import-standard, import-benchmark), nor a
-  memory or retriever (import-module).
+description: Bring an agent into the Nullius standard - run it as its vendor ships it (its own ACP, a maintained ACP adapter, else its own command), point its model at the relay, write agent.json, prove its ports and report decision first. Use whenever someone wants to add, import, onboard, wrap, integrate or plug in an agent. Not for a benchmark or a Module.
 ---
 
 # Import an agent
+
+Use it for any agent - a coding agent, a CLI agent, an ACP adapter, a new release of an agent already here - including a pasted "Add the agent NAME to Nullius. Source: LINK. Remark: TEXT." A benchmark goes to `import-standard` or `import-benchmark`, a memory or retriever to `import-module`.
 
 "The question tool" is whatever multiple-choice prompt the assistant has, else
 a plain question that waits for the answer.

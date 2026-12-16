@@ -1,20 +1,11 @@
 ---
 name: import-module
-description: >-
-  Bring a Module - a memory layer, a retriever, a component a benchmark
-  calls - into the Nullius standard (docs/standard.md): install the real
-  library or repository pinned, wrap it in a thin JSON-lines capability.py that
-  calls it per its port, send its model calls through the relay, write
-  capability.json, try it by hand, check it, prove its port, run a Module
-  benchmark on a few units, and report decision first. Calls the library as
-  published; never re-implements it. Use whenever someone wants to add,
-  import, onboard, wrap, integrate or "plug in" a memory, a retriever or
-  another Module, including a pasted "Add the Module NAME to Nullius.
-  Source: LINK. Remark: TEXT." Not for an agent (import-agent), nor
-  a benchmark (import-standard, import-benchmark).
+description: Bring a Module (a memory layer, a retriever, a component a benchmark calls) into the Nullius standard - install the real library pinned, wrap it in a thin capability.py, send its model calls through the relay, prove its port and report decision first. Use whenever someone wants to add, import, onboard, wrap, integrate or plug in a Module. Not for an agent or a benchmark.
 ---
 
 # Import a Module
+
+Use it for a memory, a retriever or another Module, including a pasted "Add the Module NAME to Nullius. Source: LINK. Remark: TEXT." An agent goes to `import-agent`, a benchmark to `import-standard` or `import-benchmark`.
 
 "The question tool" is whatever multiple-choice prompt it has, else
 a plain question that waits for the answer.

@@ -1,9 +1,11 @@
 ---
 name: run-analysis
-description: Analyse benchmark runs made with Nullius (or any Harbor job output) and turn them into a published analysis page. Covers three jobs - triaging a run that failed or looks wrong, a full analysis of one agent's run, and a side-by-side comparison of two or more agents, models, versions or configurations. Use this skill whenever the user has run folders or zips from Nullius or Harbor (a jobs folder with one result.json per trial) and asks what went wrong in a run, whether a run is healthy, how agents compare, why one scores lower or costs more, or wants a report, write-up, summary page or artifact of benchmark results - even if they only name a run id or say "look at my last run".
+description: Analyse benchmark runs made with Nullius or Harbor and publish an analysis page - triage a run that failed or looks wrong, analyse one agent's run, or compare agents, models, versions or configurations. Use whenever the user has run folders or zips and asks what went wrong, how agents compare, or wants a report of results, even if they only name a run id.
 ---
 
 # Run analysis
+
+Also use it when a jobs folder holds one result.json per trial, or the user asks whether a run is healthy, why one agent scores lower or costs more, for a write-up, summary page or artifact of results, or says "look at my last run".
 
 The work splits cleanly in two. Counting is done by the bundled script, which reads only the standard
 Harbor files and therefore works for model-only, agent and pipeline runs.

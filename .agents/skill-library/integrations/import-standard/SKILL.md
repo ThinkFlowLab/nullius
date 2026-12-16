@@ -1,21 +1,11 @@
 ---
 name: import-standard
-description: >-
-  Bring a benchmark, an agent or a Module into Nullius through the Nullius
-  standard (docs/standard.md): ports a benchmark needs and an agent or Module
-  proves, ACP to drive agents, MCP for environments, JSON-lines drivers, the
-  relay for every model call. Finds the kind and the ports, writes the
-  definition and its driver or wrapper, pins and checks it, runs a two-unit
-  trial and the conformance kits, and reports decision first. Calls the
-  upstream's own code at a pinned commit; never re-implements it without the
-  user's yes. Use whenever someone wants to add, import, onboard or wrap a
-  benchmark meant for any agent or any Module - even if they never say
-  "standard" or "port". An agent goes to import-agent, a Module to
-  import-module (this skill still works for them). Not for Harbor benchmarks
-  run by Harbor agents (import-benchmark).
+description: Bring a benchmark, an agent or a Module into the Nullius standard - find its kind and ports, write its definition and driver, run a two-unit trial and the conformance kits, and report decision first. Use whenever someone wants to add or wrap a benchmark meant for any agent or any Module. An agent goes to import-agent, a Module to import-module. Not for Harbor benchmarks run by Harbor agents.
 ---
 
 # Import into the Nullius standard
+
+Use it whenever someone wants to add, import, onboard or wrap a benchmark meant for any agent or any Module, even if they never say "standard" or "port". An agent goes to `import-agent`, a Module to `import-module` (this skill still works for them). A Harbor benchmark run by Harbor agents goes to `import-benchmark`.
 
 Read `docs/standard.md` when working in a checkout;
 for an installation, read the installed schema and examples located below.
