@@ -122,8 +122,19 @@ def load(root: Optional[str] = None) -> Tuple[List[dict], List[str]]:
     return out, bad
 
 
+# migration from v0.4.0's key: remove in the release after the next one (#1252)
+RENAMED = {"coverage": "dmbench"}
+
+
+def current(ref: str) -> str:
+    """``ref``, ``key`` or ``key@version``, with a renamed suite's old key as its key (``RENAMED``)."""
+    key, at, version = ref.partition("@")
+    return RENAMED.get(key, key) + at + version
+
+
 def find(ref: str, root: Optional[str] = None) -> Optional[dict]:
     """The suite ``ref`` names: ``key`` for its default version, or ``key@version``."""
+    ref = current(ref)
     return next((s for s in load(root)[0] if ref in (s["ref"], f"{s['key']}@{s['version']}")), None)
 
 

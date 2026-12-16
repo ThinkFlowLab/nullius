@@ -52,7 +52,7 @@ def _tasks(suite, benchmarks) -> dict:
 
 def _of(job, suite) -> bool:
     """Whether the run records itself a member of this version of the suite (``standard.suite``)."""
-    return (job.suite.get("key"), job.suite.get("version")) == (suite["key"], suite["version"])
+    return (suites.current(job.suite.get("key") or ""), job.suite.get("version")) == (suite["key"], suite["version"])
 
 
 def _ran(job, tasks) -> list:

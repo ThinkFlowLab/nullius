@@ -92,7 +92,7 @@ class StandardBenchmarkSwitch(CompilerCase):
         out = self.js('const r=C.createStandard("webvoyager","pi"), fresh=JSON.parse(JSON.stringify(r));'
                       'r.options.pi.way="acp";const saved=C.fromJSON(JSON.stringify(r));C.setStandardBenchmark(saved,"webvoyager");'
                       'const gsm=C.createStandard("gsm8k");C.toggleParticipant(gsm,"pi");'
-                      'const suite=C.createStandard("coverage");suite.datasets=["swe-bench-verified.verified"];suite.others=[];suite.backend="container";'
+                      'const suite=C.createStandard("dmbench");suite.datasets=["swe-bench-verified.verified"];suite.others=[];suite.backend="container";'
                       'C.toggleParticipant(suite,"mini-swe-agent",["cli"]);'
                       'process.stdout.write(JSON.stringify({fresh,saved,gsm:gsm.options,suite}));')
         self.assertEqual(out["fresh"]["options"], {"pi": {"way": "cli"}})

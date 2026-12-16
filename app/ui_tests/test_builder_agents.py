@@ -107,7 +107,7 @@ class AgentGrid(unittest.TestCase):
         def record(d, port):
             return {"ok": False, "passed": "0/2" if d.get("_way") == "cli" else "0/9"}
         with patch.object(definitions, "kit_result", side_effect=record):
-            for bench, expected in (("gsm8k", ["acp", "cli"]), ("webvoyager", ["cli"]), ("osworld2", ["cli"]), ("coverage", ["cli"])):
+            for bench, expected in (("gsm8k", ["acp", "cli"]), ("webvoyager", ["cli"]), ("osworld2", ["cli"]), ("dmbench", ["cli"])):
                 for view in ("cards", "table"):
                     with self.subTest(bench=bench, view=view):
                         html, cards = self.grid(bench + "&view=" + view)

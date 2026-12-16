@@ -370,15 +370,15 @@ class Snapshot(unittest.TestCase):
         # a suite travels with its task files: its members, pins and tasks are the source's, and --member selects them
         from nullius.standard.runner import suites
         ids = ["gsm8k.test", "vitabench.ota-en"]
-        expected = [(m["id"], m["version"], m["units"]) for m in suites.select(suites.find("coverage@2026-12"), ids)["members"]]
+        expected = [(m["id"], m["version"], m["units"]) for m in suites.select(suites.find("dmbench@2026-12"), ids)["members"]]
         env = dict(os.environ, PYTHONPATH=str(Path(here) / "app"), NULLIUS_CATALOGUE=str(Path(here) / "app/nullius/catalogue"))
         ran = subprocess.run([sys.executable, "-c", "import json, sys; from nullius.standard.runner import suites; "
-                             "s = suites.select(suites.find('coverage@2026-12'), sys.argv[1:]); "
+                             "s = suites.select(suites.find('dmbench@2026-12'), sys.argv[1:]); "
                              "print(json.dumps([(m['id'], m['version'], m['units']) for m in s['members']]))", *ids],
                              cwd=other, env=env, capture_output=True, text=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         self.assertEqual([tuple(m) for m in json.loads(ran.stdout)], expected)
-        ran = subprocess.run([sys.executable, "-m", "nullius.standard.cli", "run", "coverage@2026-12", "nop", "--member", "nope.x"],
+        ran = subprocess.run([sys.executable, "-m", "nullius.standard.cli", "run", "dmbench@2026-12", "nop", "--member", "nope.x"],
                              cwd=other, env=env, capture_output=True, text=True)
         self.assertEqual((ran.returncode, ran.stdout.strip()), (2, "refused: Unknown suite members: nope.x"), ran.stderr)
 
