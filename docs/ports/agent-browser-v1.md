@@ -81,15 +81,11 @@ The call log holds no argument and no result: not the address opened, not the te
 
 ## Known limits
 
-- An agent that runs as the same user as the unit (the local backend) can read the unit's folder and the configuration file in it, which holds the credential the browser was given. Only the container backend keeps that out of reach.
+- A process of the unit's user is inside the unit. It reads the unit's folder and the configuration file in it, which holds the credential the browser was given; where the system lets a process of one user read another's memory, it reads the benchmark driver's memory, which holds the credential and what each check expects; and it uses the unit's proxy while that listens on 127.0.0.1. The local backend runs the agent as that user. The container backend keeps all three away: the driver stays on this machine, the agent's container has a network namespace of its own, and the unit's folder is not mounted into it.
 - Every record under `verifier/` but the one the site keeps in memory is forgeable by an agent running as that user: any process of that user can write those files.
+- The proxy's record is world-readable (0644), stops naming refusals past 2000, and has no bound on its `allowed` or `unreachable` lines; a browser that keeps opening connections grows it without end.
 - A page's own timer can still send a request in the milliseconds between the proxy's end and the browser's kill.
-- Where the system lets a process of one user read another's memory, an agent running as the unit's user can read the benchmark driver's memory. That memory holds the credential and what each check expects.
-- Any local user can use the unit's proxy while it listens on 127.0.0.1.
-- The proxy's record is world-readable (0644).
-- The proxy's record stops naming refusals past 2000 and has no bound on its `allowed` or `unreachable` lines; a browser that keeps opening connections grows it without end.
-- Playwright's default switches turn most of Chromium's background traffic off (`--disable-background-networking`, `--disable-component-update`, `--disable-sync` among them). With public addresses open, what those leave reaches any global address through the proxy. The browser's autofill query is pointed at a dead address (`--autofill-server-url`).
-- Chromium's own sandbox is off, which is Playwright MCP's default.
+- Playwright's default switches turn most of Chromium's background traffic off (`--disable-background-networking`, `--disable-component-update`, `--disable-sync` among them) and point the autofill query at a dead address (`--autofill-server-url`). With public addresses open, what those switches leave reaches any global address through the proxy. Chromium's own sandbox is off, which is Playwright MCP's default.
 - The kit's verdicts judge outcomes, never the tool that made them. An agent that reads the kit's source and does the thing asked can also reach the code by other honest means.
 
 ## For a benchmark author
