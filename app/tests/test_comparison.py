@@ -303,5 +303,69 @@ class ScoredRuns(unittest.TestCase):
         self.assertEqual([round(j.mean_score, 3) for j in view.jobs], [0.55, 0.625])     # weighted by questions: (0.6*150 + 0.4*50) / 200
 
 
+class SetupOptions(unittest.TestCase):
+    def test_only_the_selected_agent_uses_the_recorded_revision_or_legacy_baseline(self):
+        from nullius.compare import cli
+        from nullius.runs.names import Names
+
+        bench = "example"
+        names = Names()
+        names._definitions = {bench: {"options": {"revision": {
+            "compare": True, "compare_missing": "baseline", "when": {"agent": ["reader"]}, "setups": ["model", "original"],
+            "names": {"baseline": "Baseline · main · 2026-01-01", "v0.2.0": "Release · v0.2.0",
+                      "main-20260115": "main · 2026-01-15"}}}}}
+        run = job([trial("a")], agent="reader")
+        options = {"agent": "reader"}
+        run.identity = {"benchmark": bench, "benchmark_options": options,
+                        "setup": {"name": "original", "agent": "reader", "label": "Reader"}}
+        for key, label in [(None, "Baseline · main · 2026-01-01"), ("v0.2.0", "Release · v0.2.0"),
+                           ("main-20260115", "main · 2026-01-15"), ("v0.3.0", "v0.3.0")]:
+            if key:
+                options["revision"] = key
+            column = cli.column(run, "whole", names)
+            self.assertEqual(column["agent"], "Reader")
+            self.assertEqual(column["setup"], "Reader · " + label)
+        run.identity["benchmark"] = "other"
+        self.assertEqual(names.setup_options(run), "")
+        run.identity["benchmark"] = bench
+        run.identity["setup"]["agent"] = "writer"
+        self.assertEqual(names.setup_options(run), "")
+
+    def test_comparison_uses_only_declared_options_and_recorded_values(self):
+        from nullius.runs.names import Names
+
+        names = Names()
+        names._definitions = {"search": {"options": {
+            "index": {"compare": True, "names": {"vec": "Vector"}},
+            "debug": {},
+            "depth": {"compare": True, "when": {"index": ["vec"]}},
+            "mode": {"compare": True, "default": "fast"},
+        }}}
+        run = job([trial("a")])
+        options = {"depth": "5", "debug": "on", "index": "vec"}
+        run.identity = {"benchmark": "search", "benchmark_options": options}
+        self.assertEqual(names.setup_options(run), "Vector · 5")
+        options["index"] = "text"
+        self.assertEqual(names.setup_options(run), "text")
+
+    def test_legacy_value_must_be_valid_and_scoped_to_the_dataset(self):
+        from nullius.runs.names import Names
+        from nullius.standard.contract import definitions
+
+        names = Names()
+        mode = {"values": ["fast", "exact"], "summary": "The search mode.", "default": "fast",
+                "compare": True, "compare_missing": "exact", "datasets": ["archive"]}
+        bench = {"options": {"mode": mode}, "datasets": [{"id": "archive"}]}
+        names._definitions = {"search": bench}
+        run = job([trial("a")], dataset="archive")
+        run.identity = {"benchmark": "search"}
+        self.assertEqual(definitions._bench_options(bench), [])
+        self.assertEqual(names.setup_options(run), "exact")
+        run.dataset = "new"
+        self.assertEqual(names.setup_options(run), "")
+        mode["compare_missing"] = "unavailable"
+        self.assertTrue(definitions._bench_options(bench))
+
+
 if __name__ == "__main__":
     unittest.main()

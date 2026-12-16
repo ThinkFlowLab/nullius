@@ -757,6 +757,10 @@ def _bench_options(d: dict) -> List[str]:
     for name, o in opts.items():
         w = f"options.{name}"
         ds = o.get("datasets")
+        if not isinstance(o.get("compare", False), bool):
+            bad.append(f"{w}.compare: true to show this option in comparisons")
+        if "compare_missing" in o and (not o.get("compare") or option_problem(o, o["compare_missing"])):
+            bad.append(f"{w}.compare_missing: a value for earlier runs of a compared option")
         if ds is not None and (not isinstance(ds, list) or not ds or any(x not in ids for x in ds)):
             bad.append(f"{w}.datasets: some of the benchmark's dataset ids")
         on = o.get("setups")

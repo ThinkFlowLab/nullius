@@ -511,6 +511,8 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 | `datasets` | The datasets it applies to |
 | `about` | A line about each value |
 | `names` | A name for some values, shown in their place; a recipe and the CLI keep the value |
+| `compare` | Set to `true` to show the option beside the setup in Compare. |
+| `compare_missing` | The value older runs used without recording it. Omit this field to leave those runs unlabeled for this option. |
 | `needs` | What a value needs: an `embeddings` model, a `reranker` model, `host` requirements, named `files`, or on a Where option the `vm` each unit boots (`{"memory_gb": 4}`) |
 | `when` | Another option's values that make it apply |
 | `limit` | `true`: a bound of the upstream's own (steps, errors) |

@@ -16,10 +16,55 @@ class Names:
         return {d["key"]: d["label"] for kind in ("agent", "module") for d in definitions.load(kind)[0]}
 
     @cached_property
+    def _definitions(self) -> dict:
+        return {d["key"]: d for d in definitions.load("benchmark")[0]}
+
+    @cached_property
     def _benchmarks(self) -> dict:
         # a benchmark of the standard: its name and each dataset's
         return {d["key"]: (d["label"], {str(x.get("id")): x.get("label") for x in d.get("datasets") or []})
-                for d in definitions.load("benchmark")[0]}
+                for d in self._definitions.values()}
+
+    def setup_options(self, job) -> str:
+        """Only options the benchmark marks for comparison, in catalogue order."""
+        identity = getattr(job, "identity", {})
+        if not identity.get("benchmark"):
+            return ""
+        bench = self._definitions.get(identity["benchmark"], {})
+        options = bench.get("options") or {}
+        values = dict(identity.get("benchmark_options", {}))
+        setup = identity.get("setup", {})
+        if setup.get("agent"):
+            values["agent"] = setup["agent"]
+
+        def applies(option):
+            return all(values.get(k) in vs for k, vs in (option.get("when") or {}).items())
+
+        if not identity.get("mixed_benchmark_options") and any("compare_missing" in o for o in options.values()):
+            # Use only the keys in scope. Today's defaults say nothing about an earlier run.
+            name = setup.get("name", "yours")
+            scope, _ = definitions.bench_options_of(bench, job.dataset, setup=name, kind=getattr(job, "participant_kind", None))
+            pending = {k: o["compare_missing"] for k, o in options.items()
+                       if k in scope and k not in values and "compare_missing" in o
+                       and name in (o.get("only") or {}).get(o["compare_missing"], [name])}
+            # Conditions can refer to later entries. A cycle with no recorded value stays unknown.
+            while pending:
+                ready = [k for k in pending if applies(options[k])]
+                if not ready:
+                    break
+                for k in ready:
+                    values[k] = pending.pop(k)
+        labels = []
+        for key, option in options.items():
+            if not option.get("compare") or key not in values or not applies(option):
+                continue
+            value = values[key]
+            labels.append(option.get("names", {}).get(value, value) if isinstance(value, str) and value else "Unknown")
+        return " · ".join(labels)
+
+    def setup(self, job, *, readable=False) -> str:
+        agent = self.agent(job.agent_label) if readable else job.agent_label
+        return " · ".join(filter(None, (agent, self.setup_options(job))))
 
     @cached_property
     def _catalog(self):

@@ -30,6 +30,7 @@ from datetime import datetime
 from nullius import NO_VALUE
 from nullius.compare import comparison, flags
 from nullius.runs import failure_analysis, parse
+from nullius.runs.names import Names
 from nullius.traces import calls as by_call
 
 EXIT_OK = 0
@@ -125,11 +126,12 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
     return doc
 
 
-def column(job: parse.Job, cohort: str) -> dict:
+def column(job: parse.Job, cohort: str, names: Names | None = None) -> dict:
     return {
         "job_id": job.job_id, "dir": job.dir, "dataset": job.dataset,
         "model": job.model_name, "model_label": job.model_label,
-        "configuration": job.configuration_name, "reasoning_effort": job.reasoning_effort, "agent": job.agent_label, "setup": job.agent_label, "kind": job.kind,
+        "configuration": job.configuration_name, "reasoning_effort": job.reasoning_effort, "agent": job.agent_label,
+        "setup": (names or Names()).setup(job, readable=True), "kind": job.kind,
         "is_control": job.is_control, "wheels": job.identity.get("wheels") or [],
         "counts": job.counts, "totals": totals_of(job, cohort),
     }
@@ -138,9 +140,10 @@ def column(job: parse.Job, cohort: str) -> dict:
 def document(view: comparison.Comparison, filters: dict | None = None) -> dict:
     """The comparison as the page renders it: the columns with their totals
     over the cohort, and the task rows; with ``filters`` (``flags.flag_filter``), what they set aside."""
+    names = Names()
     doc = {
         "cohort": view.cohort,
-        "runs": [column(job, view.cohort) for job in view.jobs],
+        "runs": [column(job, view.cohort, names) for job in view.jobs],
         "shared_tasks": view.shared_tasks,
         "excluded_trials": list(view.excluded_trials),
         "repeated_trials": list(view.repeated_trials),
@@ -205,6 +208,9 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
     if not view.datasets_known:
         print("  note: a run records no dataset; its tasks cannot be matched by name alone")
     rows = [("Model", [c["model_label"] or NO_VALUE for c in columns])]
+    if any(c["setup"] != c["agent"] for c in columns):
+        rows.insert(0, ("Setup", [c["setup"] or NO_VALUE for c in columns]))
+        width = max(width, *(len(c["setup"]) for c in columns))
     if any(c["wheels"] for c in columns):          # the build each run installed, as the page's Wheel row
         rows.append(("Wheel", [", ".join(w["sha256"][:12] for w in c["wheels"]) or NO_VALUE for c in columns]))
     for key, label in TOTALS:

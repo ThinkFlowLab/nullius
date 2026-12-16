@@ -18,6 +18,11 @@ from . import shared
 from . import filters
 
 
+@app.template_filter("compare_setup")
+def _setup(job):
+    return shared.names().setup(job, readable=True)
+
+
 def _dash(value, suffix=""):
     return NO_VALUE if value in (None, "") else f"{value}{suffix}"
 
@@ -387,7 +392,7 @@ def chart(rows, columns, jobs, style, keys):
     its colour its column's place; None while a key names no row of this comparison."""
     if not all(k in rows for k in keys):
         return None
-    names = [" · ".join(filter(None, (shared.names().agent(j.agent_label) or j.job_id, j.model_label))) for j in jobs]
+    names = [" · ".join(filter(None, (_setup(j) or j.job_id, j.model_label))) for j in jobs]
 
     def value(row, n, i):
         v, check = row["values"][i], jobs[i].is_control
@@ -440,7 +445,7 @@ def compare():
     chosen = view.jobs
     by_agent: dict = {}
     for selection in view.selected:
-        by_agent.setdefault(selection.job.agent_label or NO_VALUE, []).append(selection.value)
+        by_agent.setdefault(shared.names().setup(selection.job) or NO_VALUE, []).append(selection.value)
     grouped = [ref for group in by_agent.values() for ref in group]
     alternating = [
         ref
@@ -498,6 +503,7 @@ def compare():
     baseline = chosen[0].dataset if columns[0]["i"] == 0 else ""
     return render_template(
         "compare/compare.html", comparison=view, selections=view.selected, jobs=chosen,
+        setup_options=shared.names().setup_options,
         tasks=view.tasks, summary=summary, columns=columns, workspace_options=_workspace_options(),
         n_differing=view.n_differing, n_shared=view.shared_tasks,
         picks=values, cohort=view.cohort, view=tasks_view, add=to(values + [columns[-1]["ref"].workspace + ":"]),
@@ -553,7 +559,7 @@ def _options(name, dataset=""):
     (``same`` of them), a run sharded over several machines once."""
     from nullius.compare import comparison
     runs = [{"value": comparison.RunRef(name, job.job_id).value, "id": job.job_id, "launch": launch.key,
-             "agent": shared.names().agent(job.agent_label) or NO_VALUE, "model": job.model_label or "", "where": shared.dataset_title(job.dataset, job.identity.get("benchmark", "")) or NO_VALUE,
+             "agent": _setup(job) or NO_VALUE, "model": job.model_label or "", "where": shared.dataset_title(job.dataset, job.identity.get("benchmark", "")) or NO_VALUE,
              "dataset": job.dataset, "date": job.started_at and parse.instant(job.started_at).isoformat(), "check": job.is_control,
              "shards": len(job.merged_from) or len(ids)}
             for launch, job, ids, _ in _runs(name)]

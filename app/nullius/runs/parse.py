@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "44"
+SCHEMA = "45"
 
 # What a rate-limit record in a Harbor agent's `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -787,6 +787,7 @@ class Job:
     control_source: str = ""
     # A Nullius standard job (config ``standard``): its trials are written as each unit ends.
     standard: bool = False
+    participant_kind: str = ""     # standard.kind distinguishes an agent from a Module and a control
     # The retries a Nullius standard job allowed each attempt (config
     # ``standard.retries``, its --retries); each attempt says how many it took
     # (Trial.n_retries). 0 for every other job: Harbor counts its retries for
@@ -1643,6 +1644,23 @@ def _served(v) -> dict:
     return {"calls": calls, "unnamed": unnamed, **({"held": held} if held else {})}
 
 
+def _shared_options(shards) -> dict | None:
+    """Options every shard recorded alike. None means the merge kept no per-shard options."""
+    if not isinstance(shards, list):
+        return None
+    rows = []
+    for shard in shards:
+        if not isinstance(shard, dict):
+            return {}
+        nested = _shared_options(shard.get("merged_from"))
+        rows.append(nested if nested is not None else shard.get("benchmark_options"))
+    if all(row is None for row in rows):
+        return None
+    if not all(isinstance(row, dict) for row in rows):
+        return {}
+    return {k: v for k, v in rows[0].items() if all(k in row and row[k] == v for row in rows[1:])}
+
+
 def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     """What tells a Nullius standard run from another, from its ``config.json``
     (``cfg``) and its ``result.json`` (``res``): the benchmark, its version and
@@ -1663,10 +1681,13 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0
     agents = cfg.get("agents") if isinstance(cfg.get("agents"), list) else []
     first = agents[0] if agents and isinstance(agents[0], dict) else {}
+    shared = _shared_options(std.get("merged_from"))
     out = {"benchmark": word(std.get("benchmark")), "benchmark_version": word(std.get("benchmark_version")),
-           "benchmark_options": _options(std.get("benchmark_options")),
+           "benchmark_options": _options(shared if shared is not None else std.get("benchmark_options")),
            "agent": word(std.get("plugged")), "agent_version": word(agent_version),
            "agent_options": _options(std.get("options")), "backend": word(std.get("backend")), "model": word(first.get("model_name"))}
+    if shared is not None:
+        out["mixed_benchmark_options"] = True
     setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
     if setup.get("name") in ("original", "model"):
         out["setup"] = {k: word(setup.get(k)) for k in ("name", "answerer", "label", "agent") if word(setup.get(k))}
@@ -1808,6 +1829,7 @@ def parse_job(job_dir: str, reuse=None, trials: bool = True) -> Job:
     job.forced_merge = bool(std.get("merged_despite"))
     job.reruns = _reruns(res)
     job.standard = bool(std)
+    job.participant_kind = std.get("kind") if isinstance(std.get("kind"), str) else ""
     setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
     was = (std.get("benchmark_options") or {}).get("agent") if isinstance(std.get("benchmark_options"), dict) else None
     if setup and not setup.get("agent") and job.agent_name == setup.get("name") and isinstance(was, str):
