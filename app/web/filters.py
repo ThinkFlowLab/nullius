@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import g, jsonify, render_template, request, url_for
+from markupsafe import Markup
 
 from nullius import NO_VALUE, ondisk, providers
 from nullius.judge import client as judge_client
@@ -193,12 +194,21 @@ def _agentname(key):
     return shared.names().agent(key)
 
 
+@app.template_filter("when")
+def _when(value):
+    """``parse.when`` in a ``<time>`` that ``static/when.js`` prints again in the browser's zone; a date alone, or
+    what is no time, as it is."""
+    at = parse.instant(value)
+    if at is None:
+        return parse.when(value)
+    return Markup('<time datetime="{}">{}</time>').format(at.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), parse.when(at))
+
+
 @app.template_filter("dt")
 def _dt(value):
-    return parse.when(value) if value else NO_VALUE
+    return _when(value) if value else NO_VALUE
 
 
-app.add_template_filter(parse.when, "when")
 app.add_template_filter(parse.day, "day")
 
 

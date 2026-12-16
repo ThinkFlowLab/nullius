@@ -230,9 +230,9 @@ class BenchmarkPage(PageCase):
         self.assertIn('<span class="std-proof std-proof-ok" title="1871/2000 · 93.55%, at least 93% needed">'
                       '<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> 1871 passed</span>', row("3GPP TSG · Full"))
         self.assertIn('<span class="std-proof std-proof-no" title="129 scored unexpectedly">'                # which of the two causes
-                      '<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> 129 issues</span>', row("3GPP TSG · Full"))
+                      '<svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg> 129 issues</span>', row("3GPP TSG · Full"))
         self.assertIn('<use href="#i-check"/></svg> 0.9355 ≥ 0.93</span>', row("3GPP TSG · Full"))   # the bound holds over all of them
-        self.assertIn('<use href="#i-x"/></svg> 6 issues</span>', row("3GPP TSG · Lite"))
+        self.assertIn('<use href="#i-x-circle"/></svg> 6 issues</span>', row("3GPP TSG · Lite"))
         self.assertIn("the reference answers: must score at least 93% - made by Nullius", row("3GPP TSG · Lite"))
         self.assertIn('<use href="#i-check"/></svg> 1000 passed</span>', row("TeleQnA · Lite"))      # every unit behaved
         self.assertNotIn("std-proof-no", row("TeleQnA · Lite"))
@@ -269,13 +269,13 @@ class BenchmarkPage(PageCase):
                       '<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg> 360 passed on Without Google Drive</span>',
                       row("All tasks"))
         self.assertIn('title="on Small, a list cut from this one: 5 ended before a score">'
-                      '<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> 5 issues on Small</span>', row("All tasks"))
+                      '<svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg> 5 issues on Small</span>', row("All tasks"))
         self.assertIn('<b>stable</b><span class="std-proof std-proof-ok"', row("All tasks"))   # its own checks stand
         self.assertIn('<use href="#i-check"/></svg> 34 passed</span>', row("Small"))           # the cut counts its own
-        self.assertIn('<use href="#i-x"/></svg> 5 issues</span>', row("Small"))
+        self.assertIn('<use href="#i-x-circle"/></svg> 5 issues</span>', row("Small"))
         # the counts never stand in for the verdict: Small holds the nop's bound and is still not proven
         self.assertIn('title="not proven: 5 unit(s) ended in an error before the score">'
-                      '<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg> not proven</span>', row("Small"))
+                      '<svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg> not proven</span>', row("Small"))
         self.assertIn('<use href="#i-check"/></svg> 360 passed</span>', row("Without Google Drive"))
         # a list that ran its own takes nothing from a cut: GAIA's All levels counts its own units
         gaia = re.search(r'<th scope="row">Validation · All levels<.*?</tr>', self.page_html("gaia"), re.S).group(0)

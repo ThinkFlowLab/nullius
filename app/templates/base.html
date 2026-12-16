@@ -103,7 +103,7 @@
     <nav class="nav" id="side-nav" aria-label="Pages">
       {# First steps: shown by onboarding.js once the first-open question is answered; opens the checklist #}
       <div class="onb-rail" id="onb-rail" hidden>
-        <button class="nav-item" id="onb-open" type="button" data-label="First steps" aria-controls="onb-panel" aria-expanded="false"><svg class="ic"><use href="#i-check"/></svg><span class="lbl">First steps</span><span class="onb-count"></span></button>
+        <button class="nav-item" id="onb-open" type="button" data-label="First steps" aria-controls="onb-panel" aria-expanded="false"><svg class="ic"><use href="#i-signpost"/></svg><span class="lbl">First steps</span><span class="onb-count"></span></button>
         <button class="onb-x" type="button" data-onb="dismiss" aria-label="Remove First steps"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
       <div class="nav-group" id="nav-analyse">
@@ -171,7 +171,7 @@
   <div class="content">
     <header class="topbar">
       <button class="icon-btn only-mobile" id="rail-open" type="button" aria-label="Open the menu" title="Menu" aria-controls="side" aria-expanded="false">
-        <svg class="ic"><use href="#i-runs"/></svg>
+        <svg class="ic"><use href="#i-sidebar-left-expand"/></svg>
       </button>
       <span class="crumb">{% block crumb %}{% endblock %}</span>
       <span class="header-spacer"></span>

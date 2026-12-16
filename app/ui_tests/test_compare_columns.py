@@ -12,6 +12,7 @@ require(process.argv[2]);
 document.createElement = tag => new El(tag);
 global.innerWidth = 1280; global.innerHeight = 800;
 global.addEventListener = () => {};
+global.nulliusWhen = stamp => String(stamp || '');                 // when.js, which test_trial_head runs
 global.location = {get href() { return 'http://nullius/compare?pick=a:r1&pick=b:&cohort=matched'; }, set href(url) { this.went = url; }};
 const replaced = [], fetched = [];
 global.history = {replaceState: (state, title, url) => replaced.push(url)};

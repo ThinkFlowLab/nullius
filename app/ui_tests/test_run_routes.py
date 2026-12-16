@@ -1972,7 +1972,7 @@ class LaunchesPage(unittest.TestCase):
         shutil.rmtree(refused.jobs); os.makedirs(refused.jobs)
         web.shared.open_workspace(workspace.create(self.home, [str(self.tmp / "runs" / f"s{i}" / "jobs") for i in (1, 2)] + [refused.jobs], label="both"))
         page = self.get("/runs?view=launch").get_data(as_text=True)
-        said = lambda k: re.search(rf'data-launch="{k}".*?<span class="launch-when">[^<]*?(\d+) runs?(?: · (\d+) checks?)?</span>', page, re.S).groups()
+        said = lambda k: re.search(rf'data-launch="{k}".*?<span class="launch-when">(?:<time [^>]*>[^<]*</time>|[^<])*?(\d+) runs?(?: · (\d+) checks?)?</span>', page, re.S).groups()
         rows = self.rows()
         # the Runs page keys the merged launch by the merge, its shards' records standing for nothing more there
         for k, here in ((key, "inferred:L1-merged"), (f"run:{refused.id}", f"run:{refused.id}")):

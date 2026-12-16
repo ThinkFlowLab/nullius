@@ -584,7 +584,7 @@
     if (failed) return {state: 'no', mark: 'x', text: 'not proven', title: (failed.problems || []).join(' · ')};
     return {state: 'none', text: 'not run'};
   }
-  const proofSpan = p => `<span class="std-proof std-proof-${p.state}" title="${esc(p.title || p.text)}">${p.mark === 'check' ? '<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>' : p.mark === 'x' ? '<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>' : ''} ${esc(p.text)}</span>`;
+  const proofSpan = p => `<span class="std-proof std-proof-${p.state}" title="${esc(p.title || p.text)}">${p.mark === 'check' ? '<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>' : p.mark === 'x' ? '<svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg>' : ''} ${esc(p.text)}</span>`;
   // A control or a check as a plain chip: its name and its proof; where the control comes from is in its title.
   const controlChip = (c, proof = true, of = '') => `<span class="std-ctl" title="${of ? esc(of) + ' · ' : ''}${esc((c.key === 'nop' ? 'no answer at all' : c.key === 'oracle' ? 'the reference answers' : '') + ': must score ' + (c.must || (c.key === 'nop' ? 'nothing' : 'everything')))} - ${esc(SOURCE_SAYS[c.source] || c.source)}: ${esc(c.from)}"><b>${esc(c.key)}</b>${of ? `<em>${esc(of)}</em>` : ''}`
     + (proof ? proofSpan(proofOf(c.proven, c.failed, c.expect, c.short)) : '') + '</span>';
@@ -1449,7 +1449,7 @@
   }
   function drawPrereq(){
     const el=$('#nb-prereq'); if(!el)return;
-    const out=prereq.out, mark={ok:'<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>',missing:'<svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>',install:'<svg class="ic" aria-hidden="true"><use href="#i-arrow-down-to-line"/></svg>'};
+    const out=prereq.out, mark={ok:'<svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>',missing:'<svg class="ic" aria-hidden="true"><use href="#i-x-circle"/></svg>',install:'<svg class="ic" aria-hidden="true"><use href="#i-arrow-down-to-line"/></svg>'};
     const rows=m=>m.rows.map(x=>`<li class="nb-prereq-${x.state}"><span class="nb-prereq-mark" aria-hidden="true">${mark[x.state]}</span><span><strong>${esc(x.label)}</strong>${x.detail?` <small>${esc(x.detail)}</small>`:''}${x.state==='missing'&&x.install.length?`<code class="nb-prereq-fix">${x.install.map(esc).join('<br>')}</code>`:''}</span></li>`).join('');
     const head=prereqHead(out,prereq.busy,$('#nb-run'));
     el.innerHTML=`<div class="nb-prereq-head"><h3>Prerequisites</h3>${head}${button('Check again','id="nb-prereq-again"'+(prereq.busy?' disabled':''),'nb-inlinebutton')}</div>`

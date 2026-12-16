@@ -554,7 +554,7 @@ def _options(name, dataset=""):
     from nullius.compare import comparison
     runs = [{"value": comparison.RunRef(name, job.job_id).value, "id": job.job_id, "launch": launch.key,
              "agent": shared.names().agent(job.agent_label) or NO_VALUE, "model": job.model_label or "", "where": shared.dataset_title(job.dataset, job.identity.get("benchmark", "")) or NO_VALUE,
-             "dataset": job.dataset, "date": filters._dt(job.started_at), "check": job.is_control,
+             "dataset": job.dataset, "date": job.started_at and parse.instant(job.started_at).isoformat(), "check": job.is_control,
              "shards": len(job.merged_from) or len(ids)}
             for launch, job, ids, _ in _runs(name)]
     same = [r for r in runs if dataset and r["dataset"] == dataset]

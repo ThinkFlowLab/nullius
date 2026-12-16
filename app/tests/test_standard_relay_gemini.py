@@ -218,6 +218,7 @@ class GeminiTest(unittest.TestCase):
         for mode, kept in (("whole", True), ("text", False)):
             r = self.relay(model="gemini-run", exchanges=mode)
             self.post(r, "u1", "/models/gemini-asked:generateContent", body)
+            r.flush_exchanges()
             folder = os.path.join(r.dir, exchanges.FOLDER)
             (line,) = exchanges.lines(folder, "u1")
             self.assertEqual((line["path"], sorted(line["sent"])), ("/models/gemini-run:generateContent", ["contents", "tools"]))
