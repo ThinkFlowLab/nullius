@@ -129,6 +129,15 @@ def payload(wheel: Path) -> int:
                     target = source.relative_to(app).as_posix()
                     assert target in names, f'missing catalogue/kit payload: {target}'
                     assert archive.read(target) == source.read_bytes(), target
+        library = app.parent / '.agents' / 'skill-library'
+        for group in ('evaluation', 'integrations'):
+            for source in (library / group).rglob('*'):
+                if source.is_file() and '__pycache__' not in source.parts:
+                    target = 'nullius/skills/' + source.relative_to(library).as_posix()
+                    assert target in names, f'missing skill file: {target}'
+                    assert archive.read(target) == source.read_bytes(), target
+        assert not any(n.startswith('nullius/skills/maintenance/') for n in names), 'a maintenance skill shipped'
+        assert archive.read('nullius/docs/field-guide.md') == (app.parent / 'docs' / 'field-guide.md').read_bytes()
         assert any(n.endswith('.dist-info/licenses/LICENSE') for n in names)
         licences = {Path(n).name: n for n in names if '.dist-info/licenses/' in n and n.endswith('-OFL.txt')}
         expected = {p.name: p for p in (app / 'static/fonts').glob('*-OFL.txt')}
@@ -187,6 +196,11 @@ def main(argv=None) -> int:
             for subcommand in ('runs', 'compare', 'standard', 'workspace', 'paths', 'prices', 'migrate'):
                 assert 'usage:' in run(*prefix, subcommand, '--help')
             run(*prefix, 'import', root / 'missing', expected=2)
+            version = backend['version']
+            docs = '.'.join(version.split('.')[:2]) if version.count('.') == 2 and version.replace('.', '').isdigit() else 'main'
+            assert f'/docs/{docs}/field-guide/' in run(*prefix, 'skill')
+            assert '/nullius/skills/evaluation/run-analysis' in run(*prefix, 'skill', 'run-analysis').replace('\\', '/')
+            run(*prefix, 'skill', 'missing', expected=3)
         locations = json.loads(run(command, 'paths', '--json'))
         assert all(Path(path).is_relative_to(profile) for path in locations.values()), locations
         run(command, 'standard', 'new', 'agent', 'packaging-fixture')

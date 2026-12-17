@@ -71,7 +71,8 @@ class TheSurfaceIsDeclared(unittest.TestCase):
         packages = config["tool"]["setuptools"]["packages"]
         source = {".".join(p.parent.relative_to(APP).parts)
                   for p in (APP / "nullius").rglob("__init__.py")}
-        self.assertEqual({p for p in packages if p == "nullius" or p.startswith("nullius.")}, source)
+        data = {p for p in config["tool"]["setuptools"]["package-dir"] if p.startswith("nullius.")}   # skills, docs: files only
+        self.assertEqual({p for p in packages if (p == "nullius" or p.startswith("nullius.")) and p not in data}, source)
         self.assertEqual({p.split(".")[0] for p in packages}, {"nullius", "_nullius_app"})
 
     def test_every_file_a_bundled_definition_runs_is_shipped(self):

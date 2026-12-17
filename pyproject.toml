@@ -42,17 +42,22 @@ packages = [
   "nullius.standard", "nullius.standard.backends", "nullius.standard.calls",
   "nullius.standard.contract", "nullius.standard.pages", "nullius.standard.proofs",
   "nullius.standard.protocols", "nullius.standard.requirements", "nullius.standard.runner",
-  "nullius.traces", "_nullius_app", "_nullius_app.web",
+  "nullius.traces", "nullius.skills", "nullius.docs", "_nullius_app", "_nullius_app.web",
 ]
 
 [tool.setuptools.package-dir]
 nullius = "app/nullius"
+"nullius.skills" = ".agents/skill-library"
+"nullius.docs" = "docs"
 _nullius_app = "app"
 
 [tool.setuptools.dynamic]
 dependencies = {file = ["app/requirements.txt"]}
 
 [tool.setuptools.package-data]
+nullius = ["manual.md"]
+"nullius.skills" = ["evaluation/**/*", "integrations/**/*"]
+"nullius.docs" = ["field-guide.md"]
 "nullius.catalogue" = ["agents/*/*.json", "agents/*/*.mjs", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.txt", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "suites/*/*.json", "modules/*/*.json", "modules/*/*.py"]
 "nullius.standard" = ["kits/*/*.json", "kits/*/*.py", "kits/*/*.Dockerfile", "kits/*/*.txt"]
 "nullius.judge" = ["floors.json"]
