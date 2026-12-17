@@ -1073,6 +1073,8 @@ def _upstream(u) -> List[str]:
         bad.append(f"upstream.origin: one of {catalog.ORIGINS}")
     if not u.get("license"):
         bad.append("upstream.license: say it, or 'unknown'")
+    if "data_unchanged" in u and not isinstance(u["data_unchanged"], bool):
+        bad.append("upstream.data_unchanged: true when this version's data is its official version's, unchanged")
     a = u.get("adapter")
     if a is not None and not (isinstance(a, dict) and set(a) == {"package", "version", "license"} and _PACKAGE.match(str(a["package"]))
                               and _VERSION.match(str(a["version"])) and isinstance(a["license"], str) and a["license"].strip()):
@@ -2034,6 +2036,11 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("units.public_ids: the path in the upstream repository where it publishes the task ids")
             elif u.get("redistribute") is not False or not (d.get("upstream") or {}).get("repository"):
                 bad.append("units.public_ids: only with units.redistribute: false and an upstream repository")
+        kept = (d.get("upstream") or {}).get("data_unchanged")
+        if "share_changes" in u and not isinstance(u["share_changes"], bool):
+            bad.append("units.share_changes: false when a changed copy of the data may not be shared")
+        if u.get("share_changes") is False and origin_of(d) == "experiment" and kept is not True:
+            bad.append("upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change")
         cats = u.get("categories", {})
         if not isinstance(cats, dict) or not all(
                 isinstance(c, dict) and set(c) <= {"label", "names"} and isinstance(c.get("label", ""), str)
@@ -2316,7 +2323,8 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
     except (OSError, ValueError, TypeError, AttributeError) as e:
         return None, [f"{said(kind)} {key}: {e}"]
     try:
-        found = problems(dict(d, _here=os.path.dirname(path)) if isinstance(d, dict) else d, kind)
+        d = placed(d, kind, os.path.dirname(path)) if isinstance(d, dict) else d
+        found = problems(d, kind)
     except Exception as e:                       # a field of the wrong type the checks do not expect: left out, said
         found = [f"malformed ({type(e).__name__}: {e}); a field holds a value of the wrong type"]
     bad = [f"{said(kind)} {key}: {p}" for p in found]
@@ -2327,15 +2335,19 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
     if bad:
         return None, bad
     notes = warnings(d, kind)
-    d = dict(d, _here=os.path.dirname(path), _kind=kind, _removed=mark)
+    d = dict(d, _kind=kind, _removed=mark)
     if notes:                                    # carried by each of its versions: ``nullius standard check`` says them once
         d["_warnings"] = [f"{said(kind)} {key}: {p}" for p in notes]
-    if kind == "benchmark":
-        d["_origin"] = _entry_origin(os.path.dirname(path))
     if kind == "agent":                          # where it comes from: the user's catalogue, or the bundle
         user = os.path.realpath(paths.catalogue_dir())
         d["from"] = "yours" if os.path.realpath(path).startswith(user + os.sep) else "bundled"
     return d, []
+
+
+def placed(d: dict, kind: str, here: str) -> dict:
+    """``d`` read from folder ``here``: with ``_here``, and a benchmark with its entry's origin (``_origin``),
+    which its checks read."""
+    return dict(d, _here=here, **({"_origin": _entry_origin(here)} if kind == "benchmark" else {}))
 
 
 def _entry_origin(folder: str) -> str:

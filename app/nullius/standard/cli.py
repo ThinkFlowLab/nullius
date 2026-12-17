@@ -322,7 +322,7 @@ def cmd_check(a):
             return 1
         try:
             d = definitions.read_document(a.path, kind)
-            bad = definitions.problems(dict(d, _here=os.path.dirname(os.path.abspath(a.path))), kind)
+            bad = definitions.problems(definitions.placed(d, kind, os.path.dirname(os.path.abspath(a.path))), kind)
             notes = definitions.warnings(d, kind)
         except (OSError, ValueError) as e:
             bad, notes = [str(e)], []

@@ -57,6 +57,36 @@ class Schema(unittest.TestCase):
         self.assertIn("units.redistribute: false when the data may not be redistributed",
                       definitions.problems(dict(self.b, units=dict(units, redistribute="no")), "benchmark"))
 
+    def test_an_experiment_of_data_whose_changes_may_not_be_shared_leaves_the_data_unchanged(self):
+        up = {"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"}
+        b = dict(self.b, upstream=up, units=dict(self.b["units"], share_changes=False))
+        experiment = lambda **u: definitions.problems(dict(b, upstream=dict(up, fixes=["a grader fix"], **u)), "benchmark")
+        refused = "upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change"
+        self.assertEqual(definitions.problems(b, "benchmark"), [])
+        self.assertIn(refused, experiment())
+        self.assertEqual(experiment(data_unchanged=True), [])
+        self.assertIn(refused, experiment(data_unchanged=False))
+        self.assertIn("upstream.data_unchanged: true when this version's data is its official version's, unchanged",
+                      experiment(data_unchanged="yes"))
+        self.assertIn("units.share_changes: false when a changed copy of the data may not be shared",
+                      definitions.problems(dict(b, units=dict(b["units"], share_changes="no")), "benchmark"))
+        fork = dict(b, default="1", versions={"1": {}, "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
+        self.assertIn(f"versions.2: {refused}", definitions.problems(fork, "benchmark"))
+        self.assertEqual(definitions.problems(dict(b, units=self.b["units"], upstream=dict(up, fixes=["a fix"])), "benchmark"), [])
+        self.assertIn(refused, definitions.problems(dict(b, upstream=dict(up, origin="experiment")), "benchmark"))
+        self.assertIn(refused, definitions.problems(dict(b, _origin="experiment"), "benchmark"))
+        self.assertEqual(definitions.problems(dict(b, upstream=dict(up, origin="official", fixes=["a fix"])), "benchmark"), [])
+        with tempfile.TemporaryDirectory() as root:                    # read from disk, the entry's origin is checked
+            here = os.path.join(root, "fakebench")
+            shutil.copytree(os.path.join(FIX, "benchmarks", "fakebench"), here)
+            with open(os.path.join(here, "standard.json")) as f:
+                d = json.load(f)
+            with open(os.path.join(here, "standard.json"), "w") as f:
+                json.dump(dict(d, units=dict(d["units"], share_changes=False)), f)
+            with open(os.path.join(here, "benchmark.json"), "w") as f:
+                json.dump({"origin": "experiment"}, f)
+            self.assertIn(f"benchmark fakebench: {refused}", definitions._read(os.path.join(here, "standard.json"), "benchmark", "fakebench")[1])
+
     def test_public_ids_name_a_path_of_a_repository_whose_data_may_not_be_redistributed(self):
         b = dict(self.b, upstream={"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"})
         named = lambda **u: definitions.problems(dict(b, units=dict(self.b["units"], **u)), "benchmark")

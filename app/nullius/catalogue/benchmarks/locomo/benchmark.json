@@ -11,7 +11,8 @@
   "good_to_know": [
     "Each conversation is one task. A task set can select questions inside each conversation, keeping its full memory.",
     "The score is the mean token F1 over the questions, as in the paper. There is no pass or fail.",
-    "What goes into the memory is an option: the conversation itself by default, or the authors' released facts or session summaries."
+    "What goes into the memory is an option: the conversation itself by default, or the authors' released facts or session summaries.",
+    "For non-commercial use (CC BY-NC 4.0)."
   ],
   "upstream_limitations": [
     "The 446 adversarial questions are left out, because the published code cannot ask or score them. 1,540 of the 1,986 questions remain. The experiment version, full, includes them.",
@@ -60,7 +61,8 @@
       "good_to_know": [
         "Each conversation is one task. A task set can select questions inside each conversation, keeping its full memory.",
         "The score is the mean over the 1,986 questions: token F1, or for the 446 adversarial ones, 1 when the answer says the conversation does not mention it. Compare it with runs of this version only.",
-        "What goes into the memory is an option: the conversation itself by default, or the authors' released facts or session summaries."
+        "What goes into the memory is an option: the conversation itself by default, or the authors' released facts or session summaries.",
+        "For non-commercial use (CC BY-NC 4.0)."
       ],
       "upstream_limitations": [
         "An adversarial question is a choice between its false answer and \"Not mentioned in the conversation\". A refusal in other words counts as wrong.",
