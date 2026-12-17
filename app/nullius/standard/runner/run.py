@@ -189,11 +189,13 @@ def provider_endpoint(provider: str, env=os.environ, apis=()) -> tuple:
     rec = providers.record(provider, env)
     base = rec["base"]
     if "decisions" in apis and providers.serves(rec, "decisions") is not False:
-        decisions = relay.decisions_base(providers.url(rec, "decisions"), Refused)
-        # The participant and its side models share one relay base, regardless of API preference order.
-        if decisions != base.rstrip("/") and any(a != "decisions" and providers.serves(rec, a) is not False for a in apis):
-            raise Refused("a participant mixing Decisions and other APIs needs a provider serving them on one base URL")
-        base = decisions
+        base = relay.decisions_base(providers.url(rec, "decisions"), Refused)
+        # The relay appends each protocol's usual path to the same base, even for side models.
+        for api in apis:
+            if api == "decisions" or providers.serves(rec, api) is False:
+                continue
+            if providers.url(rec, api) != providers.join(base, providers.PROTOCOLS[api]["path"]):
+                raise Refused("a participant mixing Decisions and other APIs needs a provider serving them on one base URL")
     key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if kind == "custom" else "")
     if not base:
         raise Refused(f"{providers.endpoint_vars(endpoint)[0]} is not set in Settings")
