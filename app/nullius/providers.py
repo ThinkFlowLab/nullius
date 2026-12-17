@@ -60,6 +60,7 @@ PRESETS = {
                  "endpoints": {"systemone": "/systemone"}},
 }
 FIELDS = ("name", "base", "key", "endpoints")
+RUN_ENDPOINTS = "NULLIUS_MODEL_ENDPOINTS"  # selected custom routes handed over the launcher's stdin
 
 
 def setting_of(choice: str) -> str:
@@ -140,6 +141,9 @@ def record(choice: str, env=None) -> dict:
     p, e = split(choice)
     preset = PRESETS.get(p)
     own = settings.json_object(env.get(setting_of(choice))) if setting_of(choice) else None
+    if choice == "custom" and env.get(RUN_ENDPOINTS):
+        # A standard run receives its named provider as the unnamed endpoint. Carry routes only.
+        own = {"endpoints": settings.json_object(env[RUN_ENDPOINTS])}
     if own is not None and record_problem(setting_of(choice), json.dumps(own)):
         own = None                            # a record that does not validate is no record
     rec = dict(preset) if preset else dict(own or {})
@@ -245,12 +249,17 @@ def role_vars(role: str) -> tuple:
     return f"NULLIUS_{role.upper()}_API_KEY", f"NULLIUS_{role.upper()}_BASE_URL"
 
 
+def named_endpoint(url_var: str, env=None) -> dict:
+    """The validated custom record named by a launch plan's URL variable, if any."""
+    i = url_var[6:-8] if url_var.startswith("MODEL_") and url_var.endswith("_API_URL") else ""
+    return record(choice("custom", i), env) if i and settings.ENDPOINT_ID.match(i) else {}
+
+
 def base_of(url_var: str, env=None) -> str:
     """The base a run's ``url_var`` names (``execution.Plan``): a custom provider's, from its record when it
     has one (MODEL_<ID>_API_URL is its old setting), else the variable's own value."""
     env = os.environ if env is None else env
-    i = url_var[6:-8] if url_var.startswith("MODEL_") and url_var.endswith("_API_URL") else ""
-    return record(choice("custom", i), env)["base"] if i and settings.ENDPOINT_ID.match(i) else env.get(url_var, "")
+    return named_endpoint(url_var, env).get("base", env.get(url_var, ""))
 
 
 def choice(provider: str, endpoint: str = "") -> str:

@@ -400,7 +400,7 @@ def withheld() -> List[str]:
     secret = {v.name for v in settings.VARIABLES if v.secret or v.kind in ("endpoint", "provider")} | set(settings.endpoint_names())
     return sorted(secret | {old for old, new in settings.INSTEAD.items() if new in secret}
                   | set(KEY_NAMES + URL_NAMES) | {n for r in ROLES for n in providers.role_vars(r)}
-                  | {"GITHUB_TOKEN", "GH_TOKEN", "BOAT_API_KEY"} | set(settings.agent_key_names())
+                  | {"GITHUB_TOKEN", "GH_TOKEN", "BOAT_API_KEY", providers.RUN_ENDPOINTS} | set(settings.agent_key_names())
                   | set(_licence_names()))
 
 
@@ -541,6 +541,10 @@ class Execution:
             self._roles[u] = providers.base_of(c["url_var"], env) if c.get("url_var") else c.get("base_url", "")
         # the agent keys Settings holds (CURSOR_API_KEY, ...): a Harbor run's agent may need its own vendor's; the standard's never gets one
         self._agent_keys = dict(agent_keys) if agent_keys is not None else (settings.agent_key_values(env) if plan.runner == "harbor" else {})
+        if plan.runner == STANDARD and not plan.keyless and url is None and plan.url_var:
+            routes = providers.named_endpoint(plan.url_var, env).get("endpoints")
+            if routes:
+                self._agent_keys[providers.RUN_ENDPOINTS] = json.dumps(routes)
         if plan.runner == "standard" and (plan.recipe or {}).get("backend") == "boat":
             from nullius.standard.backends import boat      # the Boat key, to the standard run that starts VMs with it, and to no other command
             try:
