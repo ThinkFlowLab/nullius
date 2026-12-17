@@ -161,8 +161,9 @@ class CatalogueCommands(unittest.TestCase):
         self.enterContext(contextlib.redirect_stdout(io.StringIO()))
 
     def test_new_refuses_a_bundled_name_before_writing(self):
-        with self.assertRaisesRegex(SystemExit, "exists already"):
-            standard_cli.main(["new", "agent", "example"])
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(standard_cli.main(["new", "agent", "example"]), 2)       # a refusal exits 2, never 1
+        self.assertIn("exists already", err.getvalue())
         self.assertFalse(self.user.exists())
 
     def test_new_version_copies_the_complete_entry_and_preserves_the_bundle(self):

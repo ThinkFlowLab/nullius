@@ -1294,7 +1294,7 @@ RERUN_EPILOG = """examples:
 exit codes:
   0  the tasks ran, or --unfinished or --set found none to run (a refusal on stderr otherwise)
   2  refused before anything moved, or a bad flag
-  3  no such job directory"""
+  3  no such job directory or task set, or the rerun halted"""
 
 
 def cmd_rerun(a):
@@ -2060,10 +2060,16 @@ def main(argv=None):
         progress.ECHO = sys.stderr           # each stage as a line (nullius/progress.py): stdout stays the job and its units
     if not getattr(a, "from_run", False):
         settings.load(ENV_FILE)
-    return {"list": cmd_list, "check": cmd_check, "fit": cmd_fit, "pins": cmd_pins, "new": cmd_new, "conform": cmd_conform, "run": cmd_run,
-            "fidelity": cmd_fidelity, "prove": cmd_prove, "merge": cmd_merge, "rerun": cmd_rerun, "traces": cmd_traces,
-            "set": cmd_set, "units": cmd_units,
-            "replay": cmd_replay, "study": cmd_study, "recount": cmd_recount}[a.cmd](a)
+    try:
+        return {"list": cmd_list, "check": cmd_check, "fit": cmd_fit, "pins": cmd_pins, "new": cmd_new, "conform": cmd_conform, "run": cmd_run,
+                "fidelity": cmd_fidelity, "prove": cmd_prove, "merge": cmd_merge, "rerun": cmd_rerun, "traces": cmd_traces,
+                "set": cmd_set, "units": cmd_units,
+                "replay": cmd_replay, "study": cmd_study, "recount": cmd_recount}[a.cmd](a)
+    except SystemExit as e:
+        if not isinstance(e.code, str):
+            raise
+        print(e.code, file=sys.stderr)       # sys.exit("why"): a refusal, which exits 2 as a bad flag does, never 1
+        return 2
 
 
 if __name__ == "__main__":

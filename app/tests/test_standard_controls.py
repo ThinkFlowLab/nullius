@@ -660,8 +660,8 @@ class ProveOptions(unittest.TestCase):
                                        "--bench-option", "lane=b", "--job", "nop=/x/merged", "--units", path]), 0)
             self.assertEqual(seen["units_file"], run.units_file(path))
             self.assertEqual((seen["bench_options"], seen["jobs"]), ({"sites": "on", "lane": "b"}, {"nop": "/x/merged"}))
-            with self.assertRaises(SystemExit):
-                cli.main(["prove", "agent-task-v1", "--from-run", "--job", "reference=/x"])
+            with patch("sys.stderr"):
+                self.assertEqual(cli.main(["prove", "agent-task-v1", "--from-run", "--job", "reference=/x"]), 2)
 
     def test_a_merged_launch_is_held_to_the_bound_as_one_job_and_must_cover_every_unit(self):
         from nullius.standard.runner import merge

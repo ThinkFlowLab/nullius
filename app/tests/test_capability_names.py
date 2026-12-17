@@ -108,8 +108,9 @@ class Compatibility(unittest.TestCase):
             self.assertTrue((folder / 'capability.py').is_file())
         self.assertEqual(ports.family('cap.memory/v1'), 'module')
         self.legacy()
-        with self.assertRaisesRegex(SystemExit, 'feature.json exists already'), redirect_stdout(io.StringIO()):
-            cli.main(['new', 'module', 'mem'])
+        with redirect_stderr(io.StringIO()) as err, redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(['new', 'module', 'mem']), 2)
+        self.assertIn('feature.json exists already', err.getvalue())
         self.assertEqual(names.port('feature.memory/v1'), 'cap.memory/v1')
         self.assertIsNotNone(definitions.kit('feature.memory/v1'))
 

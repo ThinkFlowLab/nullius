@@ -197,7 +197,7 @@ class Write(Catalogue):
 
     def new_version(self, key, version):
         with patch.object(definitions, "CATALOGUE", self.root), contextlib.redirect_stdout(io.StringIO()):
-            cli.main(["new", "version", key, version])
+            return cli.main(["new", "version", key, version])
 
     def test_new_version_turns_a_flat_file_into_versions(self):
         self.new_version("flat", "0.4.0")
@@ -229,8 +229,8 @@ class Write(Catalogue):
         self.assertEqual(self.read("bot", user=True)["versions"]["1.1.0"],
                          {"upstream": {"package": "@old/bot-acp"}, "install": {"npm": ["@old/bot-acp@1.1.0"]}})
         self.assertEqual(self.read("bot"), VERSIONED)
-        with self.assertRaises(SystemExit):
-            self.new_version("bot", "1.1.0")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.new_version("bot", "1.1.0"), 2)
 
 
 # A benchmark with two versions: the second adds a dataset and a driver of its own.
