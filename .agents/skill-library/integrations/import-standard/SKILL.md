@@ -257,8 +257,8 @@ prints the writable folder under the active user catalogue. Work there, then:
   `"provider": "huggingface"` (a `value` to the driver, set in Settings → Data
   providers), other credentials are set in Settings → Custom keys
   (`docs/standard.md`, "Per-task environments");
-- data that may not be redistributed (a gated dataset):
-  `units.redistribute: false`, so `cli prove` records no unit id;
+- the data's terms: run `/check-terms` and apply its diff with the user's yes
+  (`units.redistribute: false` makes `cli prove` record no unit id);
 - tasks that are containers (each its own Dockerfile and `FROM`, the task
   the container's state): one environment with `"image": "own"`; `setup`
   names the unit's `image` (`build`, a folder of the upstream, or `pull` by

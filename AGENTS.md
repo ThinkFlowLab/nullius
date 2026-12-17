@@ -177,6 +177,7 @@ Short and plain: issues, pull requests, their comments, docs.
 | Tasks that may be flawed or ambiguous | `/find-flawed-tasks` |
 | Fixing flagged tasks into a new dataset version | `/fix-flawed-tasks` |
 | A benchmark's Leaderboard labels | `/label-benchmark` |
+| A benchmark's licences and terms | `/check-terms` |
 | Stale docs | `/docs-drift` |
 | Page loading time | `/page-performance` |
 | The website; a release | `app/site/README.md`; `app/packaging/README.md` |
