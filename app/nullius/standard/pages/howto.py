@@ -204,7 +204,7 @@ def prompt(kind: str) -> str:
     }[kind]
     word = "Module" if kind == "module" else kind
     return (f'Add the {word} "{{name}}" to Nullius.\nSource: {{source}}\nRemark: {{remark}}\n\n'
-            f"Run `nullius skill import-{kind}` and follow what it prints.\n"
+            f"Run `nullius skill import-{kind}` and follow what it prints (in a checkout: `PYTHONPATH=app python3 -m nullius skill import-{kind}`).\n"
             f"Write to {target}, even when the skill names package paths. "
             "For an existing bundled entry, copy its whole folder there first; never edit installed files. "
             f"On another machine, use app/nullius/catalogue/{folder}/<key> in a checkout and tell me to update Nullius.\n"
