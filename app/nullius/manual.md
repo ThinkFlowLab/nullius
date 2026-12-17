@@ -42,11 +42,12 @@ These commands read files. They write nothing and send no model call.
 
 {reading}
 
-## Run a benchmark
+## Run a benchmark or a suite
 
-- `nullius standard list` prints the benchmarks, agents and Modules, and which pairs fit.
+- `nullius standard list` prints the benchmarks, agents, Modules and suites, and which pairs fit.
 - `nullius standard fit BENCHMARK` prints what can run a benchmark, and why the rest cannot.
 - The user starts a run from the Review step of the web application, or you run `nullius standard run` after the user agrees. Read `nullius standard run --help` first.
+- A suite runs with one command: `nullius standard run SUITE AGENT`. `--member BENCHMARK.DATASET` runs only that member. docs/cli/run.md#a-suite says what it runs and records.
 
 ## An action with no command
 
