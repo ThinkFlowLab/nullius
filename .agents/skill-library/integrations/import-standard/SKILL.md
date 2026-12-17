@@ -174,8 +174,8 @@ prints the writable folder under the active user catalogue. Work there, then:
   for a pass/fail benchmark. The upstream's official grading model is
   `score.judge`; its route reaches `score`, and `turn` or `answer` where the
   upstream grades as it runs: point that model's client at it there and return
-  the verdict from `score`, never grading twice. A grading script the upstream
-  runs after the answers runs from `score`, once per unit. A grader with no
+  the verdict from `score`, never grading twice. If the upstream has not graded
+  the unit yet, its grading script runs from `score`, once per unit. A grader with no
   model needs no judge;
 - every dataset the upstream publishes for evaluation, each a dataset here
   (its default task set where it has splits; a domain or split loaded by the
@@ -201,7 +201,7 @@ prints the writable folder under the active user catalogue. Work there, then:
     measures as a memory or retriever is also offered as a reference Module,
     so other Modules compare with it. Models the upstream's code asks
     in the answerer's pipeline (an extraction or summary model; never a
-    grader, `score.judge`, nor a simulated user) are the original's
+    grader, `score.judge`, nor the `simulator` every agent meets) are the original's
     `side_models`, sent as the provider names them (`served_as`), never as
     the reader;
   - **a choice a run makes that changes what is measured** (a search, a
