@@ -498,7 +498,8 @@ def new_version(key: str, version: str) -> str:
             d["default"], d["versions"] = old, {old: block}
         old = d["default"]
         copy = json.loads(json.dumps(d["versions"][old]).replace(old, version))
-        (copy.get("upstream") or {}).pop("data_unchanged", None)      # a new version says it for itself
+        for k in ("data_unchanged", "origin") if (d.get("units") or {}).get("share_changes") is False else ("data_unchanged",):
+            (copy.get("upstream") or {}).pop(k, None)                 # a new version says it for itself
         d["versions"] = {version: copy, **d["versions"]}
         # Old-version evidence is valid for both manifests; publish it first so
         # interruption cannot discard proofs while stripping their legacy fields.
