@@ -66,8 +66,6 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             on_base, on_key = (upstreams or {}).get(role, (base, key))
             fingerprint = json.dumps([identity, on_base, hashlib.sha256(on_key.encode()).hexdigest(), key_header,
                                       serving, reasoning, model, spec["path"], spec["body"], headers], sort_keys=True)
-            if spec["path"].split("?", 1)[0].endswith("/decisions"):
-                fingerprint += ":answers-v2"  # Earlier checks accepted unrelated or unusable answers.
             path = os.path.join(cache, hashlib.sha256(fingerprint.encode()).hexdigest() + ".json")
             try:
                 with open(path) as f:

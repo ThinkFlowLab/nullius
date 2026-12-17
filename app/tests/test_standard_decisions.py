@@ -109,7 +109,13 @@ class Decisions(unittest.TestCase):
         for invalid in (None, {}, {'choice': ''}, {'score': False}, {'refusal': None}):
             body = json.dumps({'answers': {'q': invalid}}).encode()
             self.assertFalse(preflight.response_matches('/v1/decisions', body, False))
-            self.assertFalse(relay.read_reply('/decisions', body, False))
+        # A recorded call can carry an answer type the preflight probe doesn't ask for.
+        extraction = {'answers': {'q': {'type': 'text', 'text': 'example'}}}
+        body = json.dumps(extraction).encode()
+        self.assertEqual(json.loads(relay.read_reply('/decisions', body, False)['text']), extraction['answers'])
+        self.assertFalse(relay._hollow('/decisions', body))
+        self.assertFalse(preflight.response_matches('/v1/decisions', body, False))
+        self.assertFalse(relay.read_reply('/decisions', b'{"answers":{}}', False))
         for valid in ({'score': 0}, {'noul': 0.1}, {'type': 'refusal'}, {'refusal': 'declined'}):
             body = json.dumps({'answers': {'q': valid}}).encode()
             self.assertTrue(preflight.response_matches('/v1/decisions', body, False))

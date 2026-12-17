@@ -461,7 +461,7 @@ def _read_reply(path: str, body: bytes, events, reasoning: bool, limit: Optional
             return {}
         if path.split("?", 1)[0].endswith("/decisions"):
             answers = got.get("answers")
-            if not decision_answers(answers):
+            if not isinstance(answers, dict) or not answers:
                 return {}
             return {"text": _cut(json.dumps(answers, ensure_ascii=False), limit),
                     "usage": _usage(got.get("usage"))}
