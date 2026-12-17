@@ -6,9 +6,9 @@
 | --- | --- |
 | 0 | done |
 | 1 | unexpected error (a traceback) |
-| 2 | usage: bad flag or missing argument, or a refusal, or (`remote`) a recipe file it cannot read |
+| 2 | usage: bad flag or missing argument, or (`standard replay`, `study`, `recount`) a refusal, or (`remote`) a recipe file it cannot read |
 | 3 | input not found |
-| 4 | an ambiguous job id, or (`flags`) invalid input or another dataset, or (`remote`) a refused or unreachable request, `run --follow` not ending `done`, `copy-back` with the job still on the host, or (`runs show --request`) a request that does not rebuild to the hash sent, or (`standard replay`, `study`) a call's request not whole in the record, or (`study`) a study not ending `done` without `--stop-after` |
+| 4 | an ambiguous job id, or (`flags`) invalid input or another dataset, or (`remote`) a refused or unreachable request, `run --follow` not ending `done`, `copy-back` with the job still on the host, or (`runs show --request`) a request that does not rebuild to the hash sent, or (`standard replay`, `study`) a call's request not whole in the record, or (`standard replay`) no send answered, or (`study`) a study not ending `done` without `--stop-after` |
 
 `nullius migrate` exits 1 on invalid input or a destination conflict, with
 a diagnostic and no planned files written. `--apply` performs the copy; the
