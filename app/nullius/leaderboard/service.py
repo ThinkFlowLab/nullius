@@ -27,7 +27,7 @@ NO_SUITE = "none"      # ``suite=none``: the whole board, not the suite chosen b
 
 
 def selection(args) -> dict:
-    """``board.build``'s inputs from a query string, the page's and the API's: ``?suite=KEY@VERSION&row=KEY&tasks=every&hide_axis=A&
+    """``board.build``'s inputs from a query string, the page's and the API's: ``?suite=KEY[@VERSION]&row=KEY&tasks=every&hide_axis=A&
     hide_version=BENCHMARK@VERSION&hide_run=ID&unchecked=include&never_run=show``. No ``row`` is every row; an empty
     ``row=`` alone is none."""
     chosen = {name: [v for v in dict.fromkeys(args.getlist(key)) if v] for key, name in QUERY.items()}

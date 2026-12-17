@@ -161,7 +161,7 @@ Tools: read jobs, trials, judgements, comparisons and the leaderboard; check, st
 | `GET /jobs`, `/jobs/<job>`, `/jobs/<job>/live` | read |
 | `GET /jobs/<job>/trials/<trial>`, `…/conversation`, `…/trace`, `…/artifacts`, `…/artifacts/<key>` | read |
 | `GET /jobs/<job>/judgements`, `/jobs/<job>/trials/<trial>/judgement` (`?lane=decision\|llm`) | read |
-| `GET /compare?job=A&job=B[&matched=1]`, `/leaderboard[?suite=KEY@VERSION&row=KEY&tasks=every&hide_axis=&hide_version=&hide_run=&unchecked=&never_run=]` | read |
+| `GET /compare?job=A&job=B[&matched=1]`, `/leaderboard[?suite=KEY[@VERSION]&row=KEY&tasks=every&hide_axis=&hide_version=&hide_run=&unchecked=&never_run=]` | read |
 | `GET /recipes`, `/recipes/<id or name>` | read |
 | `GET /runs`, `/runs/<run>[?since=N&job=JOB]` | read |
 | `POST /recipes` | run |

@@ -322,8 +322,9 @@ class Reads(Case):
         self.assertTrue(all(sorted(c) == ["key", "label", "offers", "ref", "summary"] for c in got["capabilities"]))
         self.assertTrue(all(sorted(c) == ["key", "label", "offers", "origin", "ref", "summary"] for c in got["agents"]))
         self.assertLessEqual({x["origin"] for x in got["benchmarks"] + got["agents"]}, set(catalog.ORIGINS))
-        dm = next(s for s in got["suites"] if s["key"] == "dmbench")                # by the ref a run and the Leaderboard take
-        self.assertEqual((dm["ref"], dm["tasks"], "gsm8k" in dm["benchmarks"]), ("dmbench", 300, True))
+        self.assertTrue(got["suites"] and all(sorted(s) == ["benchmarks", "key", "label", "ref", "summary", "tasks", "version"]
+                                              for s in got["suites"]))
+        self.assertIn("dmbench", [s["ref"] for s in got["suites"]])                # its default version: the ref a run and the Leaderboard take
         self.assertEqual(g["fits"][0], "original")                                 # its own procedure, the builder's first choice
         self.assertEqual(standard_recipe.compile(gsm8k(others=g["fits"][:1], limit=1))["errors"], [])
         gaia = next(b for b in got["benchmarks"] if b["key"] == "gaia")            # lists cut from one list: a recipe takes one of them

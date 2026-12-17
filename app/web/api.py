@@ -41,9 +41,8 @@ from nullius.redact import redact
 from nullius.standard import cli as standard_cli
 from nullius.runs import artifacts, cli as runs_cli
 from nullius.standard.contract import definitions, match
-from nullius.standard.runner import suites
 from nullius.standard.pages import recipe as standard_recipe
-from nullius.standard.runner import sets as task_sets
+from nullius.standard.runner import sets as task_sets, suites
 from nullius import workspace, workspace_cli
 
 from .core import app

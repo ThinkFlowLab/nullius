@@ -13,7 +13,7 @@ from . import board, labels as labelling, service, weighting, weights
 
 def options(parser):
     """The Leaderboard's input contract as options, the page's query string by other names."""
-    parser.add_argument("--suite", metavar="KEY@VERSION", help="the board of one suite: its tasks alone, each row's Suite line over all of them; KEY is its default version. "
+    parser.add_argument("--suite", metavar="KEY[@VERSION]", help="the board of one suite: its tasks alone, each row's Suite line over all of them; KEY is its default version. "
                         "Default: the suite the runs ran last; none: the whole board")
     parser.add_argument("--row", dest="rows", action="append", metavar="KEY", help="compare only these rows on shared tasks; default: every row with an evaluated task")
     parser.add_argument("--every-task", dest="tasks", action="store_const", const="every", default="shared", help="each row over every task it evaluated: not comparable, never ranked; under --suite the Suite line still ranks the rows")

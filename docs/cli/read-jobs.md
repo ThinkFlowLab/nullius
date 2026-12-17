@@ -86,7 +86,7 @@ the document was read; an invalid root exits 3, invalid arguments or an unknown 
 
 | Option | Meaning |
 | --- | --- |
-| `--suite KEY@VERSION` | The board of one [suite](../concepts.md), its tasks alone, ranked by `Suite`: unsupported and unmeasured tasks count as misses; `Suite adjusted` keeps the tasks it fits ([Leaderboard](../field-guide.md#leaderboard)). `KEY`: its default version. Default: the suite run last; `none`, the whole board |
+| `--suite KEY[@VERSION]` | The board of one [suite](../concepts.md), its tasks alone, ranked by `Suite`: unsupported and unmeasured tasks count as misses; `Suite adjusted` keeps the tasks it fits ([Leaderboard](../field-guide.md#leaderboard)). `KEY`: its default version. Default: the suite run last; `none`, the whole board |
 | `--row KEY` | A row to compare, repeatable; every row with an evaluated task on a shown axis by default. Keys are printed |
 | `--every-task` | Each row over its own tasks, never ranked (under `--suite`, the Suite line still ranks the rows); shared tasks by default |
 | `--hide-axis AXIS` | Leave an axis out of the columns and Overall |

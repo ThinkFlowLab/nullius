@@ -347,7 +347,7 @@ language, is never mapped and counts apart. Each axis is defined under [Leaderbo
 the page, and the command's text, give its definition.
 
 **Suite.** Scoped to one version of a suite (*Suite* in the page's *Scoring*
-dialog, `--suite KEY@VERSION` on the command, *Leaderboard* on the suite's
+dialog, `--suite KEY[@VERSION]` on the command, *Leaderboard* on the suite's
 page), the board counts the tasks of its list alone, whichever run of the
 workspace evaluated them: a run of the same tasks outside the suite counts.
 Default: the suite version run last; *None* (`none`), the whole board.
