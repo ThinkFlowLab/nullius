@@ -1742,7 +1742,7 @@ def main(argv=None):
     for name in ("conform", "run", "fidelity"):
         p = sub.add_parser(name, help=helps[name])
         if name == "run":
-            p.add_argument("benchmark")
+            p.add_argument("benchmark", help="a benchmark or a suite: KEY (its default version) or KEY@VERSION, as standard list prints it")
         p.add_argument("other", help="an agent or a Module: KEY (its default version) or KEY@VERSION"
                        + ("; or nop, oracle: a control the benchmark declares; or original, model: one of its setups" if name == "run" else ""))
         p.add_argument("--model", required=name == "conform",
