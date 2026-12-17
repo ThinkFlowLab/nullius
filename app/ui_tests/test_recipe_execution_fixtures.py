@@ -9,6 +9,57 @@ from nullius.recipes.launch import payload
 from nullius.catalogue import catalog
 APP = Path(__file__).resolve().parents[1]
 
+
+class StandardProviderRoutes(unittest.TestCase):
+    def test_selected_routes_survive_the_standard_launcher(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from nullius import execution, providers
+        from nullius.standard import cli
+        from nullius.standard.pages import recipe
+        from nullius.standard.runner import run
+        from tests.test_standard_recipe import a_recipe, defs
+        from web import execute
+
+        alpha, v1 = "http://127.0.0.1:8080/alpha", "http://127.0.0.1:8080/v1"
+        request = a_recipe(provider="custom", endpoint="TEAM")
+        catalogue = defs()
+        agent = next(a for a in catalogue["agent"] if a["key"] == "fake")
+
+        def launch(apis, **routes):
+            agent["model"] = dict(agent.get("model", {}), apis=apis)
+            env = {"MODEL_TEAM": json.dumps({"base": alpha, "endpoints": routes, "name": "private label"}),
+                   "MODEL_TEAM_API_KEY": "fixture-key", "MODEL_OTHER": '{"base":"https://other.invalid"}'}
+            with patch.dict(os.environ, env):
+                out = recipe.compile(request, catalogue)
+                self.assertEqual(out["errors"], [])
+                self.assertFalse(execute.providers_problem(request, out))
+                plans, problem = execute.standard_plans(request, out, set())
+                self.assertFalse(problem)
+                self.assertIn("--provider custom", plans[0].script)
+                self.assertIn("--from-run", plans[0].script)
+                sent = execution.Execution(plans[0], env=env)._stdin()
+                keyless = execution.Execution(replace(plans[0], keyless=True), env=env)
+                self.assertNotIn(providers.RUN_ENDPOINTS, keyless._stdin())
+            self.assertNotIn("other.invalid", sent)
+            self.assertNotIn("private label", sent)
+            self.assertEqual(sent.count("fixture-key"), 1)
+            key, url, *lines = sent.splitlines()
+            handed = dict(line.split("=", 1) for line in lines[:-1])
+            handed.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=url)
+            handed["NULLIUS_JUDGE_BASE_URL"] = alpha
+            self.assertNotIn(providers.RUN_ENDPOINTS, cli.run_env("custom", handed, "judge"))
+            return run.provider_endpoint("custom", cli.run_env("custom", handed), apis)
+
+        for apis in (["chat", "decisions"], ["decisions", "chat"]):
+            with self.subTest(apis=apis):
+                with self.assertRaisesRegex(run.Refused, "one base URL"):
+                    launch(apis, chat=v1 + "/chat/completions", decisions="/decisions")
+                self.assertEqual(launch(apis, chat=v1 + "/chat/completions", decisions=v1 + "/decisions"),
+                                 (v1, "fixture-key"))
+        self.assertEqual(launch(["decisions"], decisions=v1 + "/decisions"), (v1, "fixture-key"))
+
+
 class ReferenceRecipes(unittest.TestCase):
     """Existing reference recipes preserve their semantics.
 
