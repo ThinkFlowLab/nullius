@@ -194,6 +194,8 @@ def provider_endpoint(provider: str, env=os.environ, apis=()) -> tuple:
         for api in apis:
             if api == "decisions" or providers.serves(rec, api) is False:
                 continue
+            if providers.PROTOCOLS[api]["auth"] != providers.PROTOCOLS["decisions"]["auth"]:
+                raise Refused("a participant mixing Decisions and other APIs needs one authentication scheme")
             if providers.url(rec, api) != providers.join(base, providers.PROTOCOLS[api]["path"]):
                 raise Refused("a participant mixing Decisions and other APIs needs a provider serving them on one base URL")
     key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if kind == "custom" else "")

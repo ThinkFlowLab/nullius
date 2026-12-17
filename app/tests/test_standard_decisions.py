@@ -96,7 +96,11 @@ class Decisions(unittest.TestCase):
             remapped = custom(alpha, decisions='/decisions', **{api: '/alternate' + path})
             for apis in ([api, 'decisions'], ['decisions', api]):
                 with self.subTest(apis=apis):
-                    self.assertEqual(provider_endpoint('custom:TEAM', shared, apis)[0], alpha)
+                    if api in ('messages', 'gemini'):
+                        with self.assertRaisesRegex(Refused, 'one authentication scheme'):
+                            provider_endpoint('custom:TEAM', shared, apis)
+                    else:
+                        self.assertEqual(provider_endpoint('custom:TEAM', shared, apis)[0], alpha)
                     for env in (split, remapped):
                         with self.assertRaises(Refused):
                             provider_endpoint('custom:TEAM', env, apis)
