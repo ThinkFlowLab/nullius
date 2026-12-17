@@ -74,6 +74,8 @@ class Manual(unittest.TestCase):
                 self.assertEqual(skill.links("see docs/cli/exit-codes.md#a, docs/README.md and ../../docs/standard.md"),
                                  f"see {want}cli/exit-codes/#a, {want} and {want}standard/")
         self.assertNotRegex(skill.manual(), r"(?<![\w/.-])docs/[\w./-]+\.md")
+        for target in re.findall(r"\]\(([^)]*)\)", skill.manual()):     # a relative link would not resolve outside the site
+            self.assertTrue(target.startswith("https://"), target)
         self.assertIn("## Read a result", skill.manual())
 
     def test_a_workflow_is_headed_by_its_folder_its_python_and_the_evidence_rule(self):

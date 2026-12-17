@@ -5,9 +5,9 @@ Nullius runs AI evaluations and opens each score into its evidence. Read this ma
 ## Rules
 
 - {evidence}
-- NEVER start a run, a rerun or a judge call before the person agrees. Each one spends model tokens and machine time.
+- NEVER start a run, a rerun or a judge call before the user agrees. Each one spends model tokens and machine time.
 - Before you report a rate, read the adjusted solve rate and the outcome counts. "Read a result" below gives the rules.
-- Never stop a `nullius serve` that you did not start. It follows the person's runs.
+- Never stop a `nullius serve` that you did not start. It follows the user's runs.
 - In a checkout of the Nullius repository, the installed `nullius` can be another version. Run the source from the repository root: `PYTHONPATH=app python3 -m nullius`.
 
 ## Install and serve
@@ -32,8 +32,8 @@ These commands read files. They write nothing and send no model call.
 | One job: trials, outcomes, rates | `nullius runs show ROOT JOB_ID --json` |
 | One trial: checks, usage, steps | `nullius runs show ROOT JOB_ID TRIAL --json` |
 | Two or more jobs on the same tasks | `nullius compare ROOT JOB_ID JOB_ID --matched --json` |
-| The Leaderboard of a workspace | `nullius leaderboard --json` |
-| The workspaces | `nullius workspace list` |
+| The Leaderboard of the jobs under a folder | `nullius leaderboard ROOT --json` |
+| The workspaces | `nullius workspace list --json` |
 
 - `ROOT` is a folder that holds job folders. `JOB_ID` is a name that `nullius runs list` prints. `TRIAL` is a trial name that `nullius runs show` prints.
 - `--json` prints one JSON document on stdout. Messages go to stderr.
@@ -45,11 +45,11 @@ These commands read files. They write nothing and send no model call.
 
 - `nullius standard list` prints the benchmarks, agents and Modules, and which pairs fit.
 - `nullius standard fit BENCHMARK` prints what can run a benchmark, and why the rest cannot.
-- The person starts a run from the Review step of the web application, or you run `nullius standard run` after the person agrees. Read `nullius standard run --help` first.
+- The user starts a run from the Review step of the web application, or you run `nullius standard run` after the user agrees. Read `nullius standard run --help` first.
 
 ## An action with no command
 
-Some actions have a page and no command, such as deleting a launch. docs/cli/pages.md lists the page for each command and each action. Send the person to that page.
+Some actions have a page and no command, such as deleting a launch. docs/cli/pages.md lists the page for each command and each action. Send the user to that page.
 
 ## A server over MCP
 
@@ -63,6 +63,6 @@ To use a Nullius server from an assistant over MCP:
 
 ## Workflows
 
-Before you start a workflow, run `nullius skill NAME` and follow what it prints. Each workflow says what to report.
+Before you start a workflow, run `nullius skill NAME` and follow what it prints. Each workflow says what to report. In a workflow, `/NAME` means `nullius skill NAME`.
 
 {workflows}
