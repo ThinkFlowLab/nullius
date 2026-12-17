@@ -5,8 +5,8 @@ Nullius runs AI evaluations and opens each score into its evidence. Read this ma
 ## Rules
 
 - {evidence}
-- NEVER start a run, a rerun, a replay, a study or a judge call before the user agrees. Each one spends model tokens and machine time.
-- Before you report a rate, read the adjusted solve rate and the outcome counts. "Read a result" below gives the rules.
+- {spend} A run, a rerun, a replay and a study each do.
+- {rate}
 - Never stop a `nullius serve` that you did not start. It follows the user's runs.
 - In a checkout of the Nullius repository, the installed `nullius` can be another version. Run the source from the repository root: `PYTHONPATH=app python3 -m nullius`.
 
@@ -52,7 +52,7 @@ These commands read files. They write nothing and send no model call.
 
 ## An action with no command
 
-Some actions have a page and no command, such as deleting a launch. docs/cli/pages.md lists the page for each command and each action. Send the user to that page.
+{pages}
 
 ## A server over MCP
 
@@ -67,7 +67,7 @@ To use a Nullius server from an assistant over MCP:
 ## Where to read more
 
 - Every command, one page each: docs/cli/README.md.
-- The terms, such as benchmark, agent, Module, suite, launch, run and trial: docs/concepts.md.
+- {terms}
 - Keys, model providers and every other setting: docs/settings/README.md.
 - Machines and the sandbox: docs/settings/run-hosts.md and docs/settings/sandbox.md.
 - Run options, limits and the spending cap: docs/cli/run.md.
