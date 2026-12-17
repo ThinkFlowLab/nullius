@@ -5,7 +5,7 @@ Nullius runs AI evaluations and opens each score into its evidence. Read this ma
 ## Rules
 
 - {evidence}
-- {spend} A run, a rerun, a replay and a study each do.
+- {spend} A rerun, a replay and a study also do.
 - {rate}
 - Never stop a `nullius serve` that you did not start. It follows the user's runs.
 - In a checkout of the Nullius repository, the installed `nullius` can be another version. Run the source from the repository root: `PYTHONPATH=app python3 -m nullius`.
