@@ -202,8 +202,8 @@ prints the writable folder under the active user catalogue. Work there, then:
     so other Modules compare with it. Models the upstream's code asks
     in the answerer's pipeline (an extraction or summary model; never a
     grader, `score.judge`, nor the `simulator` every agent meets) are the
-    original's `side_models`, sent as the provider names them (`served_as`), never as
-    the reader;
+    original's `side_models`, sent as the provider names them (`served_as`),
+    never as the reader;
   - **a choice a run makes that changes what is measured** (a search, a
     retriever, a top-k, a reading method, a mode, a batch, a model list) is a
     benchmark option (`options` in `standard.json`: `values`, `default`, the
