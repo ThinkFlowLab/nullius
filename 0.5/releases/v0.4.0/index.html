@@ -1,0 +1,5174 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Bring anything. Run it. Prove it. An open-source lab for AI agents.">
+      
+      
+      
+        <link rel="canonical" href="https://thinkflowlab.ai/nullius/docs/0.5/releases/v0.4.0/">
+      
+      
+        <link rel="prev" href="../v0.5.0/">
+      
+      
+        <link rel="next" href="../v0.3.0/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../assets/favicon.png?v=4">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+<title>Nullius - Docs</title>
+
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/fonts.css">
+    
+      <link rel="stylesheet" href="../../assets/site.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+<link rel="home" href="https://thinkflowlab.ai/nullius/">
+<link rel="apple-touch-icon" sizes="180x180" href="../../assets/apple-touch-icon.png?v=4">
+<link rel="mask-icon" href="../../assets/safari-pinned-tab.svg" color="#e8e8e6">
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#contributors" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+          <aside class="md-banner md-banner--warning">
+            <div class="md-banner__inner md-grid md-typeset">
+              
+Not the latest release.
+
+            </div>
+            <script>var el=document.querySelector("[data-md-component=outdated]"),base=new URL("../.."),outdated=__md_get("__outdated",sessionStorage,base);!0===outdated&&el&&(el.hidden=!1)</script>
+          </aside>
+        
+      </div>
+    
+    
+      
+
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="https://thinkflowlab.ai/nullius/" title="nullius" class="md-header__button md-logo" aria-label="nullius" data-md-component="logo">
+      
+  <img src="../../assets/mark.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <a href="https://thinkflowlab.ai/nullius/" class="md-header__title" data-md-component="header-title" aria-label="Nullius home">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            nullius
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              v0.4.0
+            
+          </span>
+        </div>
+      </div>
+    </a>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7a5 5 0 0 1 5 5 5 5 0 0 1-5 5 5 5 0 0 1-5-5 5 5 0 0 1 5-5m0 2a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3m0-7 2.39 3.42C13.65 5.15 12.84 5 12 5s-1.65.15-2.39.42zM3.34 7l4.16-.35A7.2 7.2 0 0 0 5.94 8.5c-.44.74-.69 1.5-.83 2.29zm.02 10 1.76-3.77a7.131 7.131 0 0 0 2.38 4.14zM20.65 7l-1.77 3.79a7.02 7.02 0 0 0-2.38-4.15zm-.01 10-4.14.36c.59-.51 1.12-1.14 1.54-1.86.42-.73.69-1.5.83-2.29zM12 22l-2.41-3.44c.74.27 1.55.44 2.41.44.82 0 1.63-.17 2.37-.44z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="m17.75 4.09-2.53 1.94.91 3.06-2.63-1.81-2.63 1.81.91-3.06-2.53-1.94L12.44 4l1.06-3 1.06 3zm3.5 6.91-1.64 1.25.59 1.98-1.7-1.17-1.7 1.17.59-1.98L15.75 11l2.06-.05L18.5 9l.69 1.95zm-2.28 4.95c.83-.08 1.72 1.1 1.19 1.85-.32.45-.66.87-1.08 1.27C15.17 23 8.84 23 4.94 19.07c-3.91-3.9-3.91-10.24 0-14.14.4-.4.82-.76 1.27-1.08.75-.53 1.93.36 1.85 1.19-.27 2.86.69 5.83 2.89 8.02a9.96 9.96 0 0 0 8.02 2.89m-1.64 2.02a12.08 12.08 0 0 1-7.8-3.47c-2.17-2.19-3.33-5-3.49-7.82-2.81 3.14-2.7 7.96.31 10.98 3.02 3.01 7.84 3.12 10.98.31"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        
+<a href="https://github.com/thinkflowlab/nullius" title="Repository" class="md-source">
+  <div class="md-source__icon md-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg></div>
+  <div class="md-source__repository">thinkflowlab/nullius</div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="https://thinkflowlab.ai/nullius/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    
+    
+      
+  
+  
+  
+  
+    
+    
+      <li class="md-tabs__item">
+        <a href="../.." class="md-tabs__link">
+          
+  
+  
+    
+  
+  Documentation
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+    
+      
+  
+  
+  
+    
+  
+  
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../../standard/" class="md-tabs__link">
+          
+  
+  
+    
+  
+  Reference
+
+        </a>
+      </li>
+    
+  
+
+    
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="https://thinkflowlab.ai/nullius/" title="nullius" class="md-nav__button md-logo" aria-label="nullius" data-md-component="logo">
+      
+  <img src="../../assets/mark.svg" alt="logo">
+
+    </a>
+    nullius
+  </label>
+  
+    <div class="md-nav__source">
+      
+<a href="https://github.com/thinkflowlab/nullius" title="Repository" class="md-source">
+  <div class="md-source__icon md-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg></div>
+  <div class="md-source__repository">thinkflowlab/nullius</div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://thinkflowlab.ai/nullius/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Documentation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../.." class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Get started
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_1" id="__nav_2_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Get started
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Quickstart
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../concepts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Core concepts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_2" id="__nav_2_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run evaluations
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Run evaluations
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../builder/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run builder
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    From another machine
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_3" id="__nav_2_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Understand results
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Understand results
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../judgement/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Judgement
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_4" id="__nav_2_4_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_4_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../benchmarks/supported/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported benchmarks
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_4_1" id="__nav_2_4_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_2_4_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_4_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Supported benchmarks
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/arc-agi-2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ARC-AGI-2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/browsecomp/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    BrowseComp
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/claw-eval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claw-Eval
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/clawmark/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ClawMark
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/gaia/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GAIA
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/gpqa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GPQA
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/gsm8k/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    GSM8K
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/healthagentbench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HealthAgentBench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/humaneval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    HumanEval
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/locomo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LoCoMo
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/longmemeval/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LongMemEval
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/medagentbench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MedAgentBench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/mypcbench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    MyPCBench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/open-telco/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Open Telco
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/osworld1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/osworld2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/past-bench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    PAST-Bench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/pi-bench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pi-Bench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/simpleqa/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SimpleQA
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/swe-bench-multilingual/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SWE-bench Multilingual
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/swe-bench-pro/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SWE-bench Pro
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/swe-bench-verified/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SWE-bench Verified
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/tau3-bench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    τ³-bench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/terminal-bench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terminal-Bench 2.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/terminal-bench-pro/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terminal-Bench Pro
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/triggerbench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    TriggerBench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/vitabench/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    VitaBench
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/webarena-infinity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebArena-Infinity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/supported/webvoyager/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    WebVoyager
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/add-manually/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add manually
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/add-with-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add with an assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/suites/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Suites
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/osworld1-machine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld1 machine setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/osworld2-machine/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld2 machine setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../benchmarks/osworld2-results/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OSWorld2 results
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_5" id="__nav_2_5_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Agents
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_5_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Agents
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_5_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../agents/supported/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported agents
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_5_1" id="__nav_2_5_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_2_5_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_5_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Supported agents
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/claude-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Claude Code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/codex/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Codex
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/digitalmate/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DigitalMate
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/goose/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Goose
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/hermes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hermes
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/jiuwenswarm/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    JiuwenSwarm
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/kilo-code/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Kilo Code
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/mini-swe-agent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    mini-swe-agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/openclaw/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenClaw
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/opencode/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OpenCode
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/pi/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pi
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/swe-agent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SWE-agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/supported/terminus-2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Terminus 2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/add-manually/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add manually
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/add-with-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add with an assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../agents/swe-agent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    SWE-agent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6" >
+        
+          
+          <label class="md-nav__link" for="__nav_2_6" id="__nav_2_6_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Modules
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_6_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Modules
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_6_1" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../modules/supported/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Supported Modules
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_6_1" id="__nav_2_6_1_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="3" aria-labelledby="__nav_2_6_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_6_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Supported Modules
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../modules/supported/mem0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Mem0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../modules/add-manually/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add manually
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../modules/add-with-assistant/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Add with an assistant
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_7" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../cli/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    CLI
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_7" id="__nav_2_7_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_7">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    CLI
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/read-jobs/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Read jobs
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/flags/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Task flags
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/definitions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Definitions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/run/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run a benchmark
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/prove/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Prove a benchmark
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/conform/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Conform an agent or a Module
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/fidelity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Fidelity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/replay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Replay a model call
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/shard-and-merge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Shard and merge
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/task-sets/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Task sets
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/rerun/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Run tasks again
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/pages/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pages from a shell
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../cli/exit-codes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Exit codes and output
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2_8" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../settings/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Settings
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+              
+              <label class="md-nav__link " for="__nav_2_8" id="__nav_2_8_label" tabindex="0">
+                <span class="md-nav__icon md-icon"></span>
+              </label>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_2_8_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2_8">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Settings
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/model-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/decision/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Decision provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/llm-judge/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    LLM judge provider
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/agent-keys/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Custom keys
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/model-prices/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Model prices
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/run-hosts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hosts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/data-providers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Data providers
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/sandbox/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Sandbox
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../settings/other/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Other
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_1" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_1" id="__nav_3_1_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Interfaces
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_1_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_1">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Interfaces
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../standard/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The standard
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../ports/agent-computer-v1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The computer port
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+          
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_2" >
+        
+          
+          <div class="md-nav__link md-nav__container">
+            <a href="../../examples/new-benchmark/" class="md-nav__link ">
+              
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Examples
+  
+
+    
+  </span>
+  
+  
+
+            </a>
+            
+          </div>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Examples
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_3" id="__nav_3_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Internals
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Internals
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../how-it-works/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_3_4" id="__nav_3_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metrics
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Metrics
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../field-guide/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Metric field guide
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+      
+        
+          
+          
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3_5" id="__nav_3_5_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Release notes
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_3_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_3_5">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Release notes
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v0.5.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.5.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.4.0
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.4.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#contributors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contributors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#install" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whats-changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's Changed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#new-contributors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        New Contributors
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v0.3.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.3.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v0.2.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.2.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v0.1.1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v0.1.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.0
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v0.1.0rc2/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.0rc2
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../v0.1.0rc1/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    v0.1.0rc1
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#contributors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contributors
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#install" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Install
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#whats-changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What's Changed
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#new-contributors" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        New Contributors
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+
+<div class="doc-context">Release notes</div>
+
+
+                  
+
+
+  
+    <a href="https://github.com/thinkflowlab/nullius/edit/main/docs/releases/v0.4.0.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+  <h1>v0.4.0</h1>
+
+<p><strong>v0.4.0 · Suites, a Leaderboard from task labels, new agents and benchmarks</strong></p>
+<ul>
+<li><strong>Upgrading.</strong> Stop every web UI on a profile before upgrading: runs, workspaces and judgements now change under one profile lock, which an older web UI does not take.</li>
+<li><strong>Suites.</strong> A fixed selection of tasks from several benchmarks, run as one launch from the builder or the command line. The Coverage suite: 300 tasks covering each Leaderboard axis. The Leaderboard can be scoped to a suite.</li>
+<li><strong>Leaderboard.</strong> Scores come from task labels (<code>labels.json</code>), compared on the tasks rows share, with axes defined for 2026-12. Saved Scoring weights stop counting: <code>scoring.json</code> is no longer read and is kept where it is. <code>task_parts</code> in a benchmark definition no longer has an effect: <code>nullius standard check</code> warns, the definition still loads. <code>/api/leaderboard/comparison</code> is gone: choose versions with <code>hide_version</code> on <code>/api/leaderboard</code>.</li>
+<li><strong>Leaderboard scoring function.</strong> In the page's <em>Scoring</em> dialog: <em>Counts</em>, the default, <em>Weight vector</em>, one weight per axis for Overall, or <em>Weight matrix</em>, one weight per benchmark and axis; <code>--function counts|vector|matrix</code> on the command. Compare a profile with the best of each axis. Agents never run are hidden by default. <code>/label-benchmark</code> proposes a benchmark's labels.</li>
+<li><strong>Agents.</strong> Claude Code, HERMES, Kilo Code, OpenClaw and Pi; newer Codex and Goose. An agent can run through its own CLI beside ACP; conformance kit results are scores, not a gate.</li>
+<li><strong>Benchmarks.</strong> ARC-AGI-2, BrowseComp, ClawMark, Claw-Eval, GPQA, HealthAgentBench, MedAgentBench, MyPCBench, PAST-Bench, Pi-Bench, SimpleQA, SWE-bench Multilingual, SWE-bench Pro, Terminal-Bench Pro, TriggerBench, VitaBench, WebArena-Infinity and WebVoyager. Mem0 observation-date as an experiment version.</li>
+<li><strong>Runs.</strong> Run tasks of an ended job again in it; start a planned run with some of its tasks; send recorded model calls again under a spending cap. A benchmark can turn every agent's web tools off, and a network tier holds a run's units to what it allows.</li>
+<li><strong>Models.</strong> A Google provider, with Gemini's own API in the relay. A provider per role for the judge and the user simulator. Each model call timed (TTFT, TPOT); usage and cost by role; a key its provider refuses is named before the first unit.</li>
+<li><strong>Flawed tasks.</strong> <code>/flag-tasks</code> is now <code>/find-flawed-tasks</code>; <code>/fix-flawed-tasks</code> repairs flagged tasks into a new dataset version.</li>
+<li><strong>Results.</strong> A job's cost over its last tries, beside the cost of all tries. A scored trial drawn by its score: full, partial or zero.</li>
+<li><strong>Delete.</strong> A launch or a workspace goes in one move into <code>.deleting/</code>, refused while a run of it, a copy back or a rerun is going; a Delete cut short is finished at the next start.</li>
+<li><strong>Trace.</strong> The trial page's trace and overview reworked. <em>Save this view</em> is gone: <em>Download</em> exports the filtered view. Views saved before stay in <code>agent/</code>; the trial page no longer opens them (<code>?trace=</code>).</li>
+<li><strong>Interface.</strong> Onboarding reworked for today's app; pages load faster. Documentation published for main and each release, with a version picker.</li>
+</ul>
+<h2 id="contributors">Contributors<a class="headerlink" href="#contributors" title="Permanent link">&para;</a></h2>
+<p>Thank you to everyone who built this release:
+@aitianshi, @AyushPaul26, @harenome, @nlossing, @opPO333, @pierreleca, @yiannislamprou and @zy95-12.</p>
+<h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
+<p>Install the latest version with <a href="https://docs.astral.sh/uv/">uv</a> and Python 3.12+:</p>
+<div class="language-bash highlight"><pre><span></span><code><span class="nb">uv</span><span class="w"> </span>tool<span class="w"> </span>install<span class="w"> </span>nullius-eval
+nullius<span class="w"> </span>serve
+</code></pre></div>
+<p>For an existing unpinned installation, run <code>uv tool upgrade nullius-eval</code>.
+Open <a href="http://127.0.0.1:5057">http://127.0.0.1:5057</a>.</p>
+<details>
+<summary>Full changelog</summary>
+<h2 id="whats-changed">What's Changed<a class="headerlink" href="#whats-changed" title="Permanent link">&para;</a></h2>
+<ul>
+<li>fix(execution): reject run names ending in a newline by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/505">#505</a></li>
+<li>fix(web): report dropped datasets and isolate server sessions by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/512">#512</a></li>
+<li>fix(catalogue): an option's example only beside a default that is a word by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/501">#501</a></li>
+<li>fix(catalogue): benchmark pages say controls check each task's environment and scorer by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/502">#502</a></li>
+<li>fix(standard): an official model a provider lists under another name; gpt-4.1 on OpenRouter by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/500">#500</a></li>
+<li>feat(standard): send recorded model calls again under a spending cap, and compare them by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/344">#344</a></li>
+<li>feat(catalogue): add VitaBench on the standard, and grey out Like the paper when its judge is retired by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/442">#442</a></li>
+<li>docs(standard): shorten the option example's line, marked optional by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/518">#518</a></li>
+<li>feat(catalogue): add MedAgentBench, on Harbor and the Nullius standard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/499">#499</a></li>
+<li>fix(standard): give a proof's driver the files its options need by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/498">#498</a></li>
+<li>feat(catalogue): add Claude Code through its ACP adapter by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/511">#511</a></li>
+<li>fix(standard): --reasoning off sends no reasoning field outside OpenRouter by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/519">#519</a></li>
+<li>fix(catalogue): let an OSWorld1 step with no screenshot go on to the evaluation by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/517">#517</a></li>
+<li>feat(web): let a run started over the API name the workspace its jobs go into by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/514">#514</a></li>
+<li>fix(standard): count and book a call over a price's prompt size at that size's rates by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/504">#504</a></li>
+<li>fix(standard): give a control's setup the benchmark's setup limit, as an agent's by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/520">#520</a></li>
+<li>feat(standard): a benchmark can run every agent with its web tools off by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/521">#521</a></li>
+<li>feat(catalogue): add HealthAgentBench, on Harbor and the Nullius standard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/507">#507</a></li>
+<li>fix(runs): list a launch on the Runs page only over the folder its run writes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/485">#485</a></li>
+<li>docs(catalogue): call a capability a Module in pages, docs, commands and skills by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/508">#508</a></li>
+<li>refactor(catalogue): name the capability kind module in code, folders and commands by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/510">#510</a></li>
+<li>fix(standard): select questions within conversation task sets by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/532">#532</a></li>
+<li>docs(catalogue): drop the X-ray verifier's network from HealthAgentBench's limitations by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/540">#540</a></li>
+<li>feat(standard): run tasks of an ended job again in it, and start a planned run with some of its tasks by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/354">#354</a></li>
+<li>fix(builder): give the experiment judge a reasoning select and LoCoMo one Retrieval option by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/531">#531</a></li>
+<li>feat(catalogue): add Mem0 observation-date, an experiment version that dates facts by their session by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/536">#536</a></li>
+<li>feat(catalogue): turn JiuwenSwarm's web tools off for a benchmark that requires it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/534">#534</a></li>
+<li>feat(runs): read a standard trial's raw unit id by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/542">#542</a></li>
+<li>feat(compare): read task labels and score each axis over its labelled tasks by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/548">#548</a></li>
+<li>fix(compare): match standard tasks by their exact identity in Compare, feasibility and flags by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/549">#549</a></li>
+<li>fix(runs): say no runs match when a search or filter leaves none by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/556">#556</a></li>
+<li>fix(runs): count a trial's score.json in its cache signature by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/557">#557</a></li>
+<li>fix(web): centre the Add to catalogue dialog in the window by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/558">#558</a></li>
+<li>fix(execution): refuse a run whose first record cannot be saved by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/559">#559</a></li>
+<li>fix(standard): write a trial's files whole by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/560">#560</a></li>
+<li>fix(settings): bring a chosen section into view in a narrow window by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/561">#561</a></li>
+<li>fix(settings): close the Add host panel before Settings on Escape or Close by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/562">#562</a></li>
+<li>fix(web): name every action of First steps' free check run by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/563">#563</a></li>
+<li>fix(web): keep each guided tour stop on screen, and Tab and Escape in it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/564">#564</a></li>
+<li>fix(runs): colour a control's verdict the same on Runs and its job page by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/565">#565</a></li>
+<li>fix(standard): read the spending cap's ledger again, and fail a run whose ledger stays unreadable by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/566">#566</a></li>
+<li>fix(builder): make its segmented controls answer the arrows, one tab stop each by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/567">#567</a></li>
+<li>fix(builder): show its messages as shared toasts, stacked instead of overlapping by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/568">#568</a></li>
+<li>fix(settings): keep a price's output limit, and its listed tiers when no tier field is sent by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/546">#546</a></li>
+<li>fix(runs): read a job trial by trial only while the run of its own folder goes on by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/572">#572</a></li>
+<li>fix(runs): count a trial's parts.json and gateway.log in its cache signature by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/573">#573</a></li>
+<li>fix(web): keep the Runs search and outcome and the Benchmarks search in the address by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/577">#577</a></li>
+<li>fix(compare): give nullius compare the page's Exclude and its Mean over planned by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/575">#575</a></li>
+<li>fix(traces): keep keyboard focus on the open step's control just pressed by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/576">#576</a></li>
+<li>fix(builder): make the tiles of its radio groups answer the arrows, one tab stop each by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/578">#578</a></li>
+<li>fix(settings): close a host row's panel before Settings on Escape by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/579">#579</a></li>
+<li>fix(web): fit the Add to catalogue dialog in a 1280 × 900 window by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/580">#580</a></li>
+<li>fix(compare): show a measured 0 as 0, and no Broke tests count where the benchmark cannot tell by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/574">#574</a></li>
+<li>feat(compare): add the label-benchmark skill, propose a benchmark's Leaderboard labels for a person to accept by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/587">#587</a></li>
+<li>fix(runs): keep a task flag on the exact task and version it was made for by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/585">#585</a></li>
+<li>feat(catalogue): label τ³-bench's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/606">#606</a></li>
+<li>fix(compare): keep task ids out of labels only for gated, unshareable or personal data by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/608">#608</a></li>
+<li>feat(compare): read the Leaderboard from task labels and remove the Scoring weights by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/609">#609</a></li>
+<li>feat(catalogue): label GAIA's validation set Reasoning and Retrieval for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/610">#610</a></li>
+<li>fix(runs): open a Runs page link's own job, run and recipe whichever workspace is open by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/584">#584</a></li>
+<li>fix(compare): keep chart labels inside the panel, apart and on every gridline by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/602">#602</a></li>
+<li>fix(runs): list two runs of one job name as two launches, each deleting its own folder by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/583">#583</a></li>
+<li>fix(builder): list each step chosen at Review when a Nullius recipe has an error by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/603">#603</a></li>
+<li>feat(catalogue): label Terminal-Bench's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/612">#612</a></li>
+<li>fix(compare): name an end-state test script as an Execution field in /label-benchmark by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/613">#613</a></li>
+<li>feat(catalogue): label HumanEval's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/614">#614</a></li>
+<li>feat(catalogue): label SWE-bench Verified's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/615">#615</a></li>
+<li>fix(compare): label datasets that differ only in context size once in /label-benchmark by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/616">#616</a></li>
+<li>feat(catalogue): label VitaBench's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/621">#621</a></li>
+<li>fix(compare): label the same tasks in another language alike in /label-benchmark by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/622">#622</a></li>
+<li>feat(catalogue): label LongMemEval's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/623">#623</a></li>
+<li>fix(standard): record no cap stop for a run whose ledger cannot be read, and refuse a re-run while its spend is unknown by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/605">#605</a></li>
+<li>feat(compare): add scoring functions to the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/624">#624</a></li>
+<li>feat(compare): label one new or changed axis with /label-benchmark --axis by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/627">#627</a></li>
+<li>feat(catalogue): label OSWorld1's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/631">#631</a></li>
+<li>feat(catalogue): label LoCoMo's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/633">#633</a></li>
+<li>feat(compare): compare a Leaderboard profile with the best of each axis by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/626">#626</a></li>
+<li>fix(compare): draw a Leaderboard comparison the same way whatever it compares with by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/640">#640</a></li>
+<li>fix(catalogue): keep a bundled entry's proofs apart instead of copying the entry by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/643">#643</a></li>
+<li>refactor(compare): keep the Leaderboard axis definitions in the app by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/649">#649</a></li>
+<li>feat(compare): show what a Leaderboard axis is by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/653">#653</a></li>
+<li>fix(web): wrap names and expose full clamped text by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/651">#651</a></li>
+<li>fix(web): apply approved interface wording by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/650">#650</a></li>
+<li>fix(execution): send a benchmark's agents.json to a host by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/607">#607</a></li>
+<li>feat(catalogue): label GSM8K's tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/636">#636</a></li>
+<li>feat(standard): name tasks in labels whose ids the upstream publishes while their data stays unshared by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/637">#637</a></li>
+<li>feat(catalogue): label HealthAgentBench's tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/625">#625</a></li>
+<li>feat(catalogue): label MedAgentBench's tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/634">#634</a></li>
+<li>feat(catalogue): integrate MyPCBench by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/535">#535</a></li>
+<li>feat(catalogue): add TriggerBench by @yiannislamprou in <a href="https://github.com/ThinkFlowLab/nullius/pull/533">#533</a></li>
+<li>feat(catalogue): label OSWorld2's tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/657">#657</a></li>
+<li>feat(catalogue): label MyPCBench's tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/658">#658</a></li>
+<li>fix(builder): name Web tools' values On and Off by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/660">#660</a></li>
+<li>feat(catalogue): add ClawMark, run as its own OpenClaw by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/664">#664</a></li>
+<li>feat(catalogue): label TriggerBench's tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/682">#682</a></li>
+<li>feat(catalogue): label Open Telco's tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/697">#697</a></li>
+<li>feat(standard): a provider per role for the judge and user simulator by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/611">#611</a></li>
+<li>fix(builder): start a standard recipe on a provider that is set and serves its participants by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/675">#675</a></li>
+<li>feat(standard): tell a benchmark's driver the run's provider by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/670">#670</a></li>
+<li>fix(builder): grey a provider that cannot serve the recipe by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/539">#539</a></li>
+<li>feat(catalogue): add Claw-Eval on the Nullius standard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/537">#537</a></li>
+<li>feat(catalogue): add PAST-Bench's and Pi-Bench's Original setups by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/571">#571</a></li>
+<li>feat(catalogue): refresh JiuwenSwarm 0.2.9 evidence by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/665">#665</a></li>
+<li>feat(catalogue): add Codex 2.12.1 and native tool-list refresh by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/669">#669</a></li>
+<li>fix(catalogue): name a dataset's own source on its page by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/693">#693</a></li>
+<li>feat(catalogue): add HERMES v0.23.5 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/666">#666</a></li>
+<li>feat(catalogue): add Pi through pi-acp 0.0.35 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/678">#678</a></li>
+<li>feat(catalogue): add OpenClaw native ACP import by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/676">#676</a></li>
+<li>feat(catalogue): add Kilo Code 7.8.40 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/680">#680</a></li>
+<li>feat(catalogue): add Claude Code 2.1.333 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/668">#668</a></li>
+<li>feat(catalogue): add GPQA by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/695">#695</a></li>
+<li>feat(catalogue): add SimpleQA by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/694">#694</a></li>
+<li>feat(catalogue): add Goose 1.61.1 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/679">#679</a></li>
+<li>feat(catalogue): label ClawMark tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/713">#713</a></li>
+<li>feat(catalogue): label Claw-Eval tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/714">#714</a></li>
+<li>feat(catalogue): label PAST-Bench tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/715">#715</a></li>
+<li>feat(catalogue): label Pi-Bench tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/716">#716</a></li>
+<li>feat(catalogue): add BrowseComp by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/696">#696</a></li>
+<li>feat(catalogue): add SWE-bench Multilingual by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/698">#698</a></li>
+<li>feat(catalogue): add SWE-bench Pro by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/699">#699</a></li>
+<li>feat(catalogue): add Terminal-Bench Pro by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/700">#700</a></li>
+<li>feat(catalogue): add ARC-AGI-2 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/701">#701</a></li>
+<li>fix(runs): count each task of a job once on its units line when it is run again by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/712">#712</a></li>
+<li>feat(runs): count a job's cost over its last tries and show the cost of all tries beside it by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/620">#620</a></li>
+<li>fix(execution): scope job stages and counts to their own progress by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/629">#629</a></li>
+<li>feat(catalogue): label BrowseComp without redistributing tasks by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/727">#727</a></li>
+<li>fix(standard): count recovered shard spend when merging jobs by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/630">#630</a></li>
+<li>feat(catalogue): label ARC-AGI-2 test inputs for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/728">#728</a></li>
+<li>feat(catalogue): label SWE-bench Multilingual tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/729">#729</a></li>
+<li>fix(standard): show retained bookings in run spending summaries by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/628">#628</a></li>
+<li>feat(catalogue): label Terminal-Bench Pro tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/731">#731</a></li>
+<li>fix(ci): clear closed pr labels and report slow tests by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/730">#730</a></li>
+<li>feat(catalogue): label SWE-bench Pro tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/743">#743</a></li>
+<li>fix(catalogue): handle patch encodings and discard stale check rewards by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/732">#732</a></li>
+<li>fix(standard): settle background Responses calls on polling by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/733">#733</a></li>
+<li>fix(web): replace control glyphs with sprite icons by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/632">#632</a></li>
+<li>fix(standard): preserve container check fidelity by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/734">#734</a></li>
+<li>fix(standard): preserve Original configurations across providers and results by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/736">#736</a></li>
+<li>fix(catalogue): restore Harbor Hub reads and citation punctuation by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/737">#737</a></li>
+<li>fix(settings): derive token expiry from its creation time by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/738">#738</a></li>
+<li>fix(catalogue): preserve benchmark agent configurations and root permissions by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/735">#735</a></li>
+<li>feat(standard): add grouped score attempts and selected proofs by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/739">#739</a></li>
+<li>fix(builder): include OpenRouter decision models by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/744">#744</a></li>
+<li>feat(catalogue): label SimpleQA tasks for the Leaderboard by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/745">#745</a></li>
+<li>feat(runs): add fix-flawed-tasks, rename flag-tasks to find-flawed-tasks by @yiannislamprou in <a href="https://github.com/ThinkFlowLab/nullius/pull/747">#747</a></li>
+<li>perf(web): reduce page loading and conversation search costs by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/749">#749</a></li>
+<li>fix(web): refine catalogue, settings and run interfaces by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/750">#750</a></li>
+<li>feat(compare): give Leaderboard Scoring an icon and a table per kind of selection by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/654">#654</a></li>
+<li>fix(compare): open a radar's card next to the node it explains by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/753">#753</a></li>
+<li>fix(runs): version the workspace's job index and lock its writes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/645">#645</a></li>
+<li>fix(runs): version workspace.json, keep its open state apart and lock its saves by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/646">#646</a></li>
+<li>fix(runs): close two timing windows in the job index and proof saves by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/757">#757</a></li>
+<li>feat(web): apply Leaderboard Scoring changes together by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/762">#762</a></li>
+<li>fix(runs): keep pre-import conversions through rename and let them be unlinked by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/763">#763</a></li>
+<li>fix(execution): keep a run's plan and scripts out of its live record by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/771">#771</a></li>
+<li>fix(runs): open a job of several agents by its folder name by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/774">#774</a></li>
+<li>perf(compare): reuse the Leaderboard's pass rates across scoring changes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/775">#775</a></li>
+<li>fix(execution): keep a run's record until its folder is gone by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/779">#779</a></li>
+<li>feat(compare): count a task once when two lists hold it under different ids by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/780">#780</a></li>
+<li>feat(catalogue): map MedAgentBench v1's tasks onto v2 by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/785">#785</a></li>
+<li>feat(catalogue): map GSM8K Platinum onto test by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/786">#786</a></li>
+<li>feat(catalogue): map HealthAgentBench's category lists onto full by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/787">#787</a></li>
+<li>fix(runs): free a run's name its killed launch left without run.json by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/788">#788</a></li>
+<li>fix(compare): keep a mapped dataset's own label rules in /label-benchmark by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/789">#789</a></li>
+<li>feat(catalogue): map Open Telco's lite lists onto their full lists by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/790">#790</a></li>
+<li>fix(runs): keep a job's folder name when its root ends with a slash by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/793">#793</a></li>
+<li>fix(runs): say a trial once after a crash between its line and the record by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/797">#797</a></li>
+<li>fix(runs): keep a parse during a rename from recreating the old workspace folder by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/800">#800</a></li>
+<li>fix(runs): open the folder a root reaches through a link and <code>..</code> by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/804">#804</a></li>
+<li>fix(execution): refuse a rerun of a run being deleted by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/805">#805</a></li>
+<li>fix(execution): keep a run that ends during delete from writing its record again by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/811">#811</a></li>
+<li>fix(judge): move judgements kept under a job's identity from before #793 when asked by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/815">#815</a></li>
+<li>fix(runs): remove a whole-file write's temp file in its folder after a rename by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/816">#816</a></li>
+<li>docs(runs): state the supported concurrency and failure model by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/810">#810</a></li>
+<li>fix(execution): start a rerun only once its record is saved by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/819">#819</a></li>
+<li>fix(execution): start every run of a launch or none after a restart by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/820">#820</a></li>
+<li>fix(runs): remove the workspace roots a refused launch added by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/822">#822</a></li>
+<li>fix(execution): say why a delete keeps judgements and list a workspace whose roots are no paths by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/821">#821</a></li>
+<li>fix(execution): record a step error during a stop as stopped by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/829">#829</a></li>
+<li>fix(settings): save settings under a lock so two saves keep both edits by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/830">#830</a></li>
+<li>fix(standard): lock a benchmark's task sets while one is created, renamed or deleted by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/832">#832</a></li>
+<li>fix(execution): check a launch restored before it started as a fresh one by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/833">#833</a></li>
+<li>fix(judge): mark each verdict this version saves so move never copies a current one by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/835">#835</a></li>
+<li>fix(catalogue): give the osworld2 proxy's start only the time left, up to its last call by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/839">#839</a></li>
+<li>fix(runs): keep a job's question selection in a task set saved from its page by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/840">#840</a></li>
+<li>feat(catalogue): label GPQA's tasks for the Leaderboard by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/841">#841</a></li>
+<li>fix(standard): keep a provider's reason from error.metadata.raw in a call's error by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/938">#938</a></li>
+<li>fix(runs): show a run's own state when it ended before writing its job by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/937">#937</a></li>
+<li>fix(web): show a benchmark's Task sets only when it has one, New task set in its head by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/955">#955</a></li>
+<li>fix(standard): count the computer kit's late look by what its picture shows by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/956">#956</a></li>
+<li>fix(runs): show a dash, not 0/N, under Solved for a launch row with no job by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/950">#950</a></li>
+<li>fix(execution): keep a run whole when a sticky runs folder refuses its removal by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/949">#949</a></li>
+<li>perf(settings): read the standard catalogue once, not once per benchmark by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/957">#957</a></li>
+<li>fix(runs): show the run's error on its page when its job ended in the run's state by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/963">#963</a></li>
+<li>feat(catalogue): add WebVoyager by @opPO333 in <a href="https://github.com/ThinkFlowLab/nullius/pull/806">#806</a></li>
+<li>fix(runs): pick a launch table's columns by its own width, not the window's by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/974">#974</a></li>
+<li>fix(standard): let a benchmark's own agent declare the API it speaks by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/977">#977</a></li>
+<li>fix(runs): drop the name link of a row not in this workspace by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/972">#972</a></li>
+<li>fix(standard): stop what keeps a driver's or Module's stdout open when it is closed by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/976">#976</a></li>
+<li>fix(settings): wrap a long settings path in its notice instead of scrolling sideways by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/980">#980</a></li>
+<li>fix(runs): say refused on the page of a run refused before its first unit by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/964">#964</a></li>
+<li>fix(runs): end a run's open page as a reload draws it, after a pause or its Stop by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/984">#984</a></li>
+<li>fix(standard): fail a request at once on a reply line that is not UTF-8 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/983">#983</a></li>
+<li>fix(standard): tell a driver each request's deadline by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/985">#985</a></li>
+<li>feat(site): publish the docs of main and each release, with a version picker by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/986">#986</a></li>
+<li>fix(standard): read a chunked request body in the relay by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/990">#990</a></li>
+<li>fix(standard): refuse merging shards run with a different judge, agent options or limits by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/994">#994</a></li>
+<li>fix(standard): record a call still in flight when a unit's relay stops by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/996">#996</a></li>
+<li>fix(standard): record and settle a streamed call whose caller resets before its reply by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/997">#997</a></li>
+<li>fix(standard): label a setup driver's model doors with their job so sweep removes them by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1001">#1001</a></li>
+<li>fix(standard): send preflight's agent request with the run's own key header by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1000">#1000</a></li>
+<li>fix(standard): end an MCP listener's accept thread and its servers' children on stop by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1005">#1005</a></li>
+<li>fix(standard): never send a call twice when its kept connection drops after it went out by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1010">#1010</a></li>
+<li>fix(standard): keep a trial's links to folders when merging shards by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1006">#1006</a></li>
+<li>fix(standard): release an own image whose pull or box start failed by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1009">#1009</a></li>
+<li>fix(standard): merge the shards of a --repeat launch by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1011">#1011</a></li>
+<li>fix(standard): fail the unit whose reward is not a number, not the whole run by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1014">#1014</a></li>
+<li>fix(standard): move a trial's workspace and home aside when a run reuses its job name by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1015">#1015</a></li>
+<li>fix(standard): cut the relay's key out of an error before the agent or the record reads it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1016">#1016</a></li>
+<li>fix(standard): give the agent's public web proxy its own name beside a step's by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1020">#1020</a></li>
+<li>fix(standard): refuse the machine's own addresses in the public web proxy by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1018">#1018</a></li>
+<li>fix(standard): score a command agent whose stdout is not UTF-8 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1024">#1024</a></li>
+<li>fix(standard): settle a streamed Responses call that ends before a terminal response by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1022">#1022</a></li>
+<li>fix(standard): set aside the earlier run's trials and feed when a run reuses its job name by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1029">#1029</a></li>
+<li>fix(standard): answer 400 to a relay request of the wrong shape instead of dropping it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1032">#1032</a></li>
+<li>fix(standard): close a driver or Module on a stdout line that is not a reply by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1034">#1034</a></li>
+<li>fix(standard): label a driver's check container with its job so sweep removes it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1030">#1030</a></li>
+<li>fix(runs): count a workspace's runs alike on its pages and in nullius workspace list by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1038">#1038</a></li>
+<li>fix(standard): offer Prove its ports and Run control checks only the providers their commands accept by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1040">#1040</a></li>
+<li>fix(builder): say a provider that cannot serve the recipe once on the Model step by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1042">#1042</a></li>
+<li>fix(standard): after a killed re-run, run its lost trial again and end its live board by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1043">#1043</a></li>
+<li>fix(standard): skip an agent's ACP message in the wrong shape instead of failing its trial by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/991">#991</a></li>
+<li>feat(standard): relay Gemini's own API, with a Google provider by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/936">#936</a></li>
+<li>fix(catalogue): start WebVoyager's Chrome without its sandbox where the machine gives it none by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1049">#1049</a></li>
+<li>fix(runs): pass over a root or job folder that cannot be searched, and name the root by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1050">#1050</a></li>
+<li>fix(runs): a control trial ended by Stop is unscored, not a setup failure by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1051">#1051</a></li>
+<li>fix(runs): a launch head takes its benchmark's word from any of its jobs by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1052">#1052</a></li>
+<li>perf(standard): read an ACP agent's stdout through a buffer, not a byte per call by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1054">#1054</a></li>
+<li>feat(compare): give /label-benchmark's decision models each task's benchmark and setup by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/845">#845</a></li>
+<li>fix(standard): past descriptor 1023, reuse a kept connection and keep a waiting call by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1065">#1065</a></li>
+<li>fix(execution): keep a run stopping until its host answers the Stop by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1067">#1067</a></li>
+<li>fix(standard): a stopping relay cuts off a closing reply and a call still connecting, as its own cut by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1066">#1066</a></li>
+<li>fix(execution): a host run whose job did not come back fails, and Copy back fetches it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1063">#1063</a></li>
+<li>fix(traces): select the span an address names once the page's scripts have loaded by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/925">#925</a></li>
+<li>fix(web): draw faint text under a page's title in the faint colour by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/933">#933</a></li>
+<li>fix(standard): count reasoning tokens a provider reports apart from the completion as output by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/928">#928</a></li>
+<li>fix(standard): set aside a reused job name's earlier result, and let rerun finish a killed run by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1073">#1073</a></li>
+<li>fix(web): change a span duration's unit where its figure would round to a thousand by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/926">#926</a></li>
+<li>fix(standard): keep the caller's other reasoning fields when a run sets the level by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/927">#927</a></li>
+<li>fix(standard): cut a streamed reply into events at its line ends alone by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/929">#929</a></li>
+<li>fix(execution): pack the runner snapshot when a catalogue entry names a file its folder lacks by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/930">#930</a></li>
+<li>fix(traces): show no Model usage panel, and no Prompt growth section, for a trial that recorded none by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/932">#932</a></li>
+<li>fix(runs): keep a job page's open card inside the window by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/935">#935</a></li>
+<li>fix(runs): never wait on a pipe in place of a job's file by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/959">#959</a></li>
+<li>fix(standard): say why an entry's definition is refused when a run names it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/961">#961</a></li>
+<li>fix(standard): keep a call's record and its answer when a reply's shape is one no API gives by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/967">#967</a></li>
+<li>fix(standard): queue 128 calls arriving at a relay at once, not 5 by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/973">#973</a></li>
+<li>fix(builder): open New run like this on a standard job as the standard's recipe of what it recorded by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1059">#1059</a></li>
+<li>fix(standard): hold a container run's job name on the machine, and clear what a killed run left by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1056">#1056</a></li>
+<li>fix(runs): read a count or a cost that is no number as absent, in a provider's usage and a job's files by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/931">#931</a></li>
+<li>fix(runs): a killed re-run's trial counts as cancelled on the live board, not as its earlier try by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1071">#1071</a></li>
+<li>feat(compare): leaderboard axis definitions 2026-12 by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/846">#846</a></li>
+<li>fix(standard): reuse a runner snapshot an agent's Python wrote bytecode into by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1085">#1085</a></li>
+<li>fix(runs): a start waits out the job page's lock probe instead of being refused by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1079">#1079</a></li>
+<li>fix(standard): report an agent or driver that exits while a child holds its stdout by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1080">#1080</a></li>
+<li>fix(standard): cut the relay's key out of an error before the record cuts it short by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1089">#1089</a></li>
+<li>fix(standard): never reuse a provider connection idle past a minute, and release a call never written whole by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1087">#1087</a></li>
+<li>feat(catalogue): label GPQA Natural sciences for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/860">#860</a></li>
+<li>feat(catalogue): label BrowseComp Retrieval for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/861">#861</a></li>
+<li>feat(catalogue): label ARC-AGI-2 for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/866">#866</a></li>
+<li>feat(catalogue): label HumanEval for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/867">#867</a></li>
+<li>feat(catalogue): label Terminal-Bench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/868">#868</a></li>
+<li>feat(catalogue): label Terminal-Bench Pro for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/869">#869</a></li>
+<li>feat(catalogue): label SWE-bench Multilingual for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/882">#882</a></li>
+<li>feat(catalogue): label τ³-bench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/883">#883</a></li>
+<li>feat(catalogue): label GSM8K for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/884">#884</a></li>
+<li>feat(catalogue): label MedAgentBench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/886">#886</a></li>
+<li>feat(catalogue): label OSWorld2 for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/893">#893</a></li>
+<li>feat(catalogue): label SWE-bench Verified for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/894">#894</a></li>
+<li>feat(catalogue): label SWE-bench Pro for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/895">#895</a></li>
+<li>feat(catalogue): label OSWorld1 for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/896">#896</a></li>
+<li>feat(catalogue): label MyPCBench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/897">#897</a></li>
+<li>feat(catalogue): label TriggerBench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/898">#898</a></li>
+<li>feat(catalogue): label Pi-Bench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/902">#902</a></li>
+<li>feat(catalogue): label VitaBench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/903">#903</a></li>
+<li>feat(catalogue): label SimpleQA for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/904">#904</a></li>
+<li>feat(catalogue): label PAST-Bench for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/905">#905</a></li>
+<li>feat(catalogue): label ClawMark for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/906">#906</a></li>
+<li>feat(catalogue): label Claw-Eval for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/907">#907</a></li>
+<li>feat(catalogue): label LongMemEval for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/908">#908</a></li>
+<li>feat(catalogue): keep GAIA's dataset labels under the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/909">#909</a></li>
+<li>feat(catalogue): relabel HealthAgentBench under the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/910">#910</a></li>
+<li>feat(catalogue): relabel Open Telco under the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/912">#912</a></li>
+<li>feat(catalogue): label WebVoyager for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1069">#1069</a></li>
+<li>fix(standard): end a request an agent or driver does not read at its time limit or Stop by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1088">#1088</a></li>
+<li>fix(standard): a conversation's last allowed turn is not timed by the user's reply after it by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1093">#1093</a></li>
+<li>fix(execution): run tasks of a job again after its task set is deleted or renamed by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1094">#1094</a></li>
+<li>feat(catalogue): add WebArena-Infinity by @opPO333 in <a href="https://github.com/ThinkFlowLab/nullius/pull/803">#803</a></li>
+<li>feat(runs): draw a scored trial by its score: full, partial or zero by @pierreleca in <a href="https://github.com/ThinkFlowLab/nullius/pull/948">#948</a></li>
+<li>feat(execution): add the shared profile lock, workspace identity and the <code>.deleting</code> folder by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/831">#831</a></li>
+<li>fix(compare): draw a Leaderboard strip comparison the same way whatever it compares with by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1096">#1096</a></li>
+<li>fix(compare): open a radar comparison node's card wherever the node lies by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1098">#1098</a></li>
+<li>feat(standard): time each model call (TTFT, TPOT) and show its spread per trial, job and comparison by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1099">#1099</a></li>
+<li>feat(standard): install a wheel from the definition's folder, and record its digest in the job by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1100">#1100</a></li>
+<li>feat(standard): hold a run's units to a network tier, and record what it narrowed and refused by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1101">#1101</a></li>
+<li>feat(standard): record a unit's usage, cost and TTFT by role, and say a key its provider refuses before the first unit by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1102">#1102</a></li>
+<li>feat(execution): delete runs and workspaces through .deleting under one profile lock, refused while live by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1103">#1103</a></li>
+<li>feat(catalogue): label WebArena-Infinity for the 2026-12 axes by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1104">#1104</a></li>
+<li>fix(standard): say when a rerun runs with a definition changed since its job ran by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1106">#1106</a></li>
+<li>fix(builder): take any number of units at a time and attempts, as standard run does by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1107">#1107</a></li>
+<li>fix(standard): find a Module's side models in OpenRouter's embedding list by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1111">#1111</a></li>
+<li>feat(compare): hide agents never run on the Leaderboard by default by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1112">#1112</a></li>
+<li>feat(catalogue): add suites, a fixed selection of tasks from several benchmarks by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/872">#872</a></li>
+<li>feat(standard): run a suite from the command line, one run per member by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1117">#1117</a></li>
+<li>feat(builder): run a suite as one run of the suite command by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/874">#874</a></li>
+<li>feat(compare): scope the Leaderboard to a suite by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/899">#899</a></li>
+<li>fix(standard): install again a folder whose venv Python is gone by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1116">#1116</a></li>
+<li>fix(runs): keep a job's agent version while a rerun sets its trials aside by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1118">#1118</a></li>
+<li>fix(web): show a running run's Stop on every job page tab by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1119">#1119</a></li>
+<li>fix(builder): send a bare model name as OpenRouter serves it, or refuse it at Review by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1128">#1128</a></li>
+<li>fix(runs): head a suite launch by the suite and its task count by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1129">#1129</a></li>
+<li>fix(standard): record a suite member run by its own procedure as unsupported for the participant by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1131">#1131</a></li>
+<li>feat(web): group suites apart in the benchmark tables, by their members' categories by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1132">#1132</a></li>
+<li>fix(runs): show a job's own part in its launch log by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1133">#1133</a></li>
+<li>feat(runs): run a stopped suite launch again from its row by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1134">#1134</a></li>
+<li>fix(web): hide the lists cut from a dataset under their whole in Proofs by @nlossing in <a href="https://github.com/ThinkFlowLab/nullius/pull/1121">#1121</a></li>
+<li>fix(builder): say a suite's bad task limit once, at its field, in the suite's noun by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1138">#1138</a></li>
+<li>feat(catalogue): add the Coverage suite, 300 tasks covering each Leaderboard axis by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1136">#1136</a></li>
+<li>feat(traces): the trial page's trace and overview reworked by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1143">#1143</a></li>
+<li>fix(leaderboard): match the page’s percentage rounding by @AyushPaul26 in <a href="https://github.com/ThinkFlowLab/nullius/pull/1127">#1127</a></li>
+<li>fix(web): keep each Leaderboard strip's axis name off its track by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1149">#1149</a></li>
+<li>fix(web): format the Leaderboard's numbers once for the page and the command by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1145">#1145</a></li>
+<li>fix(web): name what tells twin Leaderboard rows apart in the command too by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1146">#1146</a></li>
+<li>fix(web): compute the Leaderboard's field average and best once, for the page and the command by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1147">#1147</a></li>
+<li>fix(web): end the onboarding tour at its Settings stop by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1177">#1177</a></li>
+<li>fix(builder): list participant names on the Recipes page and fit its table at 1280 by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1178">#1178</a></li>
+<li>fix(web): show keyboard focus on cards and sortable table headers by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1179">#1179</a></li>
+<li>fix(runs): show test counts as N of M, not N/M by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1180">#1180</a></li>
+<li>feat(builder): support model-only benchmark setups by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1151">#1151</a></li>
+<li>fix(web): make each chart one Tab stop, its marks on the arrow keys by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1181">#1181</a></li>
+<li>fix(web): return focus after Settings and launch delete dialogs by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1182">#1182</a></li>
+<li>fix(web): expose the Runs outcome chips' pressed state by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1186">#1186</a></li>
+<li>fix(web): never cut a name on the job page, trace or Benchmarks cards by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1187">#1187</a></li>
+<li>fix(builder): word the Harbor Model step for no agent and for controls by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1188">#1188</a></li>
+<li>fix(runs): open a job or trial link without its workspace in the one that holds it by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1189">#1189</a></li>
+<li>fix(web): give control outlines and unknown tags readable contrast by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1191">#1191</a></li>
+<li>fix(runs): name agents, benchmarks and datasets from the catalogue by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1183">#1183</a></li>
+<li>fix(web): make Runs, Live, Conversation and Agents agree by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1184">#1184</a></li>
+<li>fix(web): print every duration from a minute as 5m 11s by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1193">#1193</a></li>
+<li>fix(web): stop Benchmarks and the trial page skipping heading level 2 by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1185">#1185</a></li>
+<li>fix(web): root crumbs at their section and mark its rail item on sub-pages by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1190">#1190</a></li>
+<li>feat(standard): run agents through their CLI beside ACP, with kit results as scores by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1195">#1195</a></li>
+<li>feat(catalogue): run agents on ClawMark and web benchmarks by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1196">#1196</a></li>
+<li>feat(builder): select suite members and show compatible setups by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1197">#1197</a></li>
+<li>fix(catalogue): fit card descriptions in three lines by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1209">#1209</a></li>
+<li>fix(web): expose the Leaderboard's selection, name its score chips and ring a focused dot by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1199">#1199</a></li>
+<li>fix(catalogue): drain PAST-Bench service stderr during requests by @zy95-12 in <a href="https://github.com/ThinkFlowLab/nullius/pull/1210">#1210</a></li>
+<li>fix(web): print every date as 2026-12-10 16:58 by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1205">#1205</a></li>
+<li>fix(builder): list only providers set and hide empty model fields by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1219">#1219</a></li>
+<li>fix(builder): run in a container where every unit needs one by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1220">#1220</a></li>
+<li>fix(web): mark no value with an en dash on every page and command by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1207">#1207</a></li>
+<li>fix(web): let Tab reach and leave a radar point's evidence card by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1215">#1215</a></li>
+<li>fix(runs): name judge flags on the job page and agents in the Launches delete dialog by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1216">#1216</a></li>
+<li>fix(web): print counts with a thousands separator and sizes in one spelling by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1203">#1203</a></li>
+<li>fix(web): name a crowded scatter mark on hover and focus only by @harenome in <a href="https://github.com/ThinkFlowLab/nullius/pull/1217">#1217</a></li>
+<li>fix(standard): number the computer kit's scroll rows so every scroll shows new rows by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/1047">#1047</a></li>
+<li>feat(web): count a control's units as passed and issues, each on its cut by @nlossing in <a href="https://github.com/ThinkFlowLab/nullius/pull/1150">#1150</a></li>
+<li>feat(web): rework the onboarding for today's app by @aitianshi in <a href="https://github.com/ThinkFlowLab/nullius/pull/987">#987</a></li>
+</ul>
+<p>Test, CI and maintenance changes: <a href="https://github.com/ThinkFlowLab/nullius/pull/509">#509</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/555">#555</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/544">#544</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/655">#655</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/725">#725</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/761">#761</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/801">#801</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/170">#170</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/979">#979</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/1026">#1026</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/924">#924</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/1082">#1082</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/1155">#1155</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/1202">#1202</a>, <a href="https://github.com/ThinkFlowLab/nullius/pull/1198">#1198</a>.</p>
+<h2 id="new-contributors">New Contributors<a class="headerlink" href="#new-contributors" title="Permanent link">&para;</a></h2>
+<ul>
+<li>@nlossing made their first contribution in <a href="https://github.com/ThinkFlowLab/nullius/pull/1121">#1121</a></li>
+<li>@AyushPaul26 made their first contribution in <a href="https://github.com/ThinkFlowLab/nullius/pull/1127">#1127</a></li>
+<li>@zy95-12 made their first contribution in <a href="https://github.com/ThinkFlowLab/nullius/pull/1210">#1210</a></li>
+</ul>
+<p><strong>Full Changelog</strong>: <a href="https://github.com/ThinkFlowLab/nullius/compare/v0.3.0...v0.4.0">v0.3.0...v0.4.0</a></p>
+</details>
+<details>
+<summary>Installation options, downloads and validation</summary>
+<p>To pin this version, use <code>uv tool install nullius-eval==0.4.0</code>.
+Alternatively, install the attached wheel with
+<code>uv tool install ./nullius_eval-0.4.0-py3-none-any.whl</code>.
+Add <code>--force</code> when replacing an existing tool installation. Settings,
+catalogue additions and runs stay outside the installed package;
+<code>nullius paths</code> shows their locations.</p>
+<p>The downloads contain the wheel, source archive and <code>SHA256SUMS</code>.
+After downloading all three files into one directory, verify them on Linux
+with <code>sha256sum --check SHA256SUMS</code>.</p>
+<p>Release validation targets Linux with Python 3.12: backend and route tests,
+installed commands and resources, and user-storage preservation. It does not
+establish macOS or Windows support or validate every live benchmark/provider
+combination. These are Python packages with a local web UI.</p>
+</details>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+<footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../v0.5.0/" class="md-footer__link md-footer__link--prev" aria-label="Previous: v0.5.0">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                v0.5.0
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../v0.3.0/" class="md-footer__link md-footer__link--next" aria-label="Next: v0.3.0">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                v0.3.0
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Nullius · Bring anything. Run it. Prove it.
+    </div>
+  
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      <div class="md-progress" data-md-component="progress" role="progressbar"></div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["navigation.instant", "navigation.instant.progress", "navigation.tabs", "navigation.sections", "navigation.indexes", "navigation.top", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"default": "latest", "provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+        <script src="../../assets/navigation.js"></script>
+      
+    
+  </body>
+</html>
