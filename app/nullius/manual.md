@@ -32,7 +32,7 @@ These commands read files. They write nothing and send no model call.
 | One job: trials, outcomes, rates | `nullius runs show ROOT JOB_ID --json` |
 | One trial: checks, usage, steps | `nullius runs show ROOT JOB_ID TRIAL --json` |
 | Two or more jobs on the same tasks | `nullius compare ROOT JOB_ID JOB_ID --matched --json` |
-| The Leaderboard of the jobs under a folder | `nullius leaderboard ROOT --json` |
+| The agents under a folder, compared on each benchmark | `nullius leaderboard ROOT --json` |
 | The workspaces | `nullius workspace list --json` |
 
 - `ROOT` is a folder that holds job folders. `JOB_ID` is a name that `nullius runs list` prints. `TRIAL` is a trial name that `nullius runs show` prints.
@@ -44,9 +44,10 @@ These commands read files. They write nothing and send no model call.
 
 ## Run a benchmark or a suite
 
-- `nullius standard list` prints the benchmarks, agents, Modules and suites, and which pairs fit.
+- `nullius standard list` prints the benchmarks, agents, Modules and suites, and which pairs fit. Use each name exactly as it prints it, such as `tau3-bench`.
 - `nullius standard fit BENCHMARK` prints what can run a benchmark, and why the rest cannot.
 - The user starts a run from the Review step of the web application, or you run `nullius standard run` after the user agrees. Read `nullius standard run --help` first.
+- `--max-usd USD` caps what a run spends. No command previews a run: after the user agrees, start with `--limit 1`.
 - A suite runs with one command: `nullius standard run SUITE AGENT`. `--member BENCHMARK.DATASET` runs only that member. docs/cli/run.md#a-suite says what it runs and records.
 
 ## An action with no command
@@ -62,6 +63,14 @@ To use a Nullius server from an assistant over MCP:
 3. Add a stdio MCP server to the assistant: the command `nullius mcp`, with `NULLIUS_SERVER=http://127.0.0.1:5057` and `NULLIUS_TOKEN=TOKEN` in its environment. Example, for Claude Code: `claude mcp add nullius -e NULLIUS_SERVER=http://127.0.0.1:5057 -e NULLIUS_TOKEN=TOKEN -- nullius mcp`.
 
 `nullius remote --help` prints the same requests as shell commands.
+
+## Where to read more
+
+- Every command, one page each: docs/cli/README.md.
+- The terms, such as benchmark, agent, Module, suite, launch, run and trial: docs/concepts.md.
+- Model keys and providers: docs/settings/model-providers.md.
+- Machines and the sandbox: docs/settings/run-hosts.md and docs/settings/sandbox.md.
+- Run options, limits and the spending cap: docs/cli/run.md.
 
 ## Workflows
 
