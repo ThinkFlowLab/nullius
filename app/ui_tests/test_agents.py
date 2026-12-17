@@ -266,9 +266,9 @@ process.stdout.write(JSON.stringify(states));
 
     def test_the_add_dialog_builds_a_prompt_and_keeps_the_steps_by_hand_for_each_kind(self):
         for url, a, skill, words in (
-                ("/agents", "an agent", ".agents/skills/import-agent/SKILL.md",
+                ("/agents", "an agent", "nullius skill import-agent",
                  ("nullius standard new agent my-agent", "--unsandboxed", "&#34;start&#34;: {")),
-                ("/modules", "a Module", ".agents/skills/import-module/SKILL.md",
+                ("/modules", "a Module", "nullius skill import-module",
                  ("nullius standard new module my-memory", "&#34;project&#34;", "from my_memory import Store"))):
             html = self.get(url).get_data(as_text=True)
             self.assertIn(f'<button type="button" class="btn sm" id="std-how-open" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-plus"/></svg> Add {a}</button>', html)
@@ -284,7 +284,7 @@ process.stdout.write(JSON.stringify(states));
             self.assertIn(f'<option value="{kind}" selected>', html)
             tpl = html[html.index(f'<template data-add-kind="{kind}">'):]
             tpl = tpl[:tpl.index("</template>")]
-            for w in (skill, "{name}", "{source}", "Remark: {remark}", "docs/standard.md"):
+            for w in (skill, "{name}", "{source}", "Remark: {remark}"):
                 self.assertIn(w, tpl, (url, w))
             hand = html[html.index('id="std-pane-hand"'):]
             for w in words + ('class="std-copy"',):                                          # manual steps

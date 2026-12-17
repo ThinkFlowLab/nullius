@@ -184,8 +184,8 @@ def steps(kind: str) -> list:
     ]
 
 
-# The prompt the Add dialog builds for a coding assistant - any of them, so it
-# names a skill's file as well as its command. Three slots, filled on the page
+# The prompt the Add dialog builds for a coding assistant - any of them: the
+# installed ``nullius skill`` prints the workflow. Three slots, filled on the page
 # with what was typed: {name}, {source}, {remark} - what the assistant should
 # know beyond what it reads from the source; the Remark line is left out when
 # there is none (``static/catalogue/add.js``).
@@ -204,8 +204,7 @@ def prompt(kind: str) -> str:
     }[kind]
     word = "Module" if kind == "module" else kind
     return (f'Add the {word} "{{name}}" to Nullius.\nSource: {{source}}\nRemark: {{remark}}\n\n'
-            f"Follow /import-{kind}, or .agents/skills/import-{kind}/SKILL.md in the source checkout, "
-            "with docs/standard.md and AGENTS.md. If unavailable, ask for the checkout.\n"
+            f"Run `nullius skill import-{kind}` and follow what it prints.\n"
             f"Write to {target}, even when the skill names package paths. "
             "For an existing bundled entry, copy its whole folder there first; never edit installed files. "
             f"On another machine, use app/nullius/catalogue/{folder}/<key> in a checkout and tell me to update Nullius.\n"
