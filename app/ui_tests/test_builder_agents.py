@@ -121,7 +121,7 @@ class AgentGrid(unittest.TestCase):
                             if bench == "osworld2":
                                 self.assertNotIn("jiuwenswarm@0.2.7", cards)  # computer is genuinely absent
                                 self.assertNotIn("jiuwenswarm@0.2.8", cards)
-        _, cards = self.grid('coverage&members=["swe-bench-verified.verified"]')
+        _, cards = self.grid('dmbench&members=["swe-bench-verified.verified"]')
         self.assertNotIn("data-ways", cards["mini-swe-agent"])   # its CLI is not an Interface option
 
     def test_benchmark_agents_identify_their_source_on_the_card(self):
