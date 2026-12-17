@@ -70,7 +70,7 @@ def suite_cards(cat) -> list:
 def suite_page(key):
     """One suite: its versions, and the members of the one shown (``?v=``, the default without it), by benchmark."""
     s = suites.find(f"{key}@{request.args['v']}" if request.args.get("v") else key)
-    if s is None or s["key"] != suites.current(key):
+    if s is None or s["key"] != key:
         abort(404)
     page = standard_recipe.suite_page(s, standard_definitions.load("benchmark", every=True)[0])
     said = lambda d: d["label"] + (f" ({d['gone']})" if d["gone"] else "")

@@ -92,14 +92,13 @@ def document(jobs, *, workspace="", workspace_open=False, deferred=False, contex
     if suite is None:
         ran = {}
         for j in jobs:
-            ref = suites.current(f"{j.suite.get('key')}@{j.suite.get('version')}") if j.suite else ""
+            ref = f"{j.suite.get('key')}@{j.suite.get('version')}" if j.suite else ""
             if ref in known:
                 ran[ref] = max(ran.get(ref, 0.0), j.started_at.timestamp() if j.started_at else 0.0)
         suite = max(sorted(ran), key=ran.get) if ran else None
     if suite == NO_SUITE:
         suite = None
     if suite:
-        suite = suites.current(suite)
         chosen["suite"] = known.get(suite) or next((s for s in loaded if s["ref"] == suite), None)
         if chosen["suite"] is None:
             raise ValueError("; ".join([f"unknown suite {suite}", *(p for p in damaged if p.startswith(f"suite {suite.split('@')[0]}:"))]))
@@ -108,7 +107,7 @@ def document(jobs, *, workspace="", workspace_open=False, deferred=False, contex
     sources, saved = {}, weighting.load()
     result = board.build(jobs, agents, benchmarks, labelling.load(benchmarks), listings=listings(benchmarks, jobs), workspace_open=workspace_open,
                          metric_sources=sources, unchecked=unchecked or unchecked_default(), function=saved["function"], saved=saved["weights"], vector=saved["vector"], **chosen)
-    recorded = {suites.current(f"{j.suite.get('key')}@{j.suite.get('version')}") for j in jobs if j.suite} | {result["suite"]} - {""}
+    recorded = {f"{j.suite.get('key')}@{j.suite.get('version')}" for j in jobs if j.suite} | {result["suite"]} - {""}
     result["suites"] = [{"id": id, "name": f"{known[id]['label']} {known[id]['version']}"} for id in sorted(recorded) if id in known]
     result["warnings"] += [f"{weighting.FILE}: {p}. To reset it: {weighting.RESET}" for p in saved["problems"]]
     # what a late answer is checked against: everything asked and everything read, before the deferred counts

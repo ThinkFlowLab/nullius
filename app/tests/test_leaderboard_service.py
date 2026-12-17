@@ -239,16 +239,6 @@ class SuiteScope(unittest.TestCase):
                 self.assertEqual(service.document(jobs)["suite"], want)
                 self.assertEqual(service.document(jobs, suite="none")["suite"], "")
 
-    def test_the_old_coverage_key_is_dmbench(self):
-        from dataclasses import replace
-        from nullius.leaderboard import board
-        from nullius.standard.runner import suites
-        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"NULLIUS_HOME": root}):
-            self.assertEqual([suites.find(r)["key"] for r in ("coverage", "coverage@2026-12")], ["dmbench", "dmbench"])
-            old = replace(job([]), suite={"key": "coverage", "version": "2026-12"})
-            self.assertTrue(board._of(old, suites.find("dmbench")))
-            self.assertEqual([service.document([old], suite=s)["suite"] for s in (None, "coverage@2026-12")], ["dmbench@2026-12"] * 2)
-
 
 def suite_runs(root):
     """A two-agent suite that runs on the fixture catalogue, under ``root``, the caller's ``NULLIUS_CATALOGUE`` being
