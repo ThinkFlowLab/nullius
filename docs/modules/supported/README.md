@@ -44,7 +44,7 @@ Every Module in the catalogue, its kit score, and the benchmarks it fits.
 
 - [Add a Module with an assistant](../add-with-assistant.md)
 
-    One prompt, the `/import-module` skill.
+    One prompt, `nullius skill import-module`.
 
 - [Run builder](../../builder.md)
 

@@ -114,7 +114,7 @@ Every agent `harbor agents list` finds in the pinned Harbor, as *Harbor built-in
 
 - [Add an agent with an assistant](../add-with-assistant.md)
 
-    One prompt, the `/import-agent` skill.
+    One prompt, `nullius skill import-agent`.
 
 - [Run builder](../../builder.md)
 

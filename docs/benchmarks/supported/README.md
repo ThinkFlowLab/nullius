@@ -92,7 +92,7 @@ Every benchmark in the catalogue: where it runs, what it needs, the ways it runs
 
 - [Add a benchmark with an assistant](../add-with-assistant.md)
 
-    One prompt, the `/import-benchmark` skill.
+    One prompt, `nullius skill import-benchmark`.
 
 - [Controls and proofs](../../standard.md#controls-and-proofs)
 

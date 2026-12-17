@@ -7,8 +7,7 @@ description: Bring a benchmark, an agent or a Module into the Nullius standard -
 
 Use it whenever someone wants to add, import, onboard or wrap a benchmark meant for any agent or any Module, even if they never say "standard" or "port". An agent goes to `import-agent`, a Module to `import-module` (this skill still works for them). A Harbor benchmark run by Harbor agents goes to `import-benchmark`.
 
-Read `docs/standard.md` when working in a checkout;
-for an installation, read the installed schema and examples located below.
+Read `docs/standard.md`, and the installed schema and examples located below.
 An absent `app/` directory is normal in an installation.
 
 ## Runtime and edit destination

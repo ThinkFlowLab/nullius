@@ -618,14 +618,13 @@ An agent or a Module may keep several versions in its one file: an older release
 
 | Skill | Brings in |
 | --- | --- |
-| `/import-benchmark` | A benchmark; chooses Harbor or the Nullius standard first |
-| `/import-standard` | A benchmark through the Nullius standard |
-| `/import-agent` | An agent |
-| `/import-module` | A Module |
+| `nullius skill import-benchmark` | A benchmark; chooses Harbor or the Nullius standard first |
+| `nullius skill import-standard` | A benchmark through the Nullius standard |
+| `nullius skill import-agent` | An agent |
+| `nullius skill import-module` | A Module |
 
 The prompt includes your writable catalogue path. An assistant on another
-machine uses a source checkout and asks you to update Nullius. Skills live under `.agents/skills/<name>/SKILL.md`;
-install them in the assistant or give it the checkout.
+machine uses a source checkout and asks you to update Nullius. `nullius skill NAME` prints a skill.
 
 Use pinned upstream code. Review any proposed custom implementation before it
 is written; accept conformance and trial results with inspectable evidence
@@ -835,7 +834,7 @@ benchmark's `family`, a proof's `kind`, a job's `standard.kind` and
 
 The older `new feature` and `new capability` commands, `--family feature`,
 `--family capability` and `--port feature.memory/v1` remain accepted aliases.
-`/capabilities` pages redirect to `/modules`. Use `/import-module` to import a Module.
+`/capabilities` pages redirect to `/modules`. Use `nullius skill import-module` to import a Module.
 
 Normal upstream scoring rules and expected use of a chosen model belong in
 `benchmark.json`'s `good_to_know` list, rendered as **Good to know**. Reserve

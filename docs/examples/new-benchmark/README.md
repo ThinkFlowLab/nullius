@@ -5,13 +5,13 @@ A worked Harbor entry to copy: `harbor/` holds a `benchmark.json`.
 Made up: its names and links show the shape.
 
 !!! tip "The same path, without the typing"
-    *+ Add a benchmark* writes the `/import-benchmark` prompt, or a user catalogue folder from a Harbor dataset (*Add a Harbor benchmark*).
+    *+ Add a benchmark* writes the `nullius skill import-benchmark` prompt, or a user catalogue folder from a Harbor dataset (*Add a Harbor benchmark*).
 
 ## Choose the route
 
 | The benchmark | Route |
 | --- | --- |
-| Ships scripts that answer and score | **Nullius standard**: its `original` setup ([the standard](../../standard.md#a-benchmark), the `/import-standard` skill) |
+| Ships scripts that answer and score | **Nullius standard**: its `original` setup ([the standard](../../standard.md#a-benchmark), `nullius skill import-standard`) |
 | On the Harbor registry or hub, or with a Harbor adapter (task folders: environment and scoring test) | **Harbor**: a catalogue entry |
 | Data only | Neither yet: a Harbor adapter comes first |
 

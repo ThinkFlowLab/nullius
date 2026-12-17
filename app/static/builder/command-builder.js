@@ -974,7 +974,7 @@
       const onSetups = setups.filter(o => C.chosenOf(rec).includes(o.key)).concat(chosen.some(o => o.own) ? [{label: b.procedure}] : []);
       return `<div class="nb-sectionhead"><h2>How should it answer?</h2></div>`
         + '<div id="nb-agent-grid"></div>'
-        + (others.length || setups.length ? '' : note('None yet', 'Bring one in with the /import-standard skill, or by hand: docs/standard.md.'))
+        + (others.length || setups.length ? '' : note('None yet', 'Bring one in with nullius skill import-standard, or by hand: docs/standard.md.'))
         + settingsTabs([
             ...(chosen.length || onSetups.length ? [['shared', 'Every setup', benchOptions(rec, b, 'shared')]] : []),
             ...(C.runsOf(rec).includes('original') ? [['setup', b.procedure, benchOptions(rec, b, 'setup')]] : []),

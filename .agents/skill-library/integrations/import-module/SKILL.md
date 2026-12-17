@@ -14,8 +14,8 @@ a plain question that waits for the answer.
 `python -m nullius standard` also works with a Python that has Nullius
 installed. From the checkout root: `PYTHONPATH=app python3 -m nullius.standard.cli`. Jobs go to `jobs_standard/` relative to the working
 directory, or `--jobs PATH`; keep them outside package resources. Read
-`docs/standard.md` ("A capability", "Versions") when available in a checkout,
-otherwise the installed schema and examples below. An installation needs no
+`docs/standard.md` ("A capability", "Versions"), and the installed schema and
+examples below. An installation needs no
 `app/` tree.
 
 ## Locate the runtime and writable catalogue

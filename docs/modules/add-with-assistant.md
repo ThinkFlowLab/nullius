@@ -2,7 +2,7 @@
 
 Open **Modules → Add**. Then
 enter its name and source, then copy the prompt to your coding assistant.
-It uses `/import-module`. See the [shared import procedure](../standard.md#with-an-assistant).
+It uses `nullius skill import-module`. See the [shared import procedure](../standard.md#with-an-assistant).
 
 !!! note "Accept when"
     A recorded pin, approved glue, reported conformance results, a small trial with inspectable jobs, stated gaps.
