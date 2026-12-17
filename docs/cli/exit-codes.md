@@ -5,16 +5,16 @@
 | Code | Meaning |
 | --- | --- |
 | 0 | done |
-| 1 | unexpected error (a traceback), or (`standard list`) a `problem:` line, a broken suite included |
-| 2 | usage: bad flag or missing argument, or (`standard replay`, `study`, `recount`) a refusal, or (`remote`) a recipe file it cannot read |
-| 3 | input not found, or (`standard run SUITE`) a member that fails, the failed jobs named last |
+| 1 | unexpected error (a traceback), or (`standard`) a failed check: a `problem:` line of `list` or `check`, a broken suite included, a failed `conform` or `prove` check, a differing `fidelity` field, a trial `traces` cannot read |
+| 2 | usage: bad flag or missing argument, or (`standard`) a refusal, or (`remote`) a recipe file it cannot read |
+| 3 | input not found, or (`standard run`) a run that failed, and for a suite a member that fails, the failed jobs named last, or (`standard rerun`) a rerun that halted |
 | 4 | an ambiguous job id, or (`flags`) invalid input or another dataset, or (`remote`) a refused or unreachable request, `run --follow` not ending `done`, `copy-back` with the job still on the host, or (`runs show --request`) a request that does not rebuild to the hash sent, or (`standard replay`, `study`) a call's request not whole in the record, or (`standard replay`) no send answered, or (`study`) a study not ending `done` without `--stop-after` |
 
 `nullius migrate` exits 1 on invalid input or a destination conflict, with
 a diagnostic and no planned files written. `--apply` performs the copy; the
 default is a preview.
 
-A refusal is one line on stderr, nothing partial written; the standard's commands exit non-zero on a failed check or a differing fidelity field.
+A refusal is one line on stderr, nothing partial written.
 `conform` can write and exit 1: [Conform](conform.md).
 
 ## Output
