@@ -41,6 +41,7 @@ from nullius.redact import redact
 from nullius.standard import cli as standard_cli
 from nullius.runs import artifacts, cli as runs_cli
 from nullius.standard.contract import definitions, match
+from nullius.standard.runner import suites
 from nullius.standard.pages import recipe as standard_recipe
 from nullius.standard.runner import sets as task_sets
 from nullius import workspace, workspace_cli
@@ -156,7 +157,8 @@ def api_catalogue():
     """The benchmarks with the runners that can run each, the agents and the capabilities; a standard benchmark with
     its datasets (``subset_of``: the list one is cut from, and a recipe takes one of the lists cut from a list), its
     task sets (a recipe's ``task_sets`` names one for a dataset) and what fits it, its own procedure first, by the
-    reference a recipe names it with. A benchmark and an agent say their origin."""
+    reference a recipe names it with. A benchmark and an agent say their origin. Each suite version, by the ``ref``
+    ``nullius standard run`` and the Leaderboard's ``suite`` take."""
     defs = {definitions.names.wire(kind): definitions.load(kind)[0] for kind in definitions.KINDS}   # keyed as the API says them
     fits = match.table(defs["benchmark"], defs["agent"], defs["capability"])
     standard = {b["key"]: b for b in defs["benchmark"]}
@@ -175,7 +177,9 @@ def api_catalogue():
     others = {kind: [{"key": d["key"], "ref": d.get("_ref") or d["key"], "label": d.get("label"), "summary": d.get("summary"),
                       "offers": d.get("offers") or [], **({"origin": definitions.origin_of(d)} if kind == "agent" else {})}
                      for d in defs[kind]] for kind in ("agent", "capability")}
-    return _json({"benchmarks": benchmarks, "agents": others["agent"], "capabilities": others["capability"]})
+    rows = [{"key": s["key"], "ref": s["ref"], "label": s["label"], "summary": s["summary"], "version": s["version"],
+             "tasks": suites.tasks(s), "benchmarks": sorted({m["benchmark"] for m in s["members"]})} for s in suites.load()[0]]
+    return _json({"benchmarks": benchmarks, "agents": others["agent"], "capabilities": others["capability"], "suites": rows})
 
 
 @app.route(PREFIX + "/workspaces")

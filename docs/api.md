@@ -70,7 +70,7 @@ job["adjusted_solve_rate"], job["counts"]
 
 | Call | Gives |
 | --- | --- |
-| `info()`, `catalogue()`, `workspaces()` | The server, what it can run with each benchmark's [task sets](cli/task-sets.md), its workspaces |
+| `info()`, `catalogue()`, `workspaces()` | The server, what it can run with each benchmark's [task sets](cli/task-sets.md) and each suite, its workspaces |
 | `jobs()`, `job(id)`, `live(id)` | As `nullius runs list` and `show --json`; the live board |
 | `trial(job, trial)`, `conversation(...)`, `trace(...)`, `artifacts(...)`, `artifact(..., key)` | One trial and its evidence, redacted as on the pages |
 | `compare(a, b, ..., matched=False)` | As `nullius compare --json` |
