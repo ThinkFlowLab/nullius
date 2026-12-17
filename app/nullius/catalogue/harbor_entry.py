@@ -14,8 +14,8 @@ The Benchmarks page's *Add a Harbor benchmark* form uses two steps:
   :func:`values_of` fills the form, :func:`merged` keeps whatever the form
   does not show, and :func:`update` writes it back over itself.
 
-Only Harbor routes: a Nullius route is brought in by ``/import-benchmark``,
-then ``/import-standard``. Harbor is reached through a ``fetch``
+Only Harbor routes: a Nullius route is brought in by ``nullius skill import-benchmark``,
+then ``nullius skill import-standard``. Harbor is reached through a ``fetch``
 seam.
 """
 from __future__ import annotations
@@ -250,7 +250,7 @@ def not_editable(entry: dict) -> str:
     """Why the form cannot edit this entry, or ''. It edits a Harbor entry
     with one dataset, on the hub or in the registry."""
     if entry.get("harness") != ["harbor"]:
-        return "an entry on the Nullius standard is edited in its files (the /import-standard skill)"
+        return "an entry on the Nullius standard is edited in its files (`nullius skill import-standard`)"
     ds = entry.get("datasets") or []
     if len(ds) != 1:
         return "an entry with several datasets is edited in its benchmark.json"

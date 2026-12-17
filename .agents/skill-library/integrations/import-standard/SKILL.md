@@ -108,8 +108,8 @@ subagent), report it as an open question and leave it unwritten.
 |---|---|---|
 | tasks and a way to score them, meant for any agent | benchmark, `agent` family | driver + `standard.json` |
 | questions over a history, meant for a memory or retriever | benchmark, `module` family | driver with `produce` + `standard.json` |
-| a program that does tasks with a model (CLI agent, coding agent) | agent | the `import-agent` skill (`.agents/skills/import-agent/SKILL.md`); its Agent part below if invoked here |
-| a component a benchmark calls (memory, retriever) | Module | the `import-module` skill (`.agents/skills/import-module/SKILL.md`); its Module part below if invoked here |
+| a program that does tasks with a model (CLI agent, coding agent) | agent | the `import-agent` skill (`nullius skill import-agent`); its Agent part below if invoked here |
+| a component a benchmark calls (memory, retriever) | Module | the `import-module` skill (`nullius skill import-module`); its Module part below if invoked here |
 | a benchmark Harbor already runs, for Harbor agents | not this skill | `import-benchmark` |
 | the user's own source of a benchmark already here (a fork with a fix, any repository, private included) | a version of that benchmark | `versions.<name>.upstream`, below |
 

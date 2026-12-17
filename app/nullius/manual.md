@@ -5,7 +5,7 @@ Nullius runs AI evaluations and opens each score into its evidence. Read this ma
 ## Rules
 
 - {evidence}
-- NEVER start a run, a rerun or a judge call before the user agrees. Each one spends model tokens and machine time.
+- NEVER start a run, a rerun, a replay, a study or a judge call before the user agrees. Each one spends model tokens and machine time.
 - Before you report a rate, read the adjusted solve rate and the outcome counts. "Read a result" below gives the rules.
 - Never stop a `nullius serve` that you did not start. It follows the user's runs.
 - In a checkout of the Nullius repository, the installed `nullius` can be another version. Run the source from the repository root: `PYTHONPATH=app python3 -m nullius`.
