@@ -1288,7 +1288,10 @@ class BrowserUseServer:
         child = int((evidence / "child.pid").read_text())
         state = Path(f"/proc/{child}/stat")
         for _ in range(50):
-            if not state.exists() or state.read_text().split()[2] == "Z":
+            try:
+                if state.read_text().split()[2] == "Z":
+                    break
+            except FileNotFoundError:                   # reaped between two reads
                 break
             threading.Event().wait(0.01)
         else:
