@@ -215,6 +215,21 @@ class Write(Catalogue):
         self.assertEqual(definitions.problems(dict(raw, _here=os.path.dirname(self.root)), "agent"), [])
         self.assertEqual(match.fit(BENCH, definitions.get("agent", "flat", self.root)), [])
 
+    def test_a_versions_word_on_its_data_stays_its_own(self):
+        for key in ("bot", "flat"):
+            path = os.path.join(self.root, "agents", key, "agent.json")
+            with open(path) as f:
+                d = json.load(f)
+            block = d["versions"][d["default"]] if "versions" in d else d
+            block["upstream"] = dict(block.get("upstream") or {}, data_unchanged=True)
+            with open(path, "w") as f:
+                json.dump(d, f)
+            self.new_version(key, "9.9.9")
+            raw = self.read(key, user=True)
+            self.assertNotIn("data_unchanged", raw["versions"]["9.9.9"].get("upstream") or {})
+            self.assertTrue(raw["versions"][raw["default"]]["upstream"]["data_unchanged"])
+            self.assertNotIn("data_unchanged", raw["upstream"])
+
     def test_new_version_is_not_stopped_by_a_leftover_temporary_name(self):
         self.new_version("bot", "1.1.0")
         path = os.path.join(self.user, "agents", "bot", "agent.json")

@@ -491,10 +491,13 @@ def new_version(key: str, version: str) -> str:
             old = str(up.pop("version"))
             # A benchmark shares its execution settings until an author says what differs.
             block = {} if kind == "benchmark" else {"install": d.pop("install", {})}
+            if "data_unchanged" in up:                                # the old version's word on its data, not the new one's
+                block["upstream"] = {"data_unchanged": up.pop("data_unchanged")}
             d["upstream"] = up
             d["default"], d["versions"] = old, {old: block}
         old = d["default"]
         copy = json.loads(json.dumps(d["versions"][old]).replace(old, version))
+        (copy.get("upstream") or {}).pop("data_unchanged", None)      # a new version says it for itself
         d["versions"] = {version: copy, **d["versions"]}
         # Old-version evidence is valid for both manifests; publish it first so
         # interruption cannot discard proofs while stripping their legacy fields.

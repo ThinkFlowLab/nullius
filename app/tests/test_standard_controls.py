@@ -72,6 +72,22 @@ class Schema(unittest.TestCase):
                       definitions.problems(dict(b, units=dict(b["units"], share_changes="no")), "benchmark"))
         fork = dict(b, default="1", versions={"1": {}, "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
         self.assertIn(f"versions.2: {refused}", definitions.problems(fork, "benchmark"))
+        mine = {"repository": "https://example.org/fork", "tested": "b" * 40, "data_unchanged": True}
+        self.assertEqual(definitions.problems(dict(fork, versions={"1": {}, "2": {"upstream": mine}}), "benchmark"), [])
+        shared = definitions.problems(dict(fork, upstream=dict(up, data_unchanged=True)), "benchmark")  # never a fork's by inheritance
+        self.assertIn("upstream.data_unchanged: goes in each version, under versions", shared)
+        fixed = dict(b, upstream=dict(up, origin="official"), default="1", versions={"1": {}, "2": {"upstream": {"fixes": ["new data"]}}})
+        self.assertIn(f"versions.2: {refused}", definitions.problems(fixed, "benchmark"))        # its own fixes outrank a shared origin
+        fixed["versions"]["2"]["upstream"]["origin"] = "official"
+        self.assertNotIn(f"versions.2: {refused}", definitions.problems(fixed, "benchmark"))     # its own word outranks its fixes
+        apart = dict(b, upstream={"license": "MIT"}, default="1", versions={
+            "1": {"upstream": {"repository": "https://example.org/up", "tested": "a" * 40}},
+            "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
+        said = "official or experiment, since units.share_changes is false and the versions name different repositories"
+        self.assertIn(f"versions.2.upstream.origin: {said}", definitions.problems(apart, "benchmark"))
+        apart["versions"]["1"]["upstream"]["origin"] = "official"
+        apart["versions"]["2"]["upstream"].update(origin="experiment", data_unchanged=True)
+        self.assertEqual(definitions.problems(apart, "benchmark"), [])
         self.assertEqual(definitions.problems(dict(b, units=self.b["units"], upstream=dict(up, fixes=["a fix"])), "benchmark"), [])
         self.assertIn(refused, definitions.problems(dict(b, upstream=dict(up, origin="experiment")), "benchmark"))
         self.assertIn(refused, definitions.problems(dict(b, _origin="experiment"), "benchmark"))
@@ -83,9 +99,17 @@ class Schema(unittest.TestCase):
                 d = json.load(f)
             with open(os.path.join(here, "standard.json"), "w") as f:
                 json.dump(dict(d, units=dict(d["units"], share_changes=False)), f)
+            read = lambda: definitions._read(os.path.join(here, "standard.json"), "benchmark", "fakebench")[1]
             with open(os.path.join(here, "benchmark.json"), "w") as f:
                 json.dump({"origin": "experiment"}, f)
-            self.assertIn(f"benchmark fakebench: {refused}", definitions._read(os.path.join(here, "standard.json"), "benchmark", "fakebench")[1])
+            self.assertIn(f"benchmark fakebench: {refused}", read())
+            unread = "benchmark fakebench: benchmark.json: an origin, one of ('official', 'experiment'), since units.share_changes is false"
+            for sibling in ('{"origin": "experimnt"}', "{not json"):                    # never official by default
+                with open(os.path.join(here, "benchmark.json"), "w") as f:
+                    f.write(sibling)
+                self.assertIn(unread, read())
+            os.remove(os.path.join(here, "benchmark.json"))
+            self.assertEqual(read(), [])
 
     def test_public_ids_name_a_path_of_a_repository_whose_data_may_not_be_redistributed(self):
         b = dict(self.b, upstream={"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"})

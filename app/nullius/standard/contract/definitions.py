@@ -402,6 +402,8 @@ def _version_upstream(d: dict, v: str) -> dict:
         up.pop("tag", None)                                           # another repository or commit: the shared tag is not its
     if own.get("repository", up.get("repository")) != up.get("repository") and "repository" in up:
         up["origin"] = "experiment"                                   # another source, unless it says its own origin
+    elif own.get("fixes") and "origin" not in own:
+        up.pop("origin", None)                                        # its own fixes, not the shared origin, say what it is
     return dict(up, **own, version=v)
 
 
@@ -1109,6 +1111,14 @@ def _versioned(d: dict, kind: str) -> List[str]:
     for k in (("proven",) if kind == "benchmark" else ("install", "proven", "offers")):
         if k in d:
             bad.append(f"{k}: goes in each version, under versions")
+    up = d.get("upstream") or {}
+    if "data_unchanged" in up:                                        # one version's word on its own data
+        bad.append("upstream.data_unchanged: goes in each version, under versions")
+    sources = {(b.get("upstream") or {}).get("repository") for b in vs.values() if isinstance(b, dict)} if isinstance(vs, dict) else set()
+    if (kind == "benchmark" and (d.get("units") or {}).get("share_changes") is False and not up.get("repository")
+            and len(sources - {None}) > 1):                          # no shared source to tell an official one from a fork
+        bad += [f"versions.{v}.upstream.origin: official or experiment, since units.share_changes is false and the versions "
+                "name different repositories" for v, b in vs.items() if isinstance(b, dict) and "origin" not in (b.get("upstream") or {})]
     if (d.get("upstream") or {}).get("version"):
         bad.append("upstream.version: the versions are the keys of versions")
     if d.get("default") not in vs:
@@ -2039,7 +2049,9 @@ def problems(d: dict, kind: str) -> List[str]:
         kept = (d.get("upstream") or {}).get("data_unchanged")
         if "share_changes" in u and not isinstance(u["share_changes"], bool):
             bad.append("units.share_changes: false when a changed copy of the data may not be shared")
-        if u.get("share_changes") is False and origin_of(d) == "experiment" and kept is not True:
+        if u.get("share_changes") is False and "_origin" in d and d["_origin"] is None:
+            bad.append(f"{catalog.ENTRY}: an origin, one of {catalog.ORIGINS}, since units.share_changes is false")
+        elif u.get("share_changes") is False and origin_of(d) == "experiment" and kept is not True:
             bad.append("upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change")
         cats = u.get("categories", {})
         if not isinstance(cats, dict) or not all(
@@ -2350,14 +2362,17 @@ def placed(d: dict, kind: str, here: str) -> dict:
     return dict(d, _here=here, **({"_origin": _entry_origin(here)} if kind == "benchmark" else {}))
 
 
-def _entry_origin(folder: str) -> str:
-    """The origin a benchmark's catalogue entry says; official without one that reads."""
+def _entry_origin(folder: str) -> Optional[str]:
+    """The origin a benchmark's catalogue entry says: official without one, None when it does not read or says
+    another word (:func:`origin_of` reads None as official)."""
     try:
         with open(os.path.join(folder, catalog.ENTRY)) as f:
             origin = catalog.origin_of(json.load(f))
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
         return "official"
-    return origin if origin in catalog.ORIGINS else "official"
+    except (OSError, ValueError, AttributeError):
+        return None
+    return origin if origin in catalog.ORIGINS else None
 
 
 def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[List[dict], List[str]]:
