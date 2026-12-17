@@ -26,7 +26,7 @@ nullius standard run locomo model --model gpt-4o-mini
 
 | Argument | Meaning |
 | --- | --- |
-| `<benchmark>` | `KEY` or `KEY@VERSION`; a fork is a version |
+| `<benchmark>` | A benchmark or a [suite](#a-suite): `KEY` or `KEY@VERSION`; a fork is a version |
 | `<other>` | `KEY` or `KEY@VERSION`; `nop` or `oracle`; `original` or `model` |
 | `--model` | None for a control; `original` defaults to the paper's first |
 | `--provider` | `anthropic`, `custom`, `google`, `openai` or `openrouter` |
