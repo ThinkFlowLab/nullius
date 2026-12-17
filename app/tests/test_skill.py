@@ -1,0 +1,116 @@
+"""``nullius skill``: the manual fits its limit, names only commands that exist, and links the published docs."""
+from __future__ import annotations
+
+import contextlib
+import io
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from nullius import cli, skill
+
+APP = Path(__file__).resolve().parents[1]
+
+
+def help_of(command: str) -> str:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.suppress(SystemExit):
+        __import__(cli.MODULES[command], fromlist=["main"]).main(["--help"])
+    return out.getvalue()
+
+
+class Manual(unittest.TestCase):
+    def test_the_manual_stays_under_1500_words_and_each_description_under_400_characters(self):
+        self.assertLess(len(skill.manual().split()), 1500)
+        every = skill.skills()
+        shipped = {p.parent.name for g in skill.SHIPPED for p in (skill.SKILLS / g).glob("*/SKILL.md")}
+        self.assertEqual(set(every), shipped)
+        for name, s in every.items():
+            with self.subTest(skill=name):
+                self.assertEqual(s["dir"].name, name)
+                self.assertTrue(s["description"])
+                self.assertLess(len(s["description"]), 400)
+                self.assertIn(f"`nullius skill {name}`: {s['description']}", skill.manual())
+
+    def test_every_command_the_manual_names_exists(self):
+        text = skill.manual()
+        named = set(re.findall(r"\bnullius ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?", text))
+        self.assertIn(("runs", "list"), named)
+        for command, sub in sorted(named):
+            with self.subTest(command=command, sub=sub):
+                self.assertIn(command, cli.COMMANDS)
+                if command == "skill" and sub:
+                    self.assertIn(sub, skill.skills())
+                elif sub and command != "serve":
+                    self.assertRegex(help_of(command), rf"\b{sub}\b")
+
+    def test_the_folded_and_the_plain_description_read_the_same(self):
+        plain = skill.front("---\nname: a\ndescription: One line. Two.\n---\nbody")
+        folded = skill.front("---\nname: a\ndescription: >-\n  One line.\n  Two.\n---\nbody")
+        self.assertEqual(plain, folded)
+
+    def test_docs_links_print_as_the_published_pages_of_the_installed_minor_version(self):
+        class Dist:
+            metadata = type("M", (), {"get_all": lambda self, k: ["Documentation, https://example.org/docs/"],
+                                      "__getitem__": lambda self, k: self.version})()
+
+            def __init__(self, version, at):
+                self.metadata.version, self.at = version, at
+
+            def locate_file(self, name):
+                return self.at
+        here = skill.HERE
+        for version, at, want in (("0.4.1", here, "https://example.org/docs/0.4/"),
+                                  ("0.5.0rc1", here, "https://example.org/docs/main/"),
+                                  ("0.4.1", here.parent / "elsewhere", "https://example.org/docs/main/")):
+            with self.subTest(version=version, at=at), patch.object(skill.importlib.metadata, "distribution",
+                                                                     return_value=Dist(version, at)):
+                self.assertEqual(skill.docs_url(), want)
+                self.assertEqual(skill.links("see docs/cli/exit-codes.md#a, docs/README.md and ../../docs/standard.md"),
+                                 f"see {want}cli/exit-codes/#a, {want} and {want}standard/")
+        self.assertNotRegex(skill.manual(), r"(?<![\w/.-])docs/[\w./-]+\.md")
+        self.assertIn("## Read a result", skill.manual())
+
+    def test_a_workflow_is_headed_by_its_folder_its_python_and_the_evidence_rule(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(skill.main(["run-analysis"]), 0)
+        head = out.getvalue().splitlines()
+        self.assertEqual(head[0], f"Skill folder: {skill.SKILLS / 'evaluation' / 'run-analysis'}")
+        self.assertEqual(head[1], f"Python for its scripts: {sys.executable}")
+        self.assertEqual(head[3], skill.EVIDENCE)
+        self.assertNotIn("name: run-analysis", out.getvalue())
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(skill.main(["no-such"]), 3)
+        self.assertIn("run-analysis", err.getvalue())
+
+
+class Command(unittest.TestCase):
+    def test_help_lists_skill_first_and_a_broken_settings_file_never_hides_the_manual(self):
+        with tempfile.TemporaryDirectory(prefix="nullius-skill-") as tmp:
+            root = Path(tmp)
+            settings = root / "profile/config/settings.json"
+            settings.parent.mkdir(parents=True)
+            settings.write_text("{broken")
+            env = {"PATH": os.environ.get("PATH", ""), "HOME": str(root), "NULLIUS_HOME": str(root / "profile"),
+                   "PYTHONPATH": str(APP), "PYTHONDONTWRITEBYTECODE": "1"}
+
+            def run(*args):
+                return subprocess.run([sys.executable, "-m", "nullius", *args], cwd=root, env=env,
+                                      capture_output=True, text=True)
+            listed = [line.split()[0] for line in run("--help").stdout.split("\n\n")[-1].splitlines() if line.strip()]
+            self.assertEqual(listed[0], "skill")
+            got = run("skill")
+            self.assertEqual((got.returncode, got.stderr), (0, ""))
+            self.assertEqual(got.stdout, skill.manual())
+            self.assertEqual(run("runs", "list", ".").returncode, 2)       # the other commands still refuse
+
+
+if __name__ == "__main__":
+    unittest.main()

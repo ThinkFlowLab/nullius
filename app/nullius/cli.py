@@ -12,6 +12,7 @@ from pathlib import Path
 
 
 COMMANDS = {
+    "skill": "assistants: read this first",
     "serve": "open the web application",
     "runs": "inspect run output",
     "compare": "compare runs",
@@ -27,6 +28,7 @@ COMMANDS = {
     "mcp": "a Nullius server as MCP tools, over stdio",
 }
 MODULES = {
+    "skill": "nullius.skill",
     "runs": "nullius.runs.cli",
     "compare": "nullius.compare.cli",
     "leaderboard": "nullius.leaderboard.cli",
@@ -77,6 +79,8 @@ def main(argv=None) -> int:
     if not args.command:
         parser.print_help()
         return 0
+    if args.command == "skill":                 # before settings: a broken settings.json never hides the manual
+        return importlib.import_module(MODULES["skill"]).main(args.arguments) or 0
     # Some command modules compute their storage locations at import time.
     from nullius import paths, settings
     if not (args.command == "standard" and "--from-run" in args.arguments):
