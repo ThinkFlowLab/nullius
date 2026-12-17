@@ -2,6 +2,7 @@
 name: fix-flawed-tasks
 description: Repair the flawed and ambiguous tasks of a benchmark into a new, versioned copy of the dataset, then measure the effect with a fixed-versus-original rerun. Use it after /find-flawed-tasks, when the user wants accepted task flags turned into fixes, a corrected benchmark version, or to know how much of an agent's score was lost to broken tasks.
 ---
+This workflow needs a checkout of the Nullius repository, `REPO` below: it runs code from there.
 
 # Fix tasks
 

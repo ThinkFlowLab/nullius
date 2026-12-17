@@ -2,6 +2,7 @@
 name: find-flawed-tasks
 description: Find the flawed and ambiguous tasks of a benchmark from finished Nullius runs and propose them as pending task flags for a person to accept. Use it when the user asks which tasks of a benchmark are broken, unfair, flawed or ambiguous, why no agent passes some tasks, whether the expected answers can be trusted, or wants task flags proposed for the filtered score.
 ---
+This workflow needs a checkout of the Nullius repository, `REPO` below: it runs code from there.
 
 # Flag tasks
 

@@ -2,6 +2,7 @@
 name: label-benchmark
 description: Propose a benchmark's Leaderboard labels - which capabilities and domains each dataset and task counts for - as a labels.json for a person to accept. Use it after importing a benchmark, when a benchmark gets a new version, or when the user asks to label, tag or classify its tasks for the Leaderboard, or to review or update its labels. Never runs the benchmark.
 ---
+This workflow needs a checkout of the Nullius repository, `REPO` below: it runs code from there.
 
 # Label a benchmark
 
