@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-from nullius import cli, client, mcp_server
+from nullius import cli, client, mcp_server, skill
 
 TOKEN = "the-test-token"
 
@@ -352,6 +352,7 @@ class McpTools(Case):
         got = mcp_server.handle({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}}, self.nx)
         self.assertEqual(got["result"]["protocolVersion"], "2025-03-26")
         self.assertEqual(got["result"]["capabilities"], {"tools": {}})
+        self.assertEqual(got["result"]["instructions"], skill.manual())       # an assistant over MCP gets the manual
         self.assertIsNone(mcp_server.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}, self.nx))
         tools = mcp_server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, self.nx)["result"]["tools"]
         self.assertEqual({t["name"] for t in tools}, set(mcp_server.TOOLS))

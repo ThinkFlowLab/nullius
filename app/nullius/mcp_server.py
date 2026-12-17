@@ -6,6 +6,7 @@ Each tool is one call of ``nullius.client.Client`` and answers its JSON
 document. What a tool may do is the token's scope: with a ``read`` token the
 run tools answer the server's refusal. ``start_run`` starts only when
 ``confirm`` answers the question ``check_run`` returned, as Review asks it.
+``initialize`` sends the manual of ``nullius skill`` as its ``instructions``.
 Standard library only.
 """
 from __future__ import annotations
@@ -14,6 +15,7 @@ import argparse
 import json
 import sys
 
+from nullius import skill
 from nullius.client import ApiError, Client
 
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")     # ours first
@@ -34,8 +36,7 @@ TOOLS = {
                   lambda nx, a: nx.catalogue()),
     "list_jobs": ("The jobs of the open workspace: dataset, agent, model, outcome counts, raw and adjusted solve rate.", {}, [],
                   lambda nx, a: nx.jobs()),
-    "get_job": ("One job with every trial: outcome, reward, cost, tokens, exception. Read the adjusted rate and the "
-                "outcome counts first: the raw rate counts infrastructure failures as misses.", _JOB, ["job_id"],
+    "get_job": ("One job with every trial: outcome, reward, cost, tokens, exception.", _JOB, ["job_id"],
                 lambda nx, a: nx.job(a["job_id"])),
     "get_trial": ("One trial: outcome, checks, usage, exception and the steps of its trajectory with their tool calls.",
                   _TRIAL, ["job_id", "trial"], lambda nx, a: nx.trial(a["job_id"], a["trial"])),
@@ -106,7 +107,8 @@ def handle(m, nx):
     if method == "initialize":
         asked = params.get("protocolVersion")
         result = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
-                  "capabilities": {"tools": {}}, "serverInfo": {"name": "nullius", "version": "1"}}
+                  "capabilities": {"tools": {}}, "serverInfo": {"name": "nullius", "version": "1"},
+                  "instructions": skill.manual()}
     elif method == "tools/list":
         result = {"tools": listed()}
     elif method == "tools/call":
