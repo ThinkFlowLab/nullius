@@ -127,7 +127,7 @@ nullius remote workspaces
 nullius remote jobs
 nullius remote job JOB [TRIAL]
 nullius remote compare JOB JOB [--matched]
-nullius remote leaderboard [--suite KEY@VERSION] [--row KEY]... [--every-task] [--hide-axis AXIS] [--unchecked-labels include] [--never-run show]
+nullius remote leaderboard [--suite KEY[@VERSION]] [--row KEY]... [--every-task] [--hide-axis AXIS] [--unchecked-labels include] [--never-run show]
 nullius remote judgements JOB [--lane llm]
 nullius remote judge JOB [TRIAL] [--lane llm] [--yes]
 nullius remote check RECIPE
