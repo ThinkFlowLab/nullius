@@ -171,7 +171,12 @@ prints the writable folder under the active user catalogue. Work there, then:
   MCP server on the machine"). A project with a lock file installs at its
   pins: `driver.install.locked`. Say in `score.says` and the entry's limitations whatever
   differs from the paper. `score` replies `{reward, detail}`, plus `passed`
-  for a pass/fail benchmark;
+  for a pass/fail benchmark. The upstream's official grading model is
+  `score.judge`; its route reaches `score`, and `turn` or `answer` where the
+  upstream grades as it runs: point that model's client at it there and return
+  the verdict from `score`, never grading twice. If the upstream has not
+  graded the unit yet, its grading script runs from `score`, once per unit. A
+  grader with no model needs no judge;
 - every dataset the upstream publishes for evaluation, each a dataset here
   (its default task set where it has splits; a domain or split loaded by the
   upstream's own loader is a dataset with no file); what is left out - a
@@ -195,9 +200,10 @@ prints the writable folder under the active user catalogue. Work there, then:
     pipeline with another model is the `model` setup; a pipeline the paper
     measures as a memory or retriever is also offered as a reference Module,
     so other Modules compare with it. Models the upstream's code asks
-    besides the answerer (an extraction or summary model) are the original's
-    `side_models`, sent as the provider names them (`served_as`), never as
-    the reader;
+    in the answerer's pipeline (an extraction or summary model; never a
+    grader, `score.judge`, nor the `simulator` every agent meets) are the
+    original's `side_models`, sent as the provider names them (`served_as`),
+    never as the reader;
   - **a choice a run makes that changes what is measured** (a search, a
     retriever, a top-k, a reading method, a mode, a batch, a model list) is a
     benchmark option (`options` in `standard.json`: `values`, `default`, the
