@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import importlib.metadata
 import re
+import shlex
 import sys
 from pathlib import Path
 
@@ -123,7 +124,7 @@ def compose(path: Path, **more: str) -> str:
 
 def workflow(name: str) -> str:
     s = skills()[name]
-    python = sys.executable if _PACKAGED else f"PYTHONPATH={HERE.parent} {sys.executable}"   # a checkout: its own source
+    python = sys.executable if _PACKAGED else f"PYTHONPATH={shlex.quote(str(HERE.parent))} {shlex.quote(sys.executable)}"   # a checkout: its own source
     return (f"Skill folder: {s['dir']}\nPython for its scripts: {python}\n\n{EVIDENCE}\n\n"
             + links(body((s["dir"] / "SKILL.md").read_text(encoding="utf-8"))))
 

@@ -1,8 +1,8 @@
 """Ask decision models whether a benchmark task carries each axis, for /label-benchmark's second step.
 
-    python3 decide.py TASKS.jsonl [--model A --model B [--model C]] [--axis AXIS ...] [--max-calls N] [--decided FILE] [--dry-run] >> decisions.jsonl
-    python3 decide.py TASKS.jsonl [--model A --model B [--model C]] [--axis AXIS ...] --decided FILE --results
-    python3 decide.py --list-models
+    PY SKILL/scripts/decide.py TASKS.jsonl [--model A --model B [--model C]] [--axis AXIS ...] [--max-calls N] [--decided FILE] [--dry-run] >> decisions.jsonl
+    PY SKILL/scripts/decide.py TASKS.jsonl [--model A --model B [--model C]] [--axis AXIS ...] --decided FILE --results
+    PY SKILL/scripts/decide.py --list-models
 
 A line of TASKS is ``{"dataset", "task", "state": {"request": ..., "checks": ..., ...}}``, the state's fields any
 JSON (STATE names them). Every axis of ``definitions.json`` is asked, but those the line lists in ``skip``, which
@@ -57,7 +57,8 @@ import urllib.request
 
 HERE = Path(__file__).resolve()
 # a checkout keeps the definitions under app/, an installed package beside the skills
-DEFS = next(p for p in (HERE.parents[5] / "app" / "nullius", HERE.parents[4]) if (p / "leaderboard" / "definitions.json").is_file())
+DEFS = next((p for p in (HERE.parents[5] / "app" / "nullius", HERE.parents[4]) if (p / "leaderboard" / "definitions.json").is_file()),
+            HERE.parents[4])
 # Fixed: no option, argument or variable changes them. TypeSafe's models, and the others SYSTEMONE names, are asked
 # on `systemone`; another maker's on `decisions`. Both take the same request and give the same reply.
 URLS = {"systemone": "https://openrouter.ai/api/v1/systemone", "decisions": "https://openrouter.ai/api/alpha/decisions"}

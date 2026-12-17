@@ -1,7 +1,7 @@
 """Count the attempts of a benchmark's tasks, and merge readers' votes into proposed task flags.
 
-    python3 flags.py spot  JOB [JOB ...] --out DIR [--only nobody,split,sometimes,always]
-    python3 flags.py merge DIR/cases.json --votes DIR --material DIR [--material DIR ...] --out DIR
+    PY SKILL/scripts/flags.py spot  JOB [JOB ...] --out DIR [--only nobody,split,sometimes,always]
+    PY SKILL/scripts/flags.py merge DIR/cases.json --votes DIR --material DIR [--material DIR ...] --out DIR
 
 Calls no model and writes only into --out. The flags it writes are for ``nullius flags import``.
 """
@@ -13,7 +13,6 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[5] / "app"))
 
 KINDS = ("flawed", "ambiguous")
 VERDICTS = KINDS + ("fair", "cannot_tell")

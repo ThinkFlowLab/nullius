@@ -29,7 +29,8 @@ Below, `SKILL` and `PY` are the skill folder and the Python that `nullius skill 
 
 Choose the source entry first and keep it to the end: releases, prior labels, terms and tasks come from it alone. Only
 a contribution the user asked for by name takes the bundled entry, even beside the user's own copy of `KEY`: each
-`PY` command then starts with the variable below, and `ENTRY` is `REPO/app/nullius/catalogue/benchmarks/KEY`.
+`PY` command then starts with the variable below, `SKILL` and `PY` come from `PYTHONPATH=REPO/app python3 -m nullius skill
+label-benchmark`, and `ENTRY` is `REPO/app/nullius/catalogue/benchmarks/KEY`.
 Anything else takes the entry Nullius reads and never sets the variable.
 
 A benchmark with no `standard.json` (a Harbor-only entry) cannot be labelled yet: say so and stop. The first command
