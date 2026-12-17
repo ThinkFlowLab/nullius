@@ -138,6 +138,8 @@ def payload(wheel: Path) -> int:
                     assert archive.read(target) == source.read_bytes(), target
         assert not any(n.startswith('nullius/skills/maintenance/') for n in names), 'a maintenance skill shipped'
         assert archive.read('nullius/docs/field-guide.md') == (app.parent / 'docs' / 'field-guide.md').read_bytes()
+        for text in ('manual.md', 'mcp.md'):
+            assert archive.read('nullius/' + text) == (app / 'nullius' / text).read_bytes(), text
         assert any(n.endswith('.dist-info/licenses/LICENSE') for n in names)
         licences = {Path(n).name: n for n in names if '.dist-info/licenses/' in n and n.endswith('-OFL.txt')}
         expected = {p.name: p for p in (app / 'static/fonts').glob('*-OFL.txt')}

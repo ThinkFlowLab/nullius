@@ -6,7 +6,7 @@ Each tool is one call of ``nullius.client.Client`` and answers its JSON
 document. What a tool may do is the token's scope: with a ``read`` token the
 run tools answer the server's refusal. ``start_run`` starts only when
 ``confirm`` answers the question ``check_run`` returned, as Review asks it.
-``initialize`` sends the manual of ``nullius skill`` as its ``instructions``.
+``initialize`` sends ``skill.instructions()``: the rules it shares with ``nullius skill``, and how to use the tools.
 Standard library only.
 """
 from __future__ import annotations
@@ -108,7 +108,7 @@ def handle(m, nx):
         asked = params.get("protocolVersion")
         result = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
                   "capabilities": {"tools": {}}, "serverInfo": {"name": "nullius", "version": "1"},
-                  "instructions": skill.manual()}
+                  "instructions": skill.instructions()}
     elif method == "tools/list":
         result = {"tools": listed()}
     elif method == "tools/call":

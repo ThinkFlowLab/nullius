@@ -93,6 +93,25 @@ class Manual(unittest.TestCase):
         self.assertIn("run-analysis", err.getvalue())
 
 
+class Instructions(unittest.TestCase):
+    """What ``nullius mcp`` sends: the shared rules and the tools, for an assistant that may have no shell."""
+
+    def test_the_mcp_text_names_no_shell_command_and_stays_under_400_words(self):
+        text = skill.instructions()
+        self.assertLess(len(text.split()), 400)
+        self.assertNotRegex(text, r"\bnullius [a-z]|(?<![\w-])--[a-z]|\bROOT\b|PYTHONPATH")
+
+    def test_it_names_only_tools_the_server_has_and_shares_its_rules_with_the_manual(self):
+        from nullius import mcp_server
+        tools = skill.instructions().split("## The tools")[1].split("\n## ")[0]
+        named = set(re.findall(r"`([a-z]+_[a-z_]+)`", tools))
+        self.assertTrue(named and named <= set(mcp_server.TOOLS), named - set(mcp_server.TOOLS))
+        for slot, value in skill.SHARED.items():
+            with self.subTest(slot=slot):
+                self.assertIn(skill.links(value), skill.instructions())
+                self.assertIn(skill.links(value), skill.manual())
+
+
 class Command(unittest.TestCase):
     def test_help_lists_skill_first_and_a_broken_settings_file_never_hides_the_manual(self):
         with tempfile.TemporaryDirectory(prefix="nullius-skill-") as tmp:

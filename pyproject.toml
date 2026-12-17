@@ -55,7 +55,7 @@ _nullius_app = "app"
 dependencies = {file = ["app/requirements.txt"]}
 
 [tool.setuptools.package-data]
-nullius = ["manual.md"]
+nullius = ["manual.md", "mcp.md"]
 "nullius.skills" = ["evaluation/**/*.md", "evaluation/**/*.py", "evaluation/**/*.html", "integrations/**/*.md", "integrations/**/*.py", "integrations/**/*.html"]
 "nullius.docs" = ["field-guide.md"]
 "nullius.catalogue" = ["agents/*/*.json", "agents/*/*.mjs", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.txt", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "suites/*/*.json", "modules/*/*.json", "modules/*/*.py"]
