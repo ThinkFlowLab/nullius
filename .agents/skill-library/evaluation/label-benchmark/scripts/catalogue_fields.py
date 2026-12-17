@@ -22,6 +22,11 @@ its first `;` or `:`. Each task's own `checks` say how it is scored.
 import json
 import re
 import sys
+from pathlib import Path
+
+app = Path(__file__).resolve().parents[5] / "app"
+if (app / "nullius").is_dir():
+    sys.path.insert(0, str(app))                  # a checkout: its own source
 
 SEARCH = "agent.search/v1"
 

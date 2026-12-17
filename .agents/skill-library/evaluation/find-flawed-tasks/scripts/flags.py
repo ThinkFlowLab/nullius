@@ -13,6 +13,10 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+app = Path(__file__).resolve().parents[5] / "app"
+if (app / "nullius").is_dir():
+    sys.path.insert(0, str(app))                  # a checkout: its own source
+
 
 KINDS = ("flawed", "ambiguous")
 VERDICTS = KINDS + ("fair", "cannot_tell")

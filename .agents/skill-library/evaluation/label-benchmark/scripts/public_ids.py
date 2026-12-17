@@ -19,6 +19,11 @@ import os
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
+
+app = Path(__file__).resolve().parents[5] / "app"
+if (app / "nullius").is_dir():
+    sys.path.insert(0, str(app))                  # a checkout: its own source
 
 from nullius.leaderboard import labels
 from nullius.standard.contract import definitions
