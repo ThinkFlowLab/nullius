@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/assets/nullius/readme/header.svg" alt="Nullius — Bring anything. Run it. Prove it." width="1000"></h1>
+<h1 align="center"><img src="docs/assets/nullius/readme/header.svg" alt="Nullius: Bring anything. Run it. Prove it." width="1000"></h1>
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> ·

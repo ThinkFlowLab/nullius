@@ -141,7 +141,7 @@ Then [read the results](results.md).
 5. Check the recipe and its prerequisites in **Review**, then press **Run**.
 
 !!! warning "A run calls paid model APIs"
-    Only **Run** from Review starts a job.
+    Only **Run** from Review, or [`nullius standard run`](cli/run.md), starts a job.
 
 ## If the app is on another machine
 

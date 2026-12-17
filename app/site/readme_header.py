@@ -58,7 +58,7 @@ def render():
              '<path d="M15 49 49 15"/></g>')
     body += lettering('nullius', 500, 172, 132, SERIF, color='#eef0f3')
     body += lettering('Bring anything. Run it. Prove it.', 500, 222, 24)
-    result = {'header.svg': svg(1000, 300, 'Nullius — Bring anything. Run it. Prove it.', body)}
+    result = {'header.svg': svg(1000, 300, 'Nullius: Bring anything. Run it. Prove it.', body)}
     for key, label, value, color, width, split in [
         ('python', 'PYTHON', '3.12+', '#405b7e', 141, 77),
         ('license', 'LICENSE', 'Apache-2.0', '#3f635b', 188, 81),

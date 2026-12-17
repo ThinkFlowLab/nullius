@@ -5,9 +5,9 @@
 | Code | Meaning |
 | --- | --- |
 | 0 | done |
-| 1 | unexpected error (a traceback) |
+| 1 | unexpected error (a traceback), or (`standard list`) a `problem:` line, a broken suite included |
 | 2 | usage: bad flag or missing argument, or (`standard replay`, `study`, `recount`) a refusal, or (`remote`) a recipe file it cannot read |
-| 3 | input not found |
+| 3 | input not found, or (`standard run SUITE`) a member that fails, the failed jobs named last |
 | 4 | an ambiguous job id, or (`flags`) invalid input or another dataset, or (`remote`) a refused or unreachable request, `run --follow` not ending `done`, `copy-back` with the job still on the host, or (`runs show --request`) a request that does not rebuild to the hash sent, or (`standard replay`, `study`) a call's request not whole in the record, or (`standard replay`) no send answered, or (`study`) a study not ending `done` without `--stop-after` |
 
 `nullius migrate` exits 1 on invalid input or a destination conflict, with

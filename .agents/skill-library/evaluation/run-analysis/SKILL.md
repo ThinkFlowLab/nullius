@@ -69,7 +69,7 @@ exception counts and the token counts over the exit code and the reward.
 
 How to act on it:
 
-- **Nothing ran, or one error explains most trials** — the run is not analysable. Find the root
+- **Nothing ran, or one error explains most trials**: the run is not analysable. Find the root
   cause, state it in a sentence with the evidence, say what to change, and stop. This is the whole
   answer to "what went wrong in run X". Do not build a page for a broken run unless the user asks.
   The decisive line is usually the *last* line of one trial's `exception.txt` or of the agent's log
@@ -77,9 +77,9 @@ How to act on it:
   healthy, say so: it confirms the cause was external and gives the user a run to use instead.
   Shape of the reply: the cause in one bold sentence; three to five evidence bullets with counts
   and the exact error text; the layer at fault; what to change; what the files cannot tell you.
-- **Failure started mid-run, or the job is incomplete** — say so, give the time it started and how
+- **Failure started mid-run, or the job is incomplete**: say so, give the time it started and how
   many trials are usable, and ask whether to analyse the usable part or wait for a rerun.
-- **Healthy** — continue. A handful of scattered exceptions is normal; they become a finding.
+- **Healthy**: continue. A handful of scattered exceptions is normal; they become a finding.
 
 Distinguish the layers when naming a cause: the model provider (authentication, budget, outages),
 the harness (import errors, timeouts, container build), the agent scaffold, the benchmark.
@@ -91,7 +91,7 @@ python3 S analyze <run> [<run> ...] --label NAME [--label NAME ...] --out metric
 ```
 
 Optional flags: `--title`, `--group-regex` (how tasks are grouped for the per-group breakdown; the
-default strips the shared prefix of the task names and works for most benchmarks — check the printed
+default strips the shared prefix of the task names and works for most benchmarks; check the printed
 groups and pass a regex when they are too coarse or too fine), `--ignore-tool` (some agents log a
 generic wrapper call next to each real tool call, which doubles tool counts; look at `top_tools` in
 the output and exclude the wrapper), `--pass-threshold` for benchmarks with partial rewards.
