@@ -4,8 +4,8 @@
 
 Each tool is one call of ``nullius.client.Client`` and answers its JSON
 document. What a tool may do is the token's scope: with a ``read`` token the
-run tools answer the server's refusal. ``start_run`` starts only when
-``confirm`` answers the question ``check_run`` returned, as Review asks it.
+run tools answer the server's refusal. ``start_run`` starts the run; ``confirm``
+answers ``check_run``'s question, when the recipe has one.
 ``initialize`` sends ``skill.instructions()``: the rules it shares with ``nullius skill``, and how to use the tools.
 Standard library only.
 """
@@ -66,8 +66,8 @@ TOOLS = {
     "check_run": ("What Review shows for a recipe, without starting it: errors, the prerequisites of each machine, "
                   "and the question to confirm.", {**_RECIPE, "where": _S}, ["recipe"],
                   lambda nx, a: nx.check(a["recipe"], a.get("where"))),
-    "start_run": ("Start a recipe. It spends model tokens and machine time: call check_run first, and set confirm only "
-                  "when the person has agreed to the question it returned.", {**_RECIPE, "where": _S, "confirm": _B, **_WORKSPACE}, ["recipe"],
+    "start_run": ("Start a recipe. It spends model tokens and machine time and starts with or without confirm: call it "
+                  "only after the person agrees to the run and to check_run's question; confirm answers that question.", {**_RECIPE, "where": _S, "confirm": _B, **_WORKSPACE}, ["recipe"],
                   lambda nx, a: nx.start(a["recipe"], a.get("where"), confirm=a.get("confirm") is True, workspace=a.get("workspace"))),
     "list_runs": ("The runs the server follows: state, stages, job ids.", {}, [], lambda nx, a: nx.runs()),
     "get_run": ("One run: state, stages, and its log lines from `since` on.", {**_RUN, "since": _I}, ["run_id"],

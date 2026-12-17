@@ -38,7 +38,7 @@ These commands read files. They write nothing and send no model call.
 - `ROOT` is a folder that holds job folders. `JOB_ID` is a name that `nullius runs list` prints. `TRIAL` is a trial name that `nullius runs show` prints.
 - `--json` prints one JSON document on stdout. Messages go to stderr.
 - `unknown` in the outcome counts is an outcome: docs/field-guide.md#outcomes defines it and every other outcome.
-- An exit code other than 0 has one meaning for each code: docs/cli/exit-codes.md.
+- Exit codes other than 0: docs/cli/exit-codes.md.
 
 {reading}
 
