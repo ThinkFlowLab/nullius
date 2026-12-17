@@ -1114,11 +1114,15 @@ def _versioned(d: dict, kind: str) -> List[str]:
     up = d.get("upstream") or {}
     if "data_unchanged" in up:                                        # one version's word on its own data
         bad.append("upstream.data_unchanged: goes in each version, under versions")
-    sources = {(b.get("upstream") or {}).get("repository") for b in vs.values() if isinstance(b, dict)} if isinstance(vs, dict) else set()
-    if (kind == "benchmark" and (d.get("units") or {}).get("share_changes") is False and not up.get("repository")
-            and len(sources - {None}) > 1):                          # no shared source to tell an official one from a fork
-        bad += [f"versions.{v}.upstream.origin: official or experiment, since units.share_changes is false and the versions "
-                "name different repositories" for v, b in vs.items() if isinstance(b, dict) and "origin" not in (b.get("upstream") or {})]
+    if kind == "benchmark" and (d.get("units") or {}).get("share_changes") is False and not up.get("repository"):
+        # no shared source to tell an official version from a fork: where sources differ (no repository is one), each
+        # version names its origin, unless its source is one a version says is official
+        mine = {v: (b.get("upstream") or {}) if isinstance(b.get("upstream"), dict) else {} for v, b in vs.items() if isinstance(b, dict)}
+        source = {v: u.get("repository") if isinstance(u.get("repository"), str) else None for v, u in mine.items()}
+        official = {source[v] for v, u in mine.items() if u.get("origin") == "official"}
+        if len(set(source.values())) > 1:
+            bad += [f"versions.{v}.upstream.origin: official or experiment, since units.share_changes is false and the "
+                    "versions come from different sources" for v, u in mine.items() if "origin" not in u and source[v] not in official]
     if (d.get("upstream") or {}).get("version"):
         bad.append("upstream.version: the versions are the keys of versions")
     if d.get("default") not in vs:
@@ -2367,11 +2371,14 @@ def _entry_origin(folder: str) -> Optional[str]:
     another word (:func:`origin_of` reads None as official)."""
     try:
         with open(os.path.join(folder, catalog.ENTRY)) as f:
-            origin = catalog.origin_of(json.load(f))
+            entry = json.load(f)
     except FileNotFoundError:
         return "official"
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError):
         return None
+    if not isinstance(entry, dict) or ("origin" in entry and entry["origin"] not in (*catalog.ORIGINS, "community")):
+        return None                                                   # a word it says, read as written, never defaulted
+    origin = catalog.origin_of(entry)
     return origin if origin in catalog.ORIGINS else None
 
 

@@ -83,11 +83,18 @@ class Schema(unittest.TestCase):
         apart = dict(b, upstream={"license": "MIT"}, default="1", versions={
             "1": {"upstream": {"repository": "https://example.org/up", "tested": "a" * 40}},
             "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
-        said = "official or experiment, since units.share_changes is false and the versions name different repositories"
+        said = "official or experiment, since units.share_changes is false and the versions come from different sources"
         self.assertIn(f"versions.2.upstream.origin: {said}", definitions.problems(apart, "benchmark"))
         apart["versions"]["1"]["upstream"]["origin"] = "official"
         apart["versions"]["2"]["upstream"].update(origin="experiment", data_unchanged=True)
         self.assertEqual(definitions.problems(apart, "benchmark"), [])
+        apart["versions"]["0"] = {"upstream": {"repository": "https://example.org/up", "tested": "c" * 40}}
+        self.assertEqual(definitions.problems(apart, "benchmark"), [])                           # an official source's older release
+        by_url = dict(apart, versions={"1": {}, "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
+        self.assertIn(f"versions.2.upstream.origin: {said}", definitions.problems(by_url, "benchmark"))  # from URL-only data to a fork
+        self.assertIn(f"versions.1.upstream.origin: {said}", definitions.problems(by_url, "benchmark"))
+        listed = dict(apart, versions={"1": {}, "2": {"upstream": {"repository": ["https://example.org/fork"], "tested": "b" * 40}}})
+        self.assertTrue(definitions.problems(listed, "benchmark"))                               # said, not a crash
         self.assertEqual(definitions.problems(dict(b, units=self.b["units"], upstream=dict(up, fixes=["a fix"])), "benchmark"), [])
         self.assertIn(refused, definitions.problems(dict(b, upstream=dict(up, origin="experiment")), "benchmark"))
         self.assertIn(refused, definitions.problems(dict(b, _origin="experiment"), "benchmark"))
@@ -104,7 +111,7 @@ class Schema(unittest.TestCase):
                 json.dump({"origin": "experiment"}, f)
             self.assertIn(f"benchmark fakebench: {refused}", read())
             unread = "benchmark fakebench: benchmark.json: an origin, one of ('official', 'experiment'), since units.share_changes is false"
-            for sibling in ('{"origin": "experimnt"}', "{not json"):                    # never official by default
+            for sibling in ('{"origin": "experimnt"}', '{"origin": false}', '{"origin": ""}', "[]", "{not json"):                    # never official by default
                 with open(os.path.join(here, "benchmark.json"), "w") as f:
                     f.write(sibling)
                 self.assertIn(unread, read())
