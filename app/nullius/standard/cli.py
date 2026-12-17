@@ -94,6 +94,7 @@ provider's variable (``HF_TOKEN``) from the environment first.
 from __future__ import annotations
 
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -342,7 +343,7 @@ def cmd_check(a):
 def cmd_fit(a):
     b = definitions.get("benchmark", a.benchmark)
     if not b:
-        sys.exit(f"no benchmark {a.benchmark!r}")
+        sys.exit(_no_benchmark(a.benchmark))
     print(f"{b['label']} ({definitions.said(b['family'])} benchmark) needs: " + (", ".join(b["needs"]) or "no port: it runs only as its Original setup"))
     for p in b["needs"]:
         print(f"  {p}: {ports.PORTS[p]['summary']}")
@@ -642,8 +643,17 @@ def _bench(key):
     """A benchmark of the catalogue, or a conformance kit by its key."""
     b = definitions.get("benchmark", key) or next((k for k in definitions.kits() if k["key"] == key), None)
     if not b:
-        sys.exit("; ".join(definitions.refused("benchmark", key)) or f"no benchmark {key!r}")
+        sys.exit("; ".join(definitions.refused("benchmark", key)) or _no_benchmark(key))
     return b
+
+
+def _no_benchmark(key: str) -> str:
+    """``key`` names no benchmark: say the suite's command, or the closest names."""
+    if suites.find(key):
+        return f"{key} is a suite, not a benchmark: nullius standard run {key} AGENT"
+    names = {b["key"] for b in definitions.load("benchmark", every=True)[0]} | {s["key"] for s in suites.load()[0]}
+    close = difflib.get_close_matches(key.split("@")[0].lower(), sorted(names), n=3, cutoff=0.5)
+    return f"no benchmark {key!r}" + (f"; did you mean {', '.join(close)}?" if close else "; nullius standard list names them")
 
 
 # the options a suite refuses (``suites.FIXED``), by their name in the command's namespace
@@ -1076,7 +1086,7 @@ def _find_bench(key):
 def cmd_set_create(a):
     b = _find_bench(a.benchmark)
     if b is None:
-        raise sets.NotFound(f"no benchmark {a.benchmark!r}")
+        raise sets.NotFound(_no_benchmark(a.benchmark))
     filtered = a.search is not None or bool(a.category)
     listed = filtered or a.sample is not None
     if a.seed is not None and a.sample is None:
@@ -1238,7 +1248,7 @@ def cmd_units(a):
     try:
         b = _find_bench(a.benchmark)
         if b is None:
-            raise unit_list.NotFound(f"no benchmark {a.benchmark!r}")
+            raise unit_list.NotFound(_no_benchmark(a.benchmark))
         try:
             given = options(a.bench_option, "--bench-option")
         except SystemExit as e:
