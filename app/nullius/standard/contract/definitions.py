@@ -400,7 +400,8 @@ def _version_upstream(d: dict, v: str) -> dict:
     own = (d["versions"][v] or {}).get("upstream") or {}
     if ("repository" in own or "tested" in own) and "tag" not in own:
         up.pop("tag", None)                                           # another repository or commit: the shared tag is not its
-    if own.get("repository", up.get("repository")) != up.get("repository") and "repository" in up:
+    if (own.get("repository", up.get("repository")) != up.get("repository") and "repository" in up
+            and (d.get("units") or {}).get("share_changes") is not False):  # restricted data: each version says it
         up["origin"] = "experiment"                                   # another source, unless it says its own origin
     return dict(up, **own, version=v)
 
@@ -1109,6 +1110,10 @@ def _versioned(d: dict, kind: str) -> List[str]:
     for k in (("proven",) if kind == "benchmark" else ("install", "proven", "offers")):
         if k in d:
             bad.append(f"{k}: goes in each version, under versions")
+    restricted = kind == "benchmark" and (d.get("units") or {}).get("share_changes") is False
+    for k in ("origin", "data_unchanged") if restricted else ("data_unchanged",):
+        if k in (d.get("upstream") or {}):                            # each version's own word
+            bad.append(f"upstream.{k}: goes in each version, under versions")
     if (d.get("upstream") or {}).get("version"):
         bad.append("upstream.version: the versions are the keys of versions")
     if d.get("default") not in vs:
@@ -2036,11 +2041,14 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("units.public_ids: the path in the upstream repository where it publishes the task ids")
             elif u.get("redistribute") is not False or not (d.get("upstream") or {}).get("repository"):
                 bad.append("units.public_ids: only with units.redistribute: false and an upstream repository")
-        kept = (d.get("upstream") or {}).get("data_unchanged")
         if "share_changes" in u and not isinstance(u["share_changes"], bool):
             bad.append("units.share_changes: false when a changed copy of the data may not be shared")
-        if u.get("share_changes") is False and origin_of(d) == "experiment" and kept is not True:
-            bad.append("upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change")
+        elif u.get("share_changes") is False:                         # nothing inferred: each version says where it comes from
+            up = d.get("upstream") or {}
+            if "origin" not in up:
+                bad.append("upstream.origin: official or experiment, said by each version, since units.share_changes is false")
+            elif up["origin"] == "experiment" and up.get("data_unchanged") is not True:
+                bad.append("upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change")
         cats = u.get("categories", {})
         if not isinstance(cats, dict) or not all(
                 isinstance(c, dict) and set(c) <= {"label", "names"} and isinstance(c.get("label", ""), str)
@@ -2323,8 +2331,7 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
     except (OSError, ValueError, TypeError, AttributeError) as e:
         return None, [f"{said(kind)} {key}: {e}"]
     try:
-        d = placed(d, kind, os.path.dirname(path)) if isinstance(d, dict) else d
-        found = problems(d, kind)
+        found = problems(dict(d, _here=os.path.dirname(path)) if isinstance(d, dict) else d, kind)
     except Exception as e:                       # a field of the wrong type the checks do not expect: left out, said
         found = [f"malformed ({type(e).__name__}: {e}); a field holds a value of the wrong type"]
     bad = [f"{said(kind)} {key}: {p}" for p in found]
@@ -2335,19 +2342,15 @@ def _read(path: str, kind: str, key: str) -> Tuple[Optional[dict], List[str]]:
     if bad:
         return None, bad
     notes = warnings(d, kind)
-    d = dict(d, _kind=kind, _removed=mark)
+    d = dict(d, _here=os.path.dirname(path), _kind=kind, _removed=mark)
     if notes:                                    # carried by each of its versions: ``nullius standard check`` says them once
         d["_warnings"] = [f"{said(kind)} {key}: {p}" for p in notes]
+    if kind == "benchmark":
+        d["_origin"] = _entry_origin(os.path.dirname(path))
     if kind == "agent":                          # where it comes from: the user's catalogue, or the bundle
         user = os.path.realpath(paths.catalogue_dir())
         d["from"] = "yours" if os.path.realpath(path).startswith(user + os.sep) else "bundled"
     return d, []
-
-
-def placed(d: dict, kind: str, here: str) -> dict:
-    """``d`` read from folder ``here``: with ``_here``, and a benchmark with its entry's origin (``_origin``),
-    which its checks read."""
-    return dict(d, _here=here, **({"_origin": _entry_origin(here)} if kind == "benchmark" else {}))
 
 
 def _entry_origin(folder: str) -> str:

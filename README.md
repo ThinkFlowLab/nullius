@@ -1,6 +1,7 @@
 <h1 align="center"><img src="docs/assets/nullius/readme/header.svg" alt="Nullius: Bring anything. Run it. Prove it." width="1000"></h1>
 
 <p align="center">
+  <a href="#ai-assistants">AI assistants</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#what-it-does">What it does</a> ·
   <a href="#documentation">Documentation</a> ·
@@ -11,6 +12,15 @@ Nullius runs AI evaluations on your machines and opens every score into the
 evidence behind it, so you know whether the agent failed or the benchmark did.\
 Add your own benchmark, agent or Module with a single prompt and iterate
 faster.
+
+## AI assistants
+
+Have your coding assistant run these two commands. The second prints all it needs to use Nullius.
+
+```bash
+uv tool install nullius-eval
+nullius skill
+```
 
 ## Quickstart
 
@@ -32,8 +42,7 @@ uv run --no-project --with-requirements app/requirements.txt app/app.py
 ```
 
 Open **[127.0.0.1:5057](http://127.0.0.1:5057)** to go straight to **Runs**.\
-The [Quickstart guide](docs/getting-started.md) covers the rest.\
-Using a coding assistant? Have it run `nullius skill` to learn Nullius.
+The [Quickstart guide](docs/getting-started.md) covers the rest.
 
 ```bash
 # open job folders from the command line

@@ -441,7 +441,7 @@ its local proof records, saved runs and credentials remain. Proofs the bundled e
 | `setup` | `unit`, `dir`; `attempt` with `limits.attempts`; `participant` (`agent`, `capability` or `control`) with `driver.participant` | `{prompt}`, any `mcp` servers, `environment`, an own image's `image`, `prepare`, `mount`, `internet` and `verify`, and `agent_seconds`, the unit's own agent timeout (up to 6 hours, instead of `limits.turn_seconds`); `progress`, a file in the trial the driver rewrites: `{steps, steps_limit, ended}` |
 | `turn` | The transcript so far; `simulator: {model, base_url, key}` when there is one; `judge` for an upstream that grades as the conversation ends; `attempt` with `limits.attempts` | The next message, `{done: true}`, or `restart` |
 | `produce` | A Module benchmark's recall, `base_url` and `key` | The reading, through the relay |
-| `answer` | `unit, dir, setup, model, base_url, key` | `{answer}`: the upstream's own answerer, for a [setup](#setups-as-published-your-model-your-agent-or-module) |
+| `answer` | `unit, dir, setup, model, base_url, key`; `simulator` and `judge`, each when there is one; `attempt` with `limits.attempts` | `{answer}`: the upstream's own answerer, for a [setup](#setups-as-published-your-model-your-agent-or-module) |
 | `score` | `unit, dir, transcript, answer`, `setup`, `verified` for an own image, `judge: {model, base_url, key}` when judged | `{reward, detail}`, optional `group` (a nonempty string identifying the task containing this unit, for the additional [grouped score means](field-guide.md#best-of-k-scores)), and `passed` when the benchmark passes or fails; `parts: {n, by, parts}` when the reward is a mean over several parts (a conversation's questions); the job's mean weighs it by `n` and breaks it down by `by`; `complement: {label, score, n, why}`, an experiment judge's score beside the reward, weighed by `n`, `why` the sentence its tooltip opens with; `stopped`, the reason of a stop asked while the unit ran, kept as `verifier_result.stopped`; `detail` holds benchmark-specific evidence, redacted for display; `detail.steps`, `detail.steps_limit` and `detail.ended`, the benchmark's own count of steps, its limit and its end |
 | `oracle` | `{unit, dir}` | `{answer}`, the reference; a workspace benchmark also writes it into `dir` |
 | `end` | `{unit, dir}`, with `driver.unit_end`, once a unit an agent ran has ended, also after a stop, when its `setup` was sent and the driver still runs with no request left unanswered | `{}` |
@@ -475,7 +475,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `limits.scored_cuts` | The cuts after which an agent's unit is still scored: `time`, `calls`, `end` ([a unit cut at a limit](cli/run.md#a-unit-cut-at-a-limit)) |
 | `units.redistribute` | `false` when the data may not be redistributed: `cli prove` then records no unit id |
 | `units.public_ids` | With `redistribute: false`: the path in the upstream repository where it publishes the unit ids. `labels.json` may then name units; the data stays unshared |
-| `units.share_changes` | `false` when a changed copy of the data may not be shared (no-derivatives terms): an experiment version is refused unless it says `upstream.data_unchanged: true` |
+| `units.share_changes` | `false` when a changed copy of the data may not be shared (no-derivatives terms). Each version then says its own `upstream.origin`, nothing inferred, and an `experiment` one is refused without `upstream.data_unchanged: true` |
 | `units.categories` | `{FIELD: {label, names: {VALUE: name}}}`: how `describe`'s categories read on a listing; `--category` still takes the value |
 
 !!! note "Call the upstream, never copy it"
@@ -569,7 +569,7 @@ An agent or a Module may keep several versions in its one file: an older release
 | Proof per version | A version runs what its ports offer, before any `cli conform KEY@VERSION`. Kit scores are per version; without `versions`, a proof on another `upstream.version` does not count |
 | In jobs | In the job name (`…__codex-0.160.1`) and the trial's `agent_info` |
 | `upstream.origin` | `official` (default) or `experiment`, another source or someone's fixes; unsaid, a version with `upstream.fixes`, or another `repository` than the shared one, is an experiment, and a benchmark's takes its `benchmark.json` `origin` |
-| `upstream.data_unchanged` | `true` when a benchmark's experiment version runs its official version's data unchanged, a fix to code alone |
+| `upstream.data_unchanged` | `true` when a benchmark's experiment version runs its official version's data unchanged, a fix to code alone; with `versions`, in that version's own block |
 | `upstream.adapter` | `{package, version, license}` of the ACP adapter an agent without native ACP runs through; its ACP scores hold for that adapter version only |
 | `upstream.core` | Which core an adapter runs; pin it in `install` when the adapter names a range (codex-acp 2.2.2 pins `@openai/codex@0.160.1`) |
 | Schema | Stays `nullius.agent/v1` (`nullius.capability/v1`): a file without `versions` is one version |
