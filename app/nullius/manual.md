@@ -37,6 +37,7 @@ These commands read files. They write nothing and send no model call.
 
 - `ROOT` is a folder that holds job folders. `JOB_ID` is a name that `nullius runs list` prints. `TRIAL` is a trial name that `nullius runs show` prints.
 - `--json` prints one JSON document on stdout. Messages go to stderr.
+- `unknown` in the outcome counts is an outcome: docs/field-guide.md#outcomes defines it and every other outcome.
 - An exit code other than 0 has one meaning for each code: docs/cli/exit-codes.md.
 
 {reading}
@@ -57,7 +58,7 @@ To use a Nullius server from an assistant over MCP:
 
 1. Start the server: `nullius serve`.
 2. Make a token: `nullius access create NAME --scope read`. It prints the token one time. A `read` token cannot start runs; `--scope run` can.
-3. Add this MCP server to the assistant: `NULLIUS_SERVER=http://127.0.0.1:5057 NULLIUS_TOKEN=TOKEN nullius mcp`.
+3. Add a stdio MCP server to the assistant: the command `nullius mcp`, with `NULLIUS_SERVER=http://127.0.0.1:5057` and `NULLIUS_TOKEN=TOKEN` in its environment. Example, for Claude Code: `claude mcp add nullius -e NULLIUS_SERVER=http://127.0.0.1:5057 -e NULLIUS_TOKEN=TOKEN -- nullius mcp`.
 
 `nullius remote --help` prints the same requests as shell commands.
 
