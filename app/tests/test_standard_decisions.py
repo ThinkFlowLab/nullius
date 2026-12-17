@@ -82,6 +82,25 @@ class Decisions(unittest.TestCase):
                 with self.subTest(apis=apis, url=url):
                     self.assertEqual(provider_endpoint('custom', {'MODEL_API_URL': url}, apis)[0], base)
 
+    def test_mixed_apis_follow_each_configured_endpoint(self):
+        v1 = 'http://127.0.0.1:8080/v1'
+        alpha = 'http://127.0.0.1:8080/alpha'
+
+        def custom(base, **endpoints):
+            return {'MODEL_TEAM': json.dumps({'base': base, 'endpoints': endpoints})}
+
+        for api, path in [('chat', '/chat/completions'), ('responses', '/responses'),
+                          ('messages', '/messages'), ('gemini', '/models')]:
+            shared = custom(v1, decisions=alpha + '/decisions', **{api: alpha + path})
+            split = custom(alpha, decisions='/decisions', **{api: v1 + path})
+            remapped = custom(alpha, decisions='/decisions', **{api: '/alternate' + path})
+            for apis in ([api, 'decisions'], ['decisions', api]):
+                with self.subTest(apis=apis):
+                    self.assertEqual(provider_endpoint('custom:TEAM', shared, apis)[0], alpha)
+                    for env in (split, remapped):
+                        with self.assertRaises(Refused):
+                            provider_endpoint('custom:TEAM', env, apis)
+
     def test_preflight_requires_native_answers(self):
         self.assertIn('/v1/decisions', preflight.ROUTES)
         self.assertTrue(preflight.response_matches('/v1/decisions', b'{"answers":{"q":{"choice":"a"}}}', False))
