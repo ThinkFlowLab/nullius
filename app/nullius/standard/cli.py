@@ -322,7 +322,7 @@ def cmd_check(a):
             return 1
         try:
             d = definitions.read_document(a.path, kind)
-            bad = definitions.problems(definitions.placed(d, kind, os.path.dirname(os.path.abspath(a.path))), kind)
+            bad = definitions.problems(dict(d, _here=os.path.dirname(os.path.abspath(a.path))), kind)
             notes = definitions.warnings(d, kind)
         except (OSError, ValueError) as e:
             bad, notes = [str(e)], []
@@ -491,8 +491,9 @@ def new_version(key: str, version: str) -> str:
             old = str(up.pop("version"))
             # A benchmark shares its execution settings until an author says what differs.
             block = {} if kind == "benchmark" else {"install": d.pop("install", {})}
-            if "data_unchanged" in up:                                # the old version's word on its data, not the new one's
-                block["upstream"] = {"data_unchanged": up.pop("data_unchanged")}
+            for k in ("origin", "data_unchanged"):                    # the old version's word, not the new one's
+                if k in up and (k == "data_unchanged" or (d.get("units") or {}).get("share_changes") is False):
+                    block.setdefault("upstream", {})[k] = up.pop(k)
             d["upstream"] = up
             d["default"], d["versions"] = old, {old: block}
         old = d["default"]

@@ -57,66 +57,32 @@ class Schema(unittest.TestCase):
         self.assertIn("units.redistribute: false when the data may not be redistributed",
                       definitions.problems(dict(self.b, units=dict(units, redistribute="no")), "benchmark"))
 
-    def test_an_experiment_of_data_whose_changes_may_not_be_shared_leaves_the_data_unchanged(self):
+    def test_each_version_of_data_whose_changes_may_not_be_shared_says_its_origin(self):
         up = {"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"}
-        b = dict(self.b, upstream=up, units=dict(self.b["units"], share_changes=False))
-        experiment = lambda **u: definitions.problems(dict(b, upstream=dict(up, fixes=["a grader fix"], **u)), "benchmark")
+        b = dict(self.b, units=dict(self.b["units"], share_changes=False))
+        check = lambda **u: definitions.problems(dict(b, upstream=dict(up, **u)), "benchmark")
+        said = "upstream.origin: official or experiment, said by each version, since units.share_changes is false"
         refused = "upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change"
-        self.assertEqual(definitions.problems(b, "benchmark"), [])
-        self.assertIn(refused, experiment())
-        self.assertEqual(experiment(data_unchanged=True), [])
-        self.assertIn(refused, experiment(data_unchanged=False))
-        self.assertIn("upstream.data_unchanged: true when this version's data is its official version's, unchanged",
-                      experiment(data_unchanged="yes"))
+        self.assertIn(said, check())
+        self.assertIn(said, check(fixes=["a fix"]))                                      # nothing inferred
+        self.assertEqual(check(origin="official"), [])
+        self.assertIn(refused, check(origin="experiment"))
+        self.assertEqual(check(origin="experiment", data_unchanged=True), [])
+        self.assertTrue(any(p.startswith("upstream.origin: one of") for p in check(origin="oficial")))
+        self.assertTrue(any(p.startswith("upstream.data_unchanged: true when") for p in check(origin="experiment", data_unchanged="yes")))
         self.assertIn("units.share_changes: false when a changed copy of the data may not be shared",
-                      definitions.problems(dict(b, units=dict(b["units"], share_changes="no")), "benchmark"))
-        fork = dict(b, default="1", versions={"1": {}, "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
-        self.assertIn(f"versions.2: {refused}", definitions.problems(fork, "benchmark"))
-        mine = {"repository": "https://example.org/fork", "tested": "b" * 40, "data_unchanged": True}
-        self.assertEqual(definitions.problems(dict(fork, versions={"1": {}, "2": {"upstream": mine}}), "benchmark"), [])
-        shared = definitions.problems(dict(fork, upstream=dict(up, data_unchanged=True)), "benchmark")  # never a fork's by inheritance
+                      definitions.problems(dict(b, upstream=dict(up, origin="official"), units=dict(b["units"], share_changes="no")), "benchmark"))
+        fork = {"repository": "https://example.org/fork", "tested": "b" * 40}
+        versioned = dict(b, upstream=up, default="1", versions={"1": {"upstream": {"origin": "official"}}, "2": {"upstream": fork}})
+        self.assertIn(f"versions.2: {said}", definitions.problems(versioned, "benchmark"))  # a fork is not inferred either
+        versioned["versions"]["2"]["upstream"] = dict(fork, origin="experiment", data_unchanged=True)
+        self.assertEqual(definitions.problems(versioned, "benchmark"), [])
+        shared = definitions.problems(dict(versioned, upstream=dict(up, origin="official", data_unchanged=True)), "benchmark")
+        self.assertIn("upstream.origin: goes in each version, under versions", shared)
         self.assertIn("upstream.data_unchanged: goes in each version, under versions", shared)
-        fixed = dict(b, upstream=dict(up, origin="official"), default="1", versions={"1": {}, "2": {"upstream": {"fixes": ["new data"]}}})
-        self.assertIn(f"versions.2: {refused}", definitions.problems(fixed, "benchmark"))        # its own fixes outrank a shared origin
-        fixed["versions"]["2"]["upstream"]["origin"] = "official"
-        self.assertNotIn(f"versions.2: {refused}", definitions.problems(fixed, "benchmark"))     # its own word outranks its fixes
-        apart = dict(b, upstream={"license": "MIT"}, default="1", versions={
-            "1": {"upstream": {"repository": "https://example.org/up", "tested": "a" * 40}},
-            "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
-        said = "official or experiment, since units.share_changes is false and the versions come from different sources"
-        self.assertIn(f"versions.2.upstream.origin: {said}", definitions.problems(apart, "benchmark"))
-        apart["versions"]["1"]["upstream"]["origin"] = "official"
-        apart["versions"]["2"]["upstream"].update(origin="experiment", data_unchanged=True)
-        self.assertEqual(definitions.problems(apart, "benchmark"), [])
-        apart["versions"]["0"] = {"upstream": {"repository": "https://example.org/up", "tested": "c" * 40}}
-        self.assertEqual(definitions.problems(apart, "benchmark"), [])                           # an official source's older release
-        by_url = dict(apart, versions={"1": {}, "2": {"upstream": {"repository": "https://example.org/fork", "tested": "b" * 40}}})
-        self.assertIn(f"versions.2.upstream.origin: {said}", definitions.problems(by_url, "benchmark"))  # from URL-only data to a fork
-        self.assertIn(f"versions.1.upstream.origin: {said}", definitions.problems(by_url, "benchmark"))
-        listed = dict(apart, versions={"1": {}, "2": {"upstream": {"repository": ["https://example.org/fork"], "tested": "b" * 40}}})
-        self.assertTrue(definitions.problems(listed, "benchmark"))                               # said, not a crash
-        self.assertEqual(definitions.problems(dict(b, units=self.b["units"], upstream=dict(up, fixes=["a fix"])), "benchmark"), [])
-        self.assertIn(refused, definitions.problems(dict(b, upstream=dict(up, origin="experiment")), "benchmark"))
-        self.assertIn(refused, definitions.problems(dict(b, _origin="experiment"), "benchmark"))
-        self.assertEqual(definitions.problems(dict(b, upstream=dict(up, origin="official", fixes=["a fix"])), "benchmark"), [])
-        with tempfile.TemporaryDirectory() as root:                    # read from disk, the entry's origin is checked
-            here = os.path.join(root, "fakebench")
-            shutil.copytree(os.path.join(FIX, "benchmarks", "fakebench"), here)
-            with open(os.path.join(here, "standard.json")) as f:
-                d = json.load(f)
-            with open(os.path.join(here, "standard.json"), "w") as f:
-                json.dump(dict(d, units=dict(d["units"], share_changes=False)), f)
-            read = lambda: definitions._read(os.path.join(here, "standard.json"), "benchmark", "fakebench")[1]
-            with open(os.path.join(here, "benchmark.json"), "w") as f:
-                json.dump({"origin": "experiment"}, f)
-            self.assertIn(f"benchmark fakebench: {refused}", read())
-            unread = "benchmark fakebench: benchmark.json: an origin, one of ('official', 'experiment'), since units.share_changes is false"
-            for sibling in ('{"origin": "experimnt"}', '{"origin": false}', '{"origin": ""}', "[]", "{not json"):                    # never official by default
-                with open(os.path.join(here, "benchmark.json"), "w") as f:
-                    f.write(sibling)
-                self.assertIn(unread, read())
-            os.remove(os.path.join(here, "benchmark.json"))
-            self.assertEqual(read(), [])
+        plain = dict(self.b, upstream=dict(up, fixes=["a fix"]))                          # no flag: inferred as before
+        self.assertEqual(definitions.problems(plain, "benchmark"), [])
+        self.assertEqual(definitions.origin_of(plain), "experiment")
 
     def test_public_ids_name_a_path_of_a_repository_whose_data_may_not_be_redistributed(self):
         b = dict(self.b, upstream={"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"})
