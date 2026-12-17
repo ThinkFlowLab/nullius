@@ -2,7 +2,6 @@
 name: find-flawed-tasks
 description: Find the flawed and ambiguous tasks of a benchmark from finished Nullius runs and propose them as pending task flags for a person to accept. Use it when the user asks which tasks of a benchmark are broken, unfair, flawed or ambiguous, why no agent passes some tasks, whether the expected answers can be trusted, or wants task flags proposed for the filtered score.
 ---
-This workflow needs a checkout of the Nullius repository, `REPO` below: it runs code from there.
 
 # Flag tasks
 
@@ -23,9 +22,8 @@ Two rules hold throughout:
   not its prompt, its tools, its memory or its tuning. Say so when you hand over.
 - **A flag never carries the expected outcome.** Its evidence is one short sentence that points to the problem.
 
-Below, `REPO` is the absolute path of the checkout this skill is in, `S` is
-`REPO/.agents/skills/find-flawed-tasks/scripts/flags.py` and `WORK` is a new folder outside the checkout and the runs, agreed
-with the user. Run `S` with the Python that runs Nullius.
+Below, `SKILL` and `PY` are the skill folder and the Python that `nullius skill find-flawed-tasks` prints, `S` is
+`SKILL/scripts/flags.py` and `WORK` a new folder outside the runs, agreed with the user.
 
 ## 1. Agree on the runs
 
@@ -41,7 +39,7 @@ for anything else you cannot find. Without the expected outcomes, stop.
 ## 3. Spot
 
 ```bash
-python3 S spot <job folder> [<job folder> ...] --out WORK
+PY S spot <job folder> [<job folder> ...] --out WORK
 ```
 
 An attempt passes with a full reward. One with no reward or an infrastructure error is left out (an agent that ran out
@@ -92,7 +90,7 @@ The brief:
 ## 5. Merge
 
 ```bash
-python3 S merge WORK/cases.json --votes WORK/votes --material WORK/material --out WORK
+PY S merge WORK/cases.json --votes WORK/votes --material WORK/material --out WORK
 ```
 
 A `flawed` or `ambiguous` vote counts only if its quotes are in the files they name; otherwise it becomes `cannot_tell`.
@@ -115,8 +113,8 @@ models voted (one model voting twice is weaker: say so), and that a person decid
 write to a run. Then, for each job, look at what it holds and import:
 
 ```bash
-PYTHONPATH=REPO/app python3 -m nullius flags list <root> <job id>
-PYTHONPATH=REPO/app python3 -m nullius flags import <root> <job id> --from WORK/find-flawed-tasks.json --by find-flawed-tasks
+PY -m nullius flags list <root> <job id>
+PY -m nullius flags import <root> <job id> --from WORK/find-flawed-tasks.json --by find-flawed-tasks
 ```
 
 The flags arrive **pending**, filled in on the trial page's User judge tab, and change no score until a person accepts

@@ -1,7 +1,7 @@
 """Check every task id ENTRY/labels.json names, before the file is committed, for a benchmark whose data may not be
 redistributed (``units.redistribute: false``).
 
-    PYTHONPATH=REPO/app python3 SKILL/scripts/public_ids.py ENTRY
+    PY SKILL/scripts/public_ids.py ENTRY
 
 Such a benchmark's labels may name tasks only under ``units.public_ids``, the path in the upstream repository where
 it publishes the ids, and only ids that are, at each version a rule or a map of ``copies`` is ``checked`` at:

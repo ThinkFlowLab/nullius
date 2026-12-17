@@ -1,6 +1,6 @@
 """The two state fields every task of a dataset gets from the catalogue alone: `benchmark` and `setup`.
 
-    PYTHONPATH=REPO/app python3 SKILL/scripts/catalogue_fields.py REF DATASET
+    PY SKILL/scripts/catalogue_fields.py REF DATASET
 
 Reads the benchmark at `REF` as a run reads it (`definitions.get`, a user's entry included). No wording per benchmark.
 

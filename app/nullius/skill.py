@@ -123,7 +123,8 @@ def compose(path: Path, **more: str) -> str:
 
 def workflow(name: str) -> str:
     s = skills()[name]
-    return (f"Skill folder: {s['dir']}\nPython for its scripts: {sys.executable}\n\n{EVIDENCE}\n\n"
+    python = sys.executable if _PACKAGED else f"PYTHONPATH={HERE.parent} {sys.executable}"   # a checkout: its own source
+    return (f"Skill folder: {s['dir']}\nPython for its scripts: {python}\n\n{EVIDENCE}\n\n"
             + links(body((s["dir"] / "SKILL.md").read_text(encoding="utf-8"))))
 
 

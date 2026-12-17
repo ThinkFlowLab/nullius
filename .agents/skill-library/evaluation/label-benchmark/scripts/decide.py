@@ -55,7 +55,9 @@ import time
 import urllib.error
 import urllib.request
 
-REPO = Path(__file__).resolve().parents[5]
+HERE = Path(__file__).resolve()
+# a checkout keeps the definitions under app/, an installed package beside the skills
+DEFS = next(p for p in (HERE.parents[5] / "app" / "nullius", HERE.parents[4]) if (p / "leaderboard" / "definitions.json").is_file())
 # Fixed: no option, argument or variable changes them. TypeSafe's models, and the others SYSTEMONE names, are asked
 # on `systemone`; another maker's on `decisions`. Both take the same request and give the same reply.
 URLS = {"systemone": "https://openrouter.ai/api/v1/systemone", "decisions": "https://openrouter.ai/api/alpha/decisions"}
@@ -97,7 +99,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def definitions():
-    with open(REPO / "app" / "nullius" / "leaderboard" / "definitions.json", encoding="utf-8") as fh:
+    with open(DEFS / "leaderboard" / "definitions.json", encoding="utf-8") as fh:
         return json.load(fh)
 
 

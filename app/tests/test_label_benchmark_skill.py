@@ -592,7 +592,7 @@ class Workflow(unittest.TestCase):
 
     def command(self, marker, **names):
         line = next(line for line in SKILL.joinpath("SKILL.md").read_text().splitlines() if marker in line)
-        code = re.search(r"python3 -c '(.*)'$", line).group(1)
+        code = re.search(r"PY -c '(.*)'$", line).group(1)
         for name, value in names.items():
             code = code.replace(name, value)
         out = io.StringIO()
@@ -622,7 +622,7 @@ class Workflow(unittest.TestCase):
         copy.joinpath("proofs.json").unlink(missing_ok=True)                   # it names the release removed
         listed = lambda: self.command("version_identity(b), [x", KEY=key).splitlines()
         text = SKILL.joinpath("SKILL.md").read_text()
-        bundled = re.search(r"# a contribution: NULLIUS_CATALOGUE=(\S+) before each PYTHONPATH=", text).group(1)
+        bundled = re.search(r"# a contribution: NULLIUS_CATALOGUE=(\S+) before each PY,", text).group(1)
         with mock.patch.dict(os.environ, {"NULLIUS_CATALOGUE": tmp.name}):
             ours = listed()
             self.assertTrue(ours)

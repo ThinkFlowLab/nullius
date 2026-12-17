@@ -2,7 +2,7 @@
 name: label-benchmark
 description: Propose a benchmark's Leaderboard labels - which capabilities and domains each dataset and task counts for - as a labels.json for a person to accept. Use it after importing a benchmark, when a benchmark gets a new version, or when the user asks to label, tag or classify its tasks for the Leaderboard, or to review or update its labels. Never runs the benchmark.
 ---
-This workflow needs a checkout of the Nullius repository, `REPO` below: it runs code from there.
+A contribution to the bundled catalogue needs a checkout of the Nullius repository, `REPO` below.
 
 # Label a benchmark
 
@@ -16,36 +16,36 @@ same proposal. You write it. A person accepts it.
   `SKILL/scripts/decide.py` alone, which has a key of its own: never through your own subagents, another model or
   another route. Never read, print or pass `NULLIUS_LABEL_OPENROUTER_KEY`: the user sets it before starting you,
   ideally a dedicated OpenRouter key with a low credit limit. Not set: ask, or stop after step 1.
-- **Only the axes of `labels.AXES`** (`REPO/app/nullius/leaderboard/labels.py`), each defined in
-  `REPO/app/nullius/leaderboard/definitions.json`.
+- **Only the axes of `labels.AXES`** (`nullius.leaderboard.labels`), each defined in `DEFS`.
   A label outside them is reported as a proposal and never written.
 - **Write only the format below.** The file is valid after any step: the user chooses how deep to go.
 - **A reason never restates a task.** It states the evidence in general terms ("asks for confirmation before
   paying"), never the task's question, its answer or its data. The same holds for the report.
 
-Below, `REPO` is the absolute path of the checkout this skill is in, `SKILL` is `REPO/.agents/skills/label-benchmark`,
+Below, `SKILL` and `PY` are the skill folder and the Python that `nullius skill label-benchmark` prints, `DEFS` is
+`definitions.json` in the folder `PY -c 'import os, nullius.leaderboard as l; print(os.path.dirname(l.__file__))'` prints,
 `KEY` the benchmark's key, `REF` the version labelled (`KEY` for its default or its only one, else `KEY@VERSION`) and
-`WORK` a new folder outside the checkout, agreed with the user.
+`WORK` a new folder outside any checkout, agreed with the user.
 
 Choose the source entry first and keep it to the end: releases, prior labels, terms and tasks come from it alone. Only
 a contribution the user asked for by name takes the bundled entry, even beside the user's own copy of `KEY`: each
-`PYTHONPATH=` command then starts with the variable below, and `ENTRY` is `REPO/app/nullius/catalogue/benchmarks/KEY`.
+`PY` command then starts with the variable below, and `ENTRY` is `REPO/app/nullius/catalogue/benchmarks/KEY`.
 Anything else takes the entry Nullius reads and never sets the variable.
 
 A benchmark with no `standard.json` (a Harbor-only entry) cannot be labelled yet: say so and stop. The first command
 prints where the entry, and a `labels.json` it already has, is read; the second, each release's identity and datasets.
-Read `REPO/app/nullius/leaderboard/definitions.json` whole first: its rules, and per axis its definition, when it holds
+Read `DEFS` whole first: its rules, and per axis its definition, when it holds
 (`in`) and when not (`out`), which you and a person judge by, and the `questions` step 2 asks. A test not clearly met gives no label.
 ```bash
-# a contribution: NULLIUS_CATALOGUE=REPO/app/nullius/catalogue before each PYTHONPATH=, here and below
-PYTHONPATH=REPO/app python3 -c 'from nullius.catalogue import catalog; print(catalog.entry_dir("KEY"))'
-PYTHONPATH=REPO/app python3 -c 'from nullius.standard.contract import definitions as d; [print(d.version_identity(b), [x["id"] for x in b.get("datasets") or []]) for b in d.load("benchmark", every=True)[0] if b["key"] == "KEY"]'
+# a contribution: NULLIUS_CATALOGUE=REPO/app/nullius/catalogue before each PY, here and below
+PY -c 'from nullius.catalogue import catalog; print(catalog.entry_dir("KEY"))'
+PY -c 'from nullius.standard.contract import definitions as d; [print(d.version_identity(b), [x["id"] for x in b.get("datasets") or []]) for b in d.load("benchmark", every=True)[0] if b["key"] == "KEY"]'
 ```
 
 Never for a contribution, else last and only to write: this prints `ENTRY`, where the proposal goes, and copies a
 bundled entry into user storage, where it replaces the bundled one. Say so first.
 ```bash
-PYTHONPATH=REPO/app python3 -c 'from nullius.catalogue import catalog; print(catalog.writable_dir("KEY"))'
+PY -c 'from nullius.catalogue import catalog; print(catalog.writable_dir("KEY"))'
 ```
 
 ## The terms come first
@@ -68,7 +68,7 @@ gated download), propose `units.public_ids` in the same diff: the path where it 
   no login and that the definition pins by `sha256`. Never a record fetched behind a gate or a credential. Apply the
   diff in the checkout, then, before the proposal is shown, this must exit 0; it prints counts, never an id:
   ```bash
-  PYTHONPATH=REPO/app python3 SKILL/scripts/public_ids.py ENTRY
+  PY SKILL/scripts/public_ids.py ENTRY
   ```
 - Without it, proposed or already set: no task id goes anywhere, not into `labels.json`, the report or a model. Skip
   both steps. Write dataset rules alone (no `tasks`), each from the benchmark's own statement in its README, paper or
@@ -96,7 +96,7 @@ gated download), propose `units.public_ids` in the same diff: the path where it 
   records for it, never a tag or a name read from the definition by hand:
 
   ```bash
-  PYTHONPATH=REPO/app python3 -c 'from nullius.standard.contract import definitions as d; print(d.version_identity(d.get("benchmark", "REF")))'
+  PY -c 'from nullius.standard.contract import definitions as d; print(d.version_identity(d.get("benchmark", "REF")))'
   ```
 - `copies`, beside `labels`, when one dataset holds tasks of another: each map names the `dataset` it maps, the
   dataset `of` the same tasks, `checked` as above, and `tasks` as `[unit, its unit there]` pairs, same ids included.
@@ -116,9 +116,9 @@ gated download), propose `units.public_ids` in the same diff: the path where it 
 ## 1. Field rules
 
 ```bash
-PYTHONPATH=REPO/app python3 -m nullius standard units REF --dataset D --json
-PYTHONPATH=REPO/app python3 -m nullius standard units REF --dataset D --category FIELD=VALUE --json
-PYTHONPATH=REPO/app python3 -c 'from nullius.standard.requirements import install; print(install.HOME)'
+PY -m nullius standard units REF --dataset D --json
+PY -m nullius standard units REF --dataset D --category FIELD=VALUE --json
+PY -c 'from nullius.standard.requirements import install; print(install.HOME)'
 ```
 
 `units` prints each task's id, title and text, not its expected outcome or grading. Read those in the dataset's own
@@ -159,7 +159,7 @@ but those in `skip`: the axes step 1 gave it, `[]` or left out for none. A line 
 - `request`: the task's input as the agent or the simulated person gets it, an object or a text. Required.
 - `benchmark`, `setup`: never written by hand, the same for every task of a dataset `D` at `REF`:
   ```bash
-  PYTHONPATH=REPO/app python3 SKILL/scripts/catalogue_fields.py REF D
+  PY SKILL/scripts/catalogue_fields.py REF D
   ```
   `benchmark` is what a task is, the summary's first clause, never how it is scored. `setup` holds `required`, every
   port the benchmark declares, and `available`, what the agent may consult: `web` (`on`, `off` or `unknown`, always
@@ -190,11 +190,11 @@ the last line of stderr; stdout, here `WORK/dryrun.jsonl`, holds every request w
 Wait for a yes. Without `--model`, the script asks `typesafe/jev-1.14`, `perplexity/pplx-decider-v1.2` and
 `liquid/d1.3-ultra`; two or three others, from different makers, replace them.
 ```bash
-python3 SKILL/scripts/decide.py --list-models
+PY SKILL/scripts/decide.py --list-models
 touch WORK/decisions.jsonl
-python3 SKILL/scripts/decide.py WORK/tasks.jsonl --max-calls N --decided WORK/decisions.jsonl --dry-run > WORK/dryrun.jsonl
-python3 SKILL/scripts/decide.py WORK/tasks.jsonl --max-calls N --decided WORK/decisions.jsonl >> WORK/decisions.jsonl
-python3 SKILL/scripts/decide.py WORK/tasks.jsonl --decided WORK/decisions.jsonl --results > WORK/results.jsonl
+PY SKILL/scripts/decide.py WORK/tasks.jsonl --max-calls N --decided WORK/decisions.jsonl --dry-run > WORK/dryrun.jsonl
+PY SKILL/scripts/decide.py WORK/tasks.jsonl --max-calls N --decided WORK/decisions.jsonl >> WORK/decisions.jsonl
+PY SKILL/scripts/decide.py WORK/tasks.jsonl --decided WORK/decisions.jsonl --results > WORK/results.jsonl
 ```
 
 One request per task and model, with every question of its axes. A model says `yes` to an axis when any of its
@@ -247,7 +247,7 @@ An axis added to `definitions.json`, or one whose meaning changed: label that ax
 
 This checks `ENTRY/labels.json` itself against `ENTRY`'s versions, fails without it, and prints `()` or what to fix:
 ```bash
-PYTHONPATH=REPO/app python3 -c 'import json; from nullius.standard.contract import definitions as d; from nullius.leaderboard import labels; v = [b for b in d.load("benchmark", "ENTRY/../..", every=True)[0] if b["key"] == "KEY"]; print(labels.check(json.load(open("ENTRY/labels.json")), v).problems if v else exit("no KEY in ENTRY"))'
+PY -c 'import json; from nullius.standard.contract import definitions as d; from nullius.leaderboard import labels; v = [b for b in d.load("benchmark", "ENTRY/../..", every=True)[0] if b["key"] == "KEY"]; print(labels.check(json.load(open("ENTRY/labels.json")), v).problems if v else exit("no KEY in ENTRY"))'
 ```
 
 Then report in a few lines, in `WORK/report.md` and to the user:

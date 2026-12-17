@@ -2,7 +2,6 @@
 name: fix-flawed-tasks
 description: Repair the flawed and ambiguous tasks of a benchmark into a new, versioned copy of the dataset, then measure the effect with a fixed-versus-original rerun. Use it after /find-flawed-tasks, when the user wants accepted task flags turned into fixes, a corrected benchmark version, or to know how much of an agent's score was lost to broken tasks.
 ---
-This workflow needs a checkout of the Nullius repository, `REPO` below: it runs code from there.
 
 # Fix tasks
 
@@ -25,9 +24,8 @@ Rules that hold throughout:
 - **Code benchmarks are experimental.** A blind test on SWE-bench did not meet its marks. There the step 5 run check is
   required, read per test.
 
-Below, `REPO` is the absolute path of the checkout this skill is in, `S` is
-`REPO/.agents/skills/fix-flawed-tasks/scripts/fix.py` and `WORK` a new folder outside the checkout and the runs, agreed with
-the user. Run `S` with the Python that runs Nullius.
+Below, `SKILL` and `PY` are the skill folder and the Python that `nullius skill fix-flawed-tasks` prints, `S` is
+`SKILL/scripts/fix.py` and `WORK` a new folder outside the runs, agreed with the user.
 
 ## 1. Agree on the input
 
@@ -73,7 +71,7 @@ names.
 ## 4. Apply
 
 ```bash
-python3 S apply <dataset folder> WORK/fixed --patches WORK/patches --material WORK/material
+PY S apply <dataset folder> WORK/fixed --patches WORK/patches --material WORK/material
 ```
 
 The dataset is copied to `WORK/fixed`, then every edit is applied. An edit names a file inside the task folder and an
@@ -112,7 +110,7 @@ per task, confirm from the test log that the edited test ran, and that it fails 
 ## 6. Freeze
 
 ```bash
-python3 S freeze WORK/fixed
+PY S freeze WORK/fixed
 ```
 
 Writes `WORK/fixed/MANIFEST.json`: a hash per file, one hash for the whole copy, every round of each task (label,
@@ -121,7 +119,7 @@ a new round is a new copy (`apply` from the frozen copy keeps the earlier record
 and after it, check nothing moved:
 
 ```bash
-python3 S verify WORK/fixed
+PY S verify WORK/fixed
 ```
 
 ## 7. Measure

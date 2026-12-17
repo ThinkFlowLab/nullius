@@ -84,7 +84,7 @@ class Manual(unittest.TestCase):
             self.assertEqual(skill.main(["run-analysis"]), 0)
         head = out.getvalue().splitlines()
         self.assertEqual(head[0], f"Skill folder: {skill.SKILLS / 'evaluation' / 'run-analysis'}")
-        self.assertEqual(head[1], f"Python for its scripts: {sys.executable}")
+        self.assertTrue(head[1].startswith("Python for its scripts: ") and head[1].endswith(sys.executable), head[1])
         self.assertEqual(head[3], skill.EVIDENCE)
         self.assertNotIn("name: run-analysis", out.getvalue())
         err = io.StringIO()
