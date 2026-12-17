@@ -1,6 +1,6 @@
 # Nullius over MCP
 
-These tools ask one Nullius server. The server can be on another machine: its files are not yours to read.
+These tools ask one Nullius server, maybe on another machine. Its files are not yours.
 
 ## Rules
 
@@ -10,9 +10,9 @@ These tools ask one Nullius server. The server can be on another machine: its fi
 
 ## The tools
 
-- `server_info` gives the server's version and this token's scope. A `read` token cannot start runs.
-- To read results, call `list_jobs`, then `get_job` and `get_trial`. `compare_jobs` puts jobs side by side; `get_leaderboard` ranks the agents of the open workspace on the tasks they share.
-- To run, call `list_recipes`, then `check_run`, and give its question to the user. Call `start_run` with `confirm` only after the user agrees. Follow the run with `get_run`.
+- `server_info` gives the server's version and this token's scope. A `read` token cannot call `check_run`, `start_run`, `stop_run` or `judge_trial`.
+- Read results with `list_jobs`, `get_job` and `get_trial`. `compare_jobs` sets jobs side by side; `get_leaderboard` ranks agents on their shared tasks.
+- To run, call `check_run` on a recipe from `list_recipes` and ask the user its question. With no recipe, the user saves one in the run builder. Call `start_run` with `confirm` only after the user agrees; `get_run` follows it.
 - `judge_trial` costs money; `get_judgements` reads stored answers for free.
 
 {reading}
