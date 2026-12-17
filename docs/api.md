@@ -142,7 +142,7 @@ nullius remote copy-back RUN
 
 ## Assistants
 
-An assistant reads the manual first: `nullius skill`. It lists the workflows; `nullius skill NAME` prints one in full. `nullius mcp` sends the same manual as its MCP instructions.
+An assistant reads the manual first: `nullius skill`. It lists the workflows; `nullius skill NAME` prints one in full. `nullius mcp` sends its own instructions: the same rules, and how to use its tools.
 
 ```bash title="An MCP server over stdio"
 NULLIUS_SERVER=http://127.0.0.1:5057 NULLIUS_TOKEN=... nullius mcp
