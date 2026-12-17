@@ -36,7 +36,8 @@ One ```diff block of `ENTRY/standard.json` and `ENTRY/benchmark.json`:
 - gated data, data its authors ask not to reshare, or records about real people (patients, clients):
   `units.redistribute: false`;
 - terms that forbid sharing a changed copy (CC BY-ND, BY-NC-ND, "do not modify"): `units.share_changes: false`,
-  and `upstream.origin` (`official` or `experiment`) in each version's own block: validation then infers none;
+  and `upstream.origin` (`official` or `experiment`) in each version's own block (a file without `versions`: its
+  `upstream`): validation then infers none;
 - non-commercial terms: the Good to know line `For non-commercial use (LICENCE).`, such as `(CC BY-NC 4.0)`, in the
   entry's `good_to_know` and in each version's own list (a version's list replaces the entry's);
 - `upstream.license` as read, the code's and the data's apart when they differ: `MIT (code), CC-BY-4.0 (data)`.
@@ -54,12 +55,13 @@ git -C CLONE ls-tree --name-only OFFICIAL -- PATH...
 git -C CLONE diff --stat OFFICIAL EXPERIMENT -- PATH...
 ```
 The diff prints nothing, and the two versions' `datasets` and `files` name the same `path`, `url` and `sha256`:
-propose `upstream.data_unchanged: true` on that version. Otherwise list what changed, propose nothing and report
-`differs`: validation refuses the version, and the changed copy is never shared.
+propose `upstream.data_unchanged: true` on that version. Otherwise list what changed and report `data changed`:
+validation refuses the version, so the user removes it or keeps it local, never shared.
 
 ## Report
 
 - Each term quoted with its place, or `none found` with the places searched.
 - The diff, then `matches` when the definition already says all of it, else `differs`.
 
-A workflow that runs this stops on `differs` until the user applies or rejects the diff.
+A workflow that runs this stops on `differs` until the user applies or rejects the diff, and on `data changed` until
+the user removes that version.

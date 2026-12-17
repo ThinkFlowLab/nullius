@@ -287,7 +287,8 @@ prints the writable folder under the active user catalogue. Work there, then:
   the scratchpad, diff it against the pinned upstream (`git diff
   <tested>..<fork commit> --stat`, then what changed in the code the driver
   calls) and say what the fork changes; hash each dataset again (its own
-  `datasets` when they differ); run `cli check` and `cli prove KEY@NAME`. Keep the published version pinned to upstream behavior;
+  `datasets` when they differ); under `units.share_changes: false`, run `/check-terms` again: the fork needs its
+  `upstream.data_unchanged: true`, else it is refused and stays local; run `cli check` and `cli prove KEY@NAME`. Keep the published version pinned to upstream behavior;
 - add `benchmark.json` with `standard` in `harness` (copy a standard
   benchmark's entry for the fields `catalog.validate` requires: `category`,
   `origin`, `citation`, the nested dataset). A benchmark's files name no other
