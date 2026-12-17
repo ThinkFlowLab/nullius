@@ -263,18 +263,19 @@ class CommandLine(Scratch):
         self.assertEqual((code, got["total"], got["pages"], len(got["tasks"])), (0, 83, 1, 83))
 
     def test_a_suite_or_a_near_name_is_refused_with_the_next_step(self):
-        with mock.patch.object(cli.suites, "find", lambda ref, *a, **k: {"key": "mysuite"} if ref == "mysuite" else None), \
+        with mock.patch.object(cli.suites, "find", lambda ref, *a, **k: {"key": "mysuite", "ref": "mysuite"} if ref == "mysuite" else None), \
                 mock.patch.object(cli.suites, "load", lambda *a, **k: ([{"key": "mysuite"}], [])), \
                 mock.patch.object(definitions, "load", lambda kind, *a, **k: ([self.b], [])):
             for name, said in (("mysuite", "mysuite is a suite, not a benchmark: nullius standard run mysuite AGENT"),
-                               ("Describd", "no benchmark 'Describd'; did you mean described?")):
+                               ("Describd", "no benchmark 'Describd'; did you mean described?"),
+                               ("described@9", "no version '9' of described; see nullius standard list")):
                 with self.subTest(name=name):
                     got, out, err = self.cli("units", name, "--dataset", "all")
                     self.assertEqual((got, out), (3, ""))
                     self.assertIn(said, err)
 
     def test_refusals_are_one_line_on_stderr(self):
-        for args, code, said in ((["units", "nowhere", "--dataset", "all"], 3, "no benchmark 'nowhere'; nullius standard list names them"),
+        for args, code, said in ((["units", "nowhere", "--dataset", "all"], 3, "no benchmark 'nowhere'; see nullius standard list"),
                                  (["units", "described", "--dataset", "nope"], 3, "no dataset 'nope'"),
                                  (["units", "described", "--dataset", "all", "--category", "kind"], 2, "FIELD=VALUE"),
                                  (["units", "described", "--dataset", "all", "--bench-option", "mode=x"], 2, "mode"),

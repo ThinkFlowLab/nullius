@@ -649,11 +649,15 @@ def _bench(key):
 
 def _no_benchmark(key: str) -> str:
     """``key`` names no benchmark: say the suite's command, or the closest names."""
-    if suites.find(key):
-        return f"{key} is a suite, not a benchmark: nullius standard run {key} AGENT"
+    suite = suites.find(key)
+    if suite:
+        return f"{key} is a suite, not a benchmark: nullius standard run {suite['ref']} AGENT"
+    name, _, version = key.partition("@")
     names = {b["key"] for b in definitions.load("benchmark", every=True)[0]} | {s["key"] for s in suites.load()[0]}
-    close = difflib.get_close_matches(key.split("@")[0].lower(), sorted(names), n=3, cutoff=0.5)
-    return f"no benchmark {key!r}" + (f"; did you mean {', '.join(close)}?" if close else "; nullius standard list names them")
+    if version and name in names:
+        return f"no version {version!r} of {name}; see nullius standard list"
+    close = difflib.get_close_matches(name.lower(), sorted(names), n=3, cutoff=0.5)
+    return f"no benchmark {key!r}" + (f"; did you mean {', '.join(close)}?" if close else "; see nullius standard list")
 
 
 # the options a suite refuses (``suites.FIXED``), by their name in the command's namespace
