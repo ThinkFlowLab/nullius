@@ -32,7 +32,8 @@ uv run --no-project --with-requirements app/requirements.txt app/app.py
 ```
 
 Open **[127.0.0.1:5057](http://127.0.0.1:5057)** to go straight to **Runs**.\
-The [Quickstart guide](docs/getting-started.md) covers the rest, and has [a line to paste into a coding assistant](docs/getting-started.md#with-an-assistant).
+The [Quickstart guide](docs/getting-started.md) covers the rest.\
+Using a coding assistant? Have it run `nullius skill` to learn Nullius.
 
 ```bash
 # open job folders from the command line
