@@ -142,7 +142,8 @@ def _other(key):
 def run_env(provider: str, env=os.environ, role: str = "") -> dict:
     """The environment a run started by Nullius reads its provider from:
     ``execution``'s launcher hands every run its one key as ``OPENAI_API_KEY``
-    and its endpoint as ``OPENAI_BASE_URL`` (empty for OpenAI's own), so they
+    and its endpoint as ``OPENAI_BASE_URL`` (empty for OpenAI's own). A named custom
+    endpoint also receives its validated protocol routes. These settings
     are named here as the provider's own settings and nothing else is - but
     the Boat key, handed the same way to a run on Boat: on a host, the only
     way it has one. ``role``: a role's own provider, handed under its own
@@ -154,6 +155,8 @@ def run_env(provider: str, env=os.environ, role: str = "") -> dict:
     kind, endpoint = providers.split(provider)
     if kind == "custom" and env.get(url):
         out[providers.endpoint_vars(endpoint)[0]] = env[url]
+        if not role and env.get(providers.RUN_ENDPOINTS):
+            out[providers.RUN_ENDPOINTS] = env[providers.RUN_ENDPOINTS]
     return out
 
 
