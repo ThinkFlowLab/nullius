@@ -906,8 +906,13 @@ def boat_credentials(a, bench, other, vals) -> dict:
     out = {}
     judged = (bench.get("score") or {}).get("judge") or (getattr(a, "judge_model", None) and (bench.get("score") or {}).get("experiment_judge"))
     if other["_kind"] != "control" or judged or needs["embeddings"] or needs["reranker"]:
-        base, key = run.provider_endpoint(a.provider, run_env(a.provider) if a.from_run else os.environ)
+        env = run_env(a.provider) if a.from_run else os.environ
+        base, key = run.provider_endpoint(a.provider, env)
         out.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=base)
+        if a.provider == "custom":
+            routes = providers.record(a.provider, env)["endpoints"]
+            if routes:
+                out[providers.RUN_ENDPOINTS] = json.dumps(routes)
     for role, p in (("judge", getattr(a, "judge_provider", None) if judged else None),
                     ("simulator", getattr(a, "simulator_provider", None) if other["_kind"] != "control" and definitions.simulator_of(
                         bench, getattr(a, "dataset", None) or bench["datasets"][0]["id"]) else None)):   # as run reads its dataset
