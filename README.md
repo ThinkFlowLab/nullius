@@ -32,7 +32,7 @@ uv run --no-project --with-requirements app/requirements.txt app/app.py
 ```
 
 Open **[127.0.0.1:5057](http://127.0.0.1:5057)** to go straight to **Runs**.\
-The [Quickstart guide](docs/getting-started.md) covers the rest.
+The [Quickstart guide](docs/getting-started.md) covers the rest, and has [a line to paste into a coding assistant](docs/getting-started.md#with-an-assistant).
 
 ```bash
 # open job folders from the command line
@@ -52,8 +52,8 @@ profile. Save provider keys in Settings.
 
 *+ Add* on Benchmarks, Agents or Modules writes a prompt for your coding assistant. Its import skill pins the upstream, wraps the upstream's own code, proves it and reports what fits; it asks before adding any code of its own. Additions go in your user catalogue and survive application upgrades.
 
-The import skills: `/import-benchmark`,
-`/import-standard`, `/import-agent`, `/import-module`.
+The import skills: `nullius skill import-benchmark`,
+`import-standard`, `import-agent`, `import-module`.
 
 <img src="docs/assets/nullius/readme/bring.svg" alt="Benchmarks, agents and Modules come into one catalogue." width="800">
 

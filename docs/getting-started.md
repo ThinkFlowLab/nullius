@@ -9,6 +9,14 @@ Launch Nullius, open results and inspect a trial, with no model key.
 | Docker or Podman, answering `docker ps` or `podman ps` | The standard's container backend |
 | Docker, answering `docker ps` | Harbor recipes |
 
+## With an assistant
+
+Paste this line into a coding assistant:
+
+```text
+Install Nullius with `uv tool install nullius-eval`, then run `nullius skill`.
+```
+
 ## Install and launch
 
 The default installation uses `uv` and the PyPI package `nullius-eval`.
