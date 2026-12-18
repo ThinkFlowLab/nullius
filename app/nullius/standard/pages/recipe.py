@@ -284,6 +284,7 @@ def _bench_page(b: dict) -> dict:
                           "judge": (definitions.judge_of(b, d) or {}).get("model", ""), "environment": d.get("environment") or "",
                           # what its judge's and user simulator's code speak, None where it has none (command-builder-core.js, speaksOf)
                           "judge_apis": next(iter(speaks(b, "judge", [d])), None), "simulator_apis": next(iter(speaks(b, "simulator", [d])), None),
+                          "judge_retired": bool((definitions.judge_of(b, d) or {}).get("retired")),
                           # the list it is cut from, when the benchmark declares one: drawn as that dataset's own task set
                           "subset_of": d.get("subset_of") or "",
                           # a cut checked where its whole is not, or failing: its proofs are its own, so a page shows them
@@ -329,6 +330,7 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
                            **{f"{role}_apis": next(iter(speaks(of(g), role, [ds_of(g, m)])), None) for role in ("judge", "simulator")},
                            # the checks its member declares: a control the member lacks skips it (command-builder-core.js, judgesRun)
                            "member_controls": [c for c in definitions.CONTROLS if g["bench"] and definitions.control(g["bench"], c)],
+                           "judge_retired": bool((definitions.judge_of(of(g), ds_of(g, m)) or {}).get("retired")),
                            "proofs": {}, "failed": {}, "sets": [], "labels": labels[m["id"]]} for g in rows for m in g["members"]],
                 members=[{"key": of(g)["key"], "label": of(g)["label"], "setup": g["settings"].get("setup", ""),
                           "pin": g["members"][0]["version"], "version": of(g).get("_version") or "",
@@ -976,7 +978,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                 add("model", f"Choose the {SERVED_LABEL[role_]}'s provider: Same as main model, or one of the providers.")
     judge_model = str(recipe.get("judge_model") or "").strip()
     # the judge the run asks: the official one, or an experiment judge whose model the recipe names
-    judges = bool((b.get("score") or {}).get("judge") or (judge_model and (b.get("score") or {}).get("experiment_judge")))
+    # (controls alone skip a retired one no model is named for, as the run does: run.Run, suites.roles)
+    live_judges = [j_ for j_ in ds_judges if judge_model or not j_.get("retired") or not only_controls]
+    judges = bool(live_judges or (judge_model and (b.get("score") or {}).get("experiment_judge")))
     # controls alone call no model of the agent's: a judge on a provider of its own is then the run's one provider,
     # and the agent's key is neither asked nor handed (execute.providers_problem, Plan)
     if only_controls and judges and "judge" in role_choice and not needs["embeddings"] and not needs["reranker"]:
@@ -1035,7 +1039,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                                 for x, s_ in ([(j_["model"], j_) for j_ in ds_judges] if role == "judge" and not lb.get("judge") and ds_judges
                                               else [(fixed[role], spec[role])])):
             add("model", f"{like} uses {what} model {fixed[role]}: choose Any of your choice for {m}.")
-    if ((b.get("score") or {}).get("judge") or {}).get("retired") and not judge_model and not like:
+    if ((b.get("score") or {}).get("judge") or {}).get("retired") and not judge_model and not like and not only_controls:
         add("model", f"{b['label']}'s official judge, {official['judge']}, is retired: enter a model for the judge.")
     # the models typed, as each role's provider serves them
     (sim_model, sim_why), (judge_model, judge_why) = as_served(sim_model, prov("simulator")), as_served(judge_model, prov("judge"))

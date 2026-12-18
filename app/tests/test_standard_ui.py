@@ -114,6 +114,14 @@ class Proving(unittest.TestCase):
         self.assertEqual(said[("talk", "openai")], ["OpenAI does not serve what Fake bench's judge speaks: choose another provider."])
         self.assertEqual(([e["message"] for e in compiled[0]], len(compiled[1])), ([], 1))
 
+    def test_controls_alone_ask_a_retired_judge_only_when_a_model_is_named(self):
+        d = defs()
+        d["benchmark"][0]["score"] = dict(d["benchmark"][0]["score"], judge={"model": "gpt-4o", "says": "yes or no", "retired": True})
+        said = lambda **kw: [e["message"] for e in recipe.compile(a_recipe(provider="anthropic", **kw), d)["errors"]]
+        self.assertEqual(said(other="nop"), [])                         # the run sends none: nothing to ask or serve
+        self.assertEqual(said(other="nop", judge_model="gpt-x"), ["Anthropic does not serve what Fake bench's judge speaks: choose another provider."])
+        self.assertIn("Fake bench's official judge, gpt-4o, is retired: enter a model for the judge.", said(model="claude-x", other="fake"))
+
     def test_bad_choices_are_refused(self):
         self.assertTrue(recipe.proving("nope", stamp=STAMP)["errors"])
         got = recipe.proving("fakebench", stamp=STAMP, dataset="other", limit=0)
