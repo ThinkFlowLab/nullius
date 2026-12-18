@@ -158,6 +158,7 @@ def benchmark_page(key):
     jobs = {j.job_id for j in shared._jobs_for_request()} if std else set()
     # the user's sets, each with the version it was made at as this benchmark's definition names it
     named = standard_definitions.get("benchmark", b.key) if std else None
+    judge_apis = (((named or {}).get("score") or {}).get("judge") or {}).get("apis") or ["chat"]
     task_sets = [dict(s, version_label=sets.version_label(named, s["version"]) if s["version"] else "") for s in sets.rows(b.key)] if std else []
     return render_template("catalogue/benchmark.html", cat=cat, b=b, csrf=shared._csrf_token(), papers=citation.parse(b.citation), data=data,
                            task_sets=task_sets,
@@ -165,9 +166,9 @@ def benchmark_page(key):
                            deletable=os.path.isfile(os.path.join(paths.catalogue_dir(), catalog.BENCHMARKS, key, catalog.ENTRY)),
                            restore_bundle=storage.can_restore("benchmarks", key, catalog.ROOT),
                            local=shared._local_client(),
-                           # Run control checks: the judge's providers, those set here that serve chat, which it speaks
-                           providers=[(p, providers.label(p)) for p in providers.available(os.environ, ["chat"])],
-                           fit=[providers.label(p) for p in providers.offered(["chat"])])
+                           # Run control checks: the judge's providers, those set here that serve what it speaks
+                           providers=[(p, providers.label(p)) for p in providers.available(os.environ, judge_apis)],
+                           fit=[providers.label(p) for p in providers.offered(judge_apis)])
 
 
 # --- a dataset's tasks: browsed, chosen and kept as a task set ---------------------------------

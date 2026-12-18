@@ -525,9 +525,9 @@
       ...refused.map(p => [p, C.labelOf(p) + ' · does not serve ' + C.refusedPart(rec, kind(p)), true])], 'Choose a provider');
   };
   // The standard's, a role's on its line, the same choices; the judge's and the user simulator's are Same as the
-  // agent, or another that serves chat.
+  // agent, or another that serves what it speaks.
   const roleProvider = (rec, role, who) => {
-    const own = role !== 'model', offered = own ? C.roleProvidersOf() : C.providersOf(rec), agent = C.choiceOf(rec);
+    const own = role !== 'model', offered = own ? C.roleProvidersOf(rec, role) : C.providersOf(rec), agent = C.choiceOf(rec);
     const kind = p => p.split(':')[0], set = C.available();
     const have = set.filter(p => offered.includes(kind(p))), current = own ? (C.ownRole(rec, role) ? C.roleChoiceOf(rec, role) : '') : agent;
     // the agent's line: one set that cannot serve it, greyed, with what it cannot serve

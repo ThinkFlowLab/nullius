@@ -494,11 +494,13 @@
     for (const role of SERVED_ROLES) if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
   }
   // A judge's or user simulator's own provider (recipe.py: judge_provider, simulator_provider), a choice as the Model
-  // step offers it; none, or the agent's, is the agent's. Both speak chat. Its pin goes when it leaves OpenRouter.
+  // step offers it; none, or the agent's, is the agent's. Each speaks its own apis (recipe.py, speaks), chat by default.
+  // Its pin goes when it leaves OpenRouter.
   const isChoice = c => typeof c === 'string' && PROVIDERS.includes(kindOf(c)) && (c === kindOf(c) || (kindOf(c) === 'custom' && ENDPOINT_ID.test(endpointOf(c))));
   const ownRole = (r, role) => role !== 'model' && !!r[role + '_provider'];
   const roleChoiceOf = (r, role) => ownRole(r, role) ? r[role + '_provider'] : choiceOf(r);
-  const roleProvidersOf = () => PROVIDERS.filter(p => serving(p, ['chat']));
+  const speaksOf = (r, role) => ((standardBench(r) || {}).speaks || {})[role] || ['chat'];
+  const roleProvidersOf = (r, role) => PROVIDERS.filter(p => serving(p, speaksOf(r, role)));
   function setRoleChoice(r, role, c) {
     if (!c || c === choiceOf(r) || !isChoice(c)) delete r[role + '_provider']; else r[role + '_provider'] = c;
     if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
@@ -511,12 +513,12 @@
   };
   // Controls alone whose judge runs on its own provider: nothing calls the agent's, and the run is the judge's alone.
   const agentIdle = r => { const b = standardBench(r), c = chosenOf(r); return !!b && judgesRun(r) && ownRole(r, 'judge') && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
-  // The role Run waits for, or '': one on the agent's provider that serves no chat, or one on its own provider not
-  // set here (recipe.py says the same).
-  const unserved = r => PROVIDERS.includes(r.provider) && !serving(r.provider, ['chat']) && rolesRun(r).find(x => !ownRole(r, x)) || '';
+  // The role Run waits for, or '': one on the agent's provider that serves none of what it speaks, or one on its own
+  // provider not set here (recipe.py says the same).
+  const unserved = r => PROVIDERS.includes(r.provider) && rolesRun(r).find(x => !ownRole(r, x) && !serving(r.provider, speaksOf(r, x))) || '';
   const blockedRole = r => !isStandard(r) || standardKeyless(r) ? '' : unserved(r)
     || schema.credentials && rolesRun(r).find(x => ownRole(r, x) && !available().includes(roleChoiceOf(r, x))) || '';
-  // The provider whose key Run waits for: the agent's, else that role's; none when a provider serves no chat.
+  // The provider whose key Run waits for: the agent's, else that role's; none when a provider cannot serve a role.
   const blockedProvider = r => agentBlocker(r) || !blockedRole(r) ? choiceOf(r) : unserved(r) ? '' : roleChoiceOf(r, blockedRole(r));
   // Why Run cannot start this recipe here, or '': one of its providers is not one of those. A recipe naming one keeps
   // it, said, until another is chosen - never switched behind the person's back. The server refuses the same

@@ -1475,6 +1475,13 @@ class PassThroughTest(unittest.TestCase):
         # a tag that merely ends in -judge, not one the run pinned, never reaches the judge's provider or key
         self.post(r, "x-judge", "/messages", {"model": "any", "max_tokens": 5, "messages": []})
         self.assertEqual((KeptAlive.seen[-1][0], KeptAlive.seen[-1][1].get("x-api-key")), ("/v1/messages", "sk-real"))
+        # a judge that speaks messages: its key as x-api-key, on its own provider and on the agent's
+        for ups, key in (({"judge": (f"http://127.0.0.1:{other.server_address[1]}/judge/v1", "sk-judge")}, "sk-judge"), (None, "sk-real")):
+            r = self.relay(model="gpt-x", upstreams=ups, role_headers={"judge": "x-api-key"})
+            r.url("u-judge", model="judge-x")
+            self.post(r, "u-judge", "/messages", {"model": "any", "max_tokens": 5, "messages": []})
+            sent = {k.lower(): v for k, v in KeptAlive.seen[-1][1].items()}
+            self.assertEqual((sent.get("x-api-key"), sent.get("anthropic-version"), sent.get("authorization")), (key, relay.ANTHROPIC_VERSION, None))
 
     def test_anthropic_messages_take_the_key_as_x_api_key_and_their_usage_is_read(self):
         r = self.relay(model="claude-x", key_header="x-api-key")

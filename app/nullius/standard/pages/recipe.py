@@ -243,6 +243,9 @@ def _bench_page(b: dict) -> dict:
                        for k, x in (b.get("setups") or {}).items() if k == "original"],
             # its own options (a search, a mode): each value with its line and what it needs; and the host requirements
             "simulator": (b.get("simulator") or {}).get("model", ""), "judge": (definitions.judge_of(b) or {}).get("model", ""),
+            # what the judge's and the user simulator's code speak (``apis``): the providers their pickers offer
+            "speaks": {"judge": (definitions.judge_of(b) or {}).get("apis") or ["chat"],
+                       "simulator": (b.get("simulator") or {}).get("apis") or ["chat"]},
             "judge_retired": bool(((b.get("score") or {}).get("judge") or {}).get("retired")),
             # a judge beside the score, run only when the recipe names its model
             "experiment_judge": {k: v for k, v in ((b.get("score") or {}).get("experiment_judge") or {}).items() if k in ("label", "model")} or None,
@@ -963,7 +966,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     out["provider"] = agent_choice
     prov = lambda role: providers.split(role_choice[role])[0] if role in role_choice else provider_
     # what each part asks of the provider, as the builder reads it (command-builder-core.js, consumersOf): an agent its
-    # apis, a setup its own (chat by default); a judged benchmark's judge chat
+    # apis, a setup its own (chat by default); a judged benchmark's judge its own (``apis``, chat by default)
     for pk in picks if provider in PROVIDERS else ():
         apis = None if pk["control"] else (pk["o"].get("model") or {}).get("apis") or ["chat"]
         if apis and provider not in providers.offered(apis):
@@ -974,9 +977,12 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # a user simulator only where a chosen dataset's user is played (definitions.simulator_of)
     simulates = any(definitions.simulator_of(b, x) for x in dss or [None])
     simulated = simulates and any(not p["control"] for p in picks)
+    # each role is checked against what its code speaks (``apis``, default chat), on each chosen dataset
+    speaks_ = {"judge": [j_.get("apis") or ["chat"] for j_ in ds_judges] or [["chat"]],
+               "simulator": [(b.get("simulator") or {}).get("apis") or ["chat"]]}
     for role_, used_ in (("judge", judges), ("simulator", simulated)):
         on_ = prov(role_)
-        if on_ in PROVIDERS and used_ and on_ not in providers.offered(["chat"]):
+        if on_ in PROVIDERS and used_ and any(on_ not in providers.offered(a_) for a_ in speaks_[role_]):
             add("model", f"{providers.label(role_choice.get(role_, on_))} does not serve what {b['label']}'s {SERVED_LABEL[role_]} speaks: choose another provider.")
     model = str(recipe.get("model") or "").strip()
     if not _MODEL.match(model) and (needs_model or model):
@@ -1887,7 +1893,7 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
         errors.append("Units at a time: a whole number of at least 1.")
     if judged and provider not in PROVIDERS:
         errors.append("Choose the judge's provider: OpenRouter, OpenAI or an OpenAI-compatible endpoint.")
-    elif judged and provider not in providers.offered(["chat"]):      # the judge speaks chat, as each control's run does
+    elif judged and provider not in providers.offered(b["score"]["judge"].get("apis") or ["chat"]):      # as each control's run checks it
         errors.append(f"{providers.label(provider)} does not serve what {b['label']}'s judge speaks: choose another provider.")
     if judge_model and not _MODEL.match(judge_model):
         errors.append("The judge model, as the provider lists it - or empty for the benchmark's own.")
