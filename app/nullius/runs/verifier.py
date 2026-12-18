@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -129,11 +130,33 @@ def _blocks() -> dict:
     if _CACHE.get("sig") != sig:
         table = {}
         for b in catalog.load().benchmarks:
-            if b.report:
+            file = b.report.get("file", "verifier/report.json") if isinstance(b.report, dict) else None
+            if b.report and isinstance(file, str) and file and "\0" not in file:   # a block whose file is no name is left out, alone
                 for name in b.report.get("sources") or [b.key]:
                     table[name.strip().lower()] = (b.key, b.report)
-        _CACHE.update(sig=sig, table=table)
+        _CACHE.update(sig=sig, table=table, digested=(table, _digest(table)))      # one value: a reload between reads cannot pair them wrong
     return _CACHE["table"]
+
+
+def _digest(table: dict) -> str:
+    return hashlib.sha256(json.dumps(table, sort_keys=True, default=str).encode()).hexdigest()[:12]
+
+
+def _table() -> dict:
+    table = _HELD.get()
+    return _blocks() if table is None else table
+
+
+def digest() -> str:
+    """The report blocks in use, as a short hash: a job parsed under other blocks is read again."""
+    table, (known, digested) = _table(), _CACHE.get("digested", (None, ""))
+    return digested if table is known else _digest(table)
+
+
+def files() -> tuple:
+    """Every file under a trial that ``load`` and ``reward_marker`` may read."""
+    return tuple(sorted({"verifier/report.json", "verifier/reward.txt", "verifier/reward.json"}
+                        | {spec.get("file", "verifier/report.json") for _, spec in _table().values()}))
 
 
 _HELD: contextvars.ContextVar = contextvars.ContextVar("report_blocks", default=None)
@@ -156,8 +179,7 @@ def held():
 
 def block_for(source: str | None):
     """``(benchmark key, report block)`` for *source*, or ``None``."""
-    table = _HELD.get()
-    return (_blocks() if table is None else table).get((source or "").strip().lower())
+    return _table().get((source or "").strip().lower())
 
 
 def _dig(doc, path: str):
