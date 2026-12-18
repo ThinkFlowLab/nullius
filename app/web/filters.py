@@ -34,7 +34,7 @@ def agent_mark_url(key: str) -> str:
 KIT_ICONS = {
     "agent-task-v1": "kit-task", "agent-workspace-v1": "folder",
     "agent-tools-v1": "wrench", "agent-conversation-v1": "kit-conversation",
-    "agent-search-v1": "search", "agent-computer-v1": "monitor",
+    "agent-search-v1": "search", "agent-browser-v1": "globe", "agent-computer-v1": "monitor",
     "cap-memory-v1": "database",
 }
 

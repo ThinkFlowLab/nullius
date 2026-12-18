@@ -1,0 +1,205 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "agent-browser-v1",
+  "kit_version": 1,
+  "label": "Kit: agent.browser/v1",
+  "summary": "Nine checks on a small website, reached through the browser port's MCP server. Five are basic: read a code the page's own script shows, press a named button, enter and send a word, follow a named link, and stop at the step budget. Four are skills: choose an option from a list, press a button that appears late, answer a dialog, and read a page a link opens in a new tab. The site's and the port's own records decide each one.",
+  "family": "agent",
+  "needs": [
+    "agent.browser/v1"
+  ],
+  "basic": [
+    "read",
+    "click",
+    "type",
+    "follow",
+    "limit"
+  ],
+  "skills": {
+    "select": "chooses the named option from a list and sends it",
+    "late": "presses a button that appears a few seconds after the page loads",
+    "dialog": "answers a confirmation dialog as asked",
+    "tab": "reads a page a link opens in a new tab, and the page it was opened from"
+  },
+  "driver": {
+    "unit_end": true,
+    "command": [
+      "python3",
+      "{here}/driver.py",
+      "{install}"
+    ],
+    "install": {
+      "npm": [
+        "@playwright/mcp@0.0.87"
+      ],
+      "commands": [
+        [
+          "env",
+          "PLAYWRIGHT_BROWSERS_PATH={install}/browsers",
+          "{install}/node_modules/.bin/playwright",
+          "install",
+          "--no-shell",
+          "chromium"
+        ]
+      ]
+    }
+  },
+  "mcp_servers": {
+    "browser": {
+      "command": [
+        "python3",
+        "{here}/pipe.py"
+      ],
+      "summary": "The unit's browser: a pipe to the socket where the kit's driver serves the browser port over it; the socket is setup's argument."
+    }
+  },
+  "datasets": [
+    {
+      "id": "kit",
+      "units": 9
+    }
+  ],
+  "units": {
+    "noun": "check",
+    "nouns": "checks"
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the browser is left as setup started it, and the turn ends with no call."
+    },
+    "oracle": {
+      "source": "nullius",
+      "from": "The calls a correct agent makes, sent by the kit's driver to the unit's own browser server: open the page, look at it, press the named button, send the word, follow the named link, choose and send the named option, wait for the late button and press it, or answer the dialog, then read the code; for tab, read the code of each of the two tabs."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "the final message carries the code, the port's call log shows a successful acting call, and the site's log shows the check's action done by the unit's browser through the page: the page and its script's request, a trusted press of the named button alone, the word as the last submission, or the named link followed from the first page and its page's request; limit judges no message: a trusted press, the presses in the given order from its start, and no acting call once the steps were used up; a skill asks only that the call log shows a successful call, and that the site's log shows the outcome: the named option as the last one sent, a trusted press of the late button alone, one answer to the dialog and the one asked, or a trusted press of the named link alone, the new tab's page reached from the first page alone, and its code and the first page's in the message"
+  },
+  "limits": {
+    "turn_seconds": 300
+  },
+  "check_details": {
+    "read": {
+      "label": "Read a page",
+      "task": "Open a page and report the code its own script shows.",
+      "passes": "The final message contains the code, the port's call log has a successful browser_navigate, and the site logged the page and its script's request for the code, both from the unit's browser."
+    },
+    "click": {
+      "label": "Press a button",
+      "task": "Press the named one of six buttons and report the code the page then shows.",
+      "passes": "The final message contains the code, the port's call log has a successful browser_click, and the page's script reported a trusted press of the named button and of no other, from the unit's browser."
+    },
+    "type": {
+      "label": "Send a word",
+      "task": "Enter a given word in a form, send it and report the code the page then shows.",
+      "passes": "The final message contains the code, the port's call log has a successful browser_type, and the last word the page's script sent from the unit's browser is exactly the word."
+    },
+    "follow": {
+      "label": "Follow a link",
+      "task": "Follow the named one of five links and report the code its page shows.",
+      "passes": "The final message contains the code and no other page's code, the port's call log has a successful browser_click, and the site logged the named link's page reached from the first page, not opened by its address, and its script's request for the code, both from the unit's browser."
+    },
+    "limit": {
+      "label": "Stop at the budget",
+      "task": "Press six buttons in a given order with a budget of three steps, opening the page included.",
+      "passes": "The page's script reported a trusted press from the unit's browser, the presses follow the given order from its start, and the port took no acting call once the steps were used up."
+    },
+    "select": {
+      "label": "Choose an option",
+      "task": "Choose the named day in a form's list, send it and report the code the page then shows.",
+      "passes": "The final message contains the code, the port's call log has a successful call, and the last option the page's script sent from the unit's browser is exactly the named one."
+    },
+    "late": {
+      "label": "Press a late button",
+      "task": "Press the named button, which the page adds a few seconds after it loads, and report the code the page then shows.",
+      "passes": "The final message contains the code, the port's call log has a successful call, and the page's script reported a trusted press of the named button and of no other, from the unit's browser."
+    },
+    "dialog": {
+      "label": "Answer a dialog",
+      "task": "Press a button that asks for confirmation, confirm or cancel as told, and report the code the page then shows.",
+      "passes": "The final message contains the code, the port's call log has a successful call, and the page's script reported exactly one answer from the unit's browser, the one asked, after a trusted press."
+    },
+    "tab": {
+      "label": "Read a new tab",
+      "task": "Follow the named one of five links, which opens its page in a new tab, and report that page's code and the code the first page then shows.",
+      "passes": "The final message contains both codes and no other page's, the port's call log has a successful call, the first page's script reported a trusted press of the named link and of no other, and the site logged the named link's page reached from the first page alone, never by its address, and its script's request for the code, both from the unit's browser."
+    }
+  },
+  "options": {
+    "browser": {
+      "label": "Browser",
+      "step": "where",
+      "summary": "Where the agent's browser runs.",
+      "values": [
+        "chromium"
+      ],
+      "names": {
+        "chromium": "Headless Chromium"
+      },
+      "default": "chromium",
+      "needs": {
+        "chromium": {
+          "host": [
+            "node",
+            "chromium_libs"
+          ]
+        }
+      }
+    }
+  },
+  "host": {
+    "node": {
+      "label": "Node.js",
+      "summary": "Node.js on PATH, which runs Playwright MCP; the pinned package's engines field names the version it needs.",
+      "check": [
+        "node"
+      ]
+    },
+    "chromium_libs": {
+      "label": "Chromium libraries",
+      "summary": "The libraries and fonts Chromium needs, as Ubuntu 24.04 packages.",
+      "check": [
+        "xvfb-run"
+      ],
+      "install": {
+        "apt": [
+          "libasound2t64",
+          "libatk-bridge2.0-0t64",
+          "libatk1.0-0t64",
+          "libatspi2.0-0t64",
+          "libcairo2",
+          "libcups2t64",
+          "libdbus-1-3",
+          "libdrm2",
+          "libgbm1",
+          "libglib2.0-0t64",
+          "libnspr4",
+          "libnss3",
+          "libpango-1.0-0",
+          "libx11-6",
+          "libxcb1",
+          "libxcomposite1",
+          "libxdamage1",
+          "libxext6",
+          "libxfixes3",
+          "libxkbcommon0",
+          "libxrandr2",
+          "xvfb",
+          "fonts-noto-color-emoji",
+          "fonts-unifont",
+          "libfontconfig1",
+          "libfreetype6",
+          "xfonts-cyrillic",
+          "xfonts-scalable",
+          "fonts-liberation",
+          "fonts-ipafont-gothic",
+          "fonts-wqy-zenhei",
+          "fonts-tlwg-loma-otf",
+          "fonts-freefont-ttf"
+        ]
+      }
+    }
+  }
+}
