@@ -1509,6 +1509,17 @@ class RunTest(unittest.TestCase):
         for other, provider, kw in ((o, "openrouter", {"judge_provider": "anthropic"}), (definitions.control(b, "nop"), "anthropic", {})):
             with self.subTest(kw=kw), self.assertRaisesRegex(run.Refused, r"Anthropic does not serve what Fake bench's judge speaks \(chat\)"):
                 run.Run(b, other, model="m", provider=provider, env=env, unsandboxed=True, jobs_root=self.tmp, **kw)
+        # left on the run's provider: the refusal names the flag that moves it
+        with self.assertRaisesRegex(run.Refused, r"speaks \(chat\): choose another provider, or give it one with --judge-provider$"):
+            run.Run(b, dict(o, model={"apis": ["messages"]}), model="m", provider="anthropic", env=env, unsandboxed=True, jobs_root=self.tmp)
+        # a control holds no conversation: its driver is never asked to capture a user simulator's request
+        b = dict(b, simulator={"model": "gpt-u", "says": "a customer"}, driver=dict(b.get("driver") or {}, preflight=True))
+        nop = run.Run(b, definitions.control(b, "nop"), model="", provider="openrouter", env=env, unsandboxed=True,
+                      jobs_root=self.tmp, say=lambda s: None)
+        roles = []
+        nop.driver = lambda: mock.Mock(request=lambda *a, **kw: roles.append(kw["roles"]) or {"requests": []})
+        nop.compatibility()
+        self.assertEqual(roles, [["judge"]])
 
     def test_an_experiment_judge_runs_only_as_the_model_the_run_names(self):
         b = definitions.get("benchmark", "fakebench", ROOT)

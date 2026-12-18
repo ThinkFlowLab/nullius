@@ -813,6 +813,17 @@ class StandardPieces(unittest.TestCase):
         self.assertNotIn('name="provider"', got)
         self.assertIn("The judge needs a key for OpenRouter, OpenAI or OpenAI-compatible first", got)
         self.assertNotIn(">Run checks</button>", got)
+        # the version shown's own datasets' judges: one that speaks messages is offered Anthropic
+        from nullius.standard.pages import recipe
+        real = recipe.page_of
+        def page(key):
+            data = real(key)
+            for d in data["datasets"]:
+                d["judge_apis"] = ["messages"]
+            return data
+        with patch.object(recipe, "page_of", page), patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789", "OPENAI_API_KEY": ""}):
+            got = panel()
+        self.assertIn('<select name="provider"><option value="anthropic">Anthropic</option></select>', got)
 
     def test_selected_proofs_are_shown_beside_dataset_proofs(self):
         from nullius.standard.proofs import prove

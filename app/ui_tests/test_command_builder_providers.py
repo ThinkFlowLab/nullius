@@ -230,6 +230,27 @@ class ProviderFromSettings(CompilerCase):
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
 
 
+    def test_each_role_is_served_as_its_code_speaks_on_each_chosen_dataset(self):
+        """A judge that speaks messages: controls alone, Same as main model, run on Anthropic. A dataset's own judge counts
+        where it is chosen, the providers fitting every chosen one; a user simulator only where a chosen dataset calls it."""
+        controls = ("const b=C.standard().benchmarks.find(x=>x.key==='healthagentbench');b.speaks.judge=['messages'];"
+                    "for(const d of b.datasets)d.judge_apis=['messages'];const r=C.createStandard(b.key,'nop');C.setChoice(r,%s);"
+                    "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.providersOf(r),C.roleProvidersOf(r,'judge'),C.refusedPart(r,'openrouter')]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], controls % "'anthropic'"),
+                         ['', ['anthropic', 'custom'], ['anthropic', 'custom'], 'the judge'])
+        self.assertTrue(self.on(['anthropic', 'openrouter'], controls % "'openrouter'")[0])
+        datasets = ("const b=C.standard().benchmarks.find(x=>x.key==='claw-eval');b.datasets.find(d=>d.id==='multi_turn').judge_apis=['messages'];"
+                    "const r=C.createStandard(b.key,'nop');const out=[];"
+                    "for(const ids of [['general'],['multi_turn'],['general','multi_turn']]){r.datasets=ids;out.push(C.roleProvidersOf(r,'judge'));}"
+                    "process.stdout.write(JSON.stringify(out))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], datasets),
+                         [['openrouter', 'openai', 'custom'], ['anthropic', 'custom'], ['custom']])
+        sim = ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard('claw-eval',k);"
+               "r.model='x';r.datasets=[%s];C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge','openrouter');"
+               "process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "'general'"), '')
+        self.assertIn('user simulator', self.on(['anthropic', 'openrouter'], sim % "'multi_turn'"))
+
     def test_a_provider_set_that_cannot_serve_the_recipe_says_what_it_cannot(self):
         """A provider that cannot serve the agent: the Model step greys it and names the agent.
         The judge has a provider of its own, so it refuses none."""

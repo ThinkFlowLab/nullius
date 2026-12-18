@@ -103,6 +103,16 @@ class Proving(unittest.TestCase):
         self.assertIn("--provider openai --judge-model gpt-5-mini", got["script"])
         # the judge speaks chat: a provider that serves none is refused before its run starts, as its command would refuse it
         self.assertEqual((unfit["errors"], unfit["jobs"]), (["Anthropic does not serve what Fake bench's judge speaks: choose another provider."], []))
+        # a dataset whose own judge speaks messages: Anthropic for it alone; for both, only a provider each judge can use
+        d["benchmark"][0]["datasets"].append({"id": "talk", "units": 1, "judge": {"model": "claude-x", "says": "yes or no", "apis": ["messages"]}})
+        with patch.object(recipe, "_all", lambda: d):
+            said = {(ds, p): recipe.proving("fakebench", stamp=STAMP, dataset=ds, provider=p)["errors"]
+                    for ds in ("all", "talk", "") for p in ("openai", "anthropic", "custom")}
+            compiled = [recipe.compile(a_recipe(dataset=ds, other="nop", provider="anthropic"), d)["errors"] for ds in ("talk", "all")]
+        self.assertEqual({k for k, v in said.items() if not v}, {("all", "openai"), ("all", "custom"), ("talk", "anthropic"),
+                                                                  ("talk", "custom"), ("", "custom")})
+        self.assertEqual(said[("talk", "openai")], ["OpenAI does not serve what Fake bench's judge speaks: choose another provider."])
+        self.assertEqual(([e["message"] for e in compiled[0]], len(compiled[1])), ([], 1))
 
     def test_bad_choices_are_refused(self):
         self.assertTrue(recipe.proving("nope", stamp=STAMP)["errors"])

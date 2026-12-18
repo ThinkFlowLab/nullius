@@ -1169,8 +1169,11 @@ class Run:
             if not getattr(self, role + "_model") or role == "simulator" and other.get("_kind") == "control":
                 continue                         # a control plays no user: its provider is never called
             p, e = asked.get(role, provider), role_env.get(role, env)
-            self.role_headers[role] = key_header(p, {"key": f"{bench['label']}'s {'judge' if role == 'judge' else 'user simulator'}",
-                                                     "model": {"apis": role_apis[role]}}, e)
+            try:
+                self.role_headers[role] = key_header(p, {"key": f"{bench['label']}'s {'judge' if role == 'judge' else 'user simulator'}",
+                                                         "model": {"apis": role_apis[role]}}, e)
+            except Refused as refused:            # left on the run's provider: its own flag moves it
+                raise Refused(str(refused) + ("" if role in asked else f", or give it one with --{role}-provider")) from None
             if role in asked:
                 self.upstreams[role] = provider_endpoint(p, e)
                 self.role_providers[role], self.role_env[role] = p, e
@@ -2550,7 +2553,7 @@ class Run:
         claim of protocol, native-tool or image support."""
         from ..calls import preflight
         models = {role: model for role, model in (("agent", self.model if self.other["_kind"] != "control" else None),
-                  ("judge", self.judge_model), ("simulator", self.simulator_model),
+                  ("judge", self.judge_model), ("simulator", self.simulator_model if self.other["_kind"] != "control" else None),
                   ("embeddings", self.embed_model), ("reranker", self.rerank_model)) if model}
         for model in self.models_called():
             if model not in models.values():

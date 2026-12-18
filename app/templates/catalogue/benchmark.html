@@ -120,7 +120,7 @@
             {% endfor %}
       {%- endmacro %}
       {#- One version's proofs: its pin, each dataset's checks, and the form that runs them on it. -#}
-      {% macro proofs(s) -%}
+      {% macro proofs(s, providers, fit) -%}
         {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
 
         {#- a list cut from another (subset_of) is checked over units the whole already holds, so it waits under its whole,
@@ -171,7 +171,7 @@
         <h2 id="standard-title" title="Null and reference controls check each task’s environment and scorer; stability and leak checks check the tasks.">Proofs</h2>
         {% for x in views %}
         <div{{ vattr(x) }}>
-        {{ proofs(x.std) }}
+        {{ proofs(x.std, x.providers, x.fit) }}
         </div>
         {% endfor %}
       </section>

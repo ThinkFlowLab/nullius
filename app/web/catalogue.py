@@ -148,7 +148,10 @@ def benchmark_page(key):
         vb, vds = cat.in_version(b, x["version"]) if x["version"] and not x["default"] else (b, cat.datasets_of(b))
         # where each dataset's data comes from, one row per way it runs - each fetched by its harness, never by hand
         std_def = standard_definitions.find(every, x["ref"]) if std else None
-        views.append(dict(x, std=page, b=vb, origin=standard_definitions.origin_of(std_def) if std_def else b.origin, ds=vds,
+        # Run control checks: the judge's providers, those set here that serve what each of this version's datasets' judges speaks
+        fit = standard_recipe.fitting([d["judge_apis"] for d in (page or {}).get("datasets") or [] if d.get("judge_apis")])
+        views.append(dict(x, std=page, fit=[providers.label(p) for p in fit],
+                          providers=[(p, providers.label(p)) for p in providers.available(os.environ) if providers.split(p)[0] in fit], b=vb, origin=standard_definitions.origin_of(std_def) if std_def else b.origin, ds=vds,
                           changes=[standard_definitions.fix_parts(f) for f in (std_def or {}).get("upstream", {}).get("fixes") or []], tasks=cat.tasks_of(vb, vds),
                           data={d.key: sources.of(d, b.harness, std_def, only=len(vds) == 1) for d in vds},
                           current=(x["version"] == v) if v else x["default"], **(_proven(page) if page else {})))
@@ -158,17 +161,13 @@ def benchmark_page(key):
     jobs = {j.job_id for j in shared._jobs_for_request()} if std else set()
     # the user's sets, each with the version it was made at as this benchmark's definition names it
     named = standard_definitions.get("benchmark", b.key) if std else None
-    judge_apis = (((named or {}).get("score") or {}).get("judge") or {}).get("apis") or ["chat"]
     task_sets = [dict(s, version_label=sets.version_label(named, s["version"]) if s["version"] else "") for s in sets.rows(b.key)] if std else []
     return render_template("catalogue/benchmark.html", cat=cat, b=b, csrf=shared._csrf_token(), papers=citation.parse(b.citation), data=data,
                            task_sets=task_sets,
                            editable=entry is not None and not harbor_entry.not_editable(entry), std=std, std_jobs=jobs, versions=versions, views=views,
                            deletable=os.path.isfile(os.path.join(paths.catalogue_dir(), catalog.BENCHMARKS, key, catalog.ENTRY)),
                            restore_bundle=storage.can_restore("benchmarks", key, catalog.ROOT),
-                           local=shared._local_client(),
-                           # Run control checks: the judge's providers, those set here that serve what it speaks
-                           providers=[(p, providers.label(p)) for p in providers.available(os.environ, judge_apis)],
-                           fit=[providers.label(p) for p in providers.offered(judge_apis)])
+                           local=shared._local_client())
 
 
 # --- a dataset's tasks: browsed, chosen and kept as a task set ---------------------------------

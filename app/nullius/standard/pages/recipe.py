@@ -183,6 +183,18 @@ def procedure_label(b: dict) -> str:
     return definitions.setup_label(b, "original")
 
 
+def speaks(b: dict, role: str, datasets) -> List[List[str]]:
+    """What a role's code speaks (``apis``, default chat) on each of ``datasets`` that calls it (``definitions.judge_of``,
+    ``simulator_of``; None, the benchmark's): one list per dataset. The run checks each dataset's alike."""
+    of = definitions.judge_of if role == "judge" else definitions.simulator_of
+    return [s.get("apis") or ["chat"] for d in datasets if (s := of(b, d))]
+
+
+def fitting(spoken, env=None) -> List[str]:
+    """The run providers that serve each of ``spoken`` (``speaks``): those every chosen dataset's role can use."""
+    return [p for p in PROVIDERS if all(p in providers.offered(a, env) for a in spoken)]
+
+
 def _bench_page(b: dict) -> dict:
     """A benchmark as a page shows it. ``controls``: the ones it declares,
     each with who wrote it and where it comes from - what the builder offers
@@ -270,6 +282,8 @@ def _bench_page(b: dict) -> dict:
                      for n, r in hostreq.all_of(b).items()},
             "datasets": [{"id": d["id"], "label": d.get("label") or d["id"], "summary": d.get("summary", ""), "units": d.get("units"),
                           "judge": (definitions.judge_of(b, d) or {}).get("model", ""), "environment": d.get("environment") or "",
+                          # what its judge's and user simulator's code speak, None where it has none (command-builder-core.js, speaksOf)
+                          "judge_apis": next(iter(speaks(b, "judge", [d])), None), "simulator_apis": next(iter(speaks(b, "simulator", [d])), None),
                           # the list it is cut from, when the benchmark declares one: drawn as that dataset's own task set
                           "subset_of": d.get("subset_of") or "",
                           # a cut checked where its whole is not, or failing: its proofs are its own, so a page shows them
@@ -978,11 +992,10 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     simulates = any(definitions.simulator_of(b, x) for x in dss or [None])
     simulated = simulates and any(not p["control"] for p in picks)
     # each role is checked against what its code speaks (``apis``, default chat), on each chosen dataset
-    speaks_ = {"judge": [j_.get("apis") or ["chat"] for j_ in ds_judges] or [["chat"]],
-               "simulator": [(b.get("simulator") or {}).get("apis") or ["chat"]]}
+    # (an experiment judge declares none: chat)
     for role_, used_ in (("judge", judges), ("simulator", simulated)):
         on_ = prov(role_)
-        if on_ in PROVIDERS and used_ and any(on_ not in providers.offered(a_) for a_ in speaks_[role_]):
+        if on_ in PROVIDERS and used_ and on_ not in fitting(speaks(b, role_, dss or [None]) or [["chat"]]):
             add("model", f"{providers.label(role_choice.get(role_, on_))} does not serve what {b['label']}'s {SERVED_LABEL[role_]} speaks: choose another provider.")
     model = str(recipe.get("model") or "").strip()
     if not _MODEL.match(model) and (needs_model or model):
@@ -1891,9 +1904,10 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
         errors.append(f"Number of {(b.get('units') or {}).get('nouns', 'units')}: a whole number of at least 1, or empty for all.")
     if _int(concurrency, 1) is None:
         errors.append("Units at a time: a whole number of at least 1.")
+    fit = fitting(speaks(b, "judge", sets))           # each chosen dataset's judge, as each control's run checks it
     if judged and provider not in PROVIDERS:
-        errors.append("Choose the judge's provider: OpenRouter, OpenAI or an OpenAI-compatible endpoint.")
-    elif judged and provider not in providers.offered(b["score"]["judge"].get("apis") or ["chat"]):      # as each control's run checks it
+        errors.append(f"Choose the judge's provider: {', '.join(providers.label(p) for p in fit)}.")
+    elif judged and provider not in fit:
         errors.append(f"{providers.label(provider)} does not serve what {b['label']}'s judge speaks: choose another provider.")
     if judge_model and not _MODEL.match(judge_model):
         errors.append("The judge model, as the provider lists it - or empty for the benchmark's own.")
