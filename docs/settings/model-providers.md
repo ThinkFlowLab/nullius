@@ -4,7 +4,7 @@ Where model calls go, and with which key.
 
 | Provider | Key | Base | Protocols |
 | --- | --- | --- | --- |
-| OpenRouter | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` | `chat`, `responses`, `systemone`, `decisions` |
+| OpenRouter | `OPENROUTER_API_KEY` | `https://openrouter.ai/api/v1` | `chat`, `responses`, `messages`, `systemone`, `decisions` |
 | OpenAI | `OPENAI_API_KEY` | `https://api.openai.com/v1` | `chat`, `responses`, `openai-decisions` |
 | Anthropic | `ANTHROPIC_API_KEY` | `https://api.anthropic.com/v1` | `messages` |
 | Google | `GOOGLE_API_KEY` | `https://generativelanguage.googleapis.com/v1beta` | `gemini` |
@@ -24,7 +24,7 @@ and how the key is sent.
 | --- | --- | --- | --- |
 | `chat` | OpenAI Chat Completions | `/chat/completions` | Bearer |
 | `responses` | OpenAI Responses | `/responses` | Bearer |
-| `messages` | Anthropic Messages | `/messages` | `x-api-key` and `anthropic-version` |
+| `messages` | Anthropic Messages | `/messages` | Bearer on OpenRouter, `x-api-key` and `anthropic-version` elsewhere |
 | `gemini` | Google Gemini (`generateContent`) | `/models` | `x-goog-api-key` |
 | `systemone` | TypeSafe Decision | `/systemone` | Bearer |
 | `decisions` | OpenRouter Decisions (alpha) | `/decisions` | Bearer |
@@ -33,7 +33,7 @@ and how the key is sent.
 | Feature | Asks for |
 | --- | --- |
 | A run | What its agent speaks (`model.apis` in its definition); a Harbor run, `chat`. A benchmark's judge and user simulator, their own `apis`, default `chat` |
-| LLM judge | `chat`, or `messages` on Anthropic |
+| LLM judge | `chat` or `messages`. When both are available, `chat` unless [`LLM_JUDGE_PROTOCOL`](llm-judge.md) selects `messages` |
 | Decision | `systemone`, `decisions` or `openai-decisions` |
 
 Anthropic is offered to agents that speak `messages`. It is not offered to an
