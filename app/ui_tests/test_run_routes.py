@@ -1611,6 +1611,65 @@ class RunDelete(unittest.TestCase):
         self.assertFalse((self.tmp / "runs" / "s1").exists()); self.assertFalse((self.tmp / "runs" / "s2").exists())
         self.assertIn('Deleted launch <span class="mono">L1</span>.', self.get(r.headers["Location"]).get_data(as_text=True))
 
+    def test_every_record_s_jobs_are_listed_and_a_job_s_shards_as_one(self):
+        self.sharded()
+        s2 = next(e for e in execution.EXECUTIONS.values() if e.plan.name == "s2")
+        s2.plan.jobs.append({"name": "L1-oracle"})                               # a job the first record does not plan
+        said = " ".join(re.sub(r"<[^>]+>", " ", self.asked()).split())
+        self.assertIn(" L1 (2 shards) L1-oracle ", said)
+
+    def test_delete_is_not_offered_when_a_holding_workspace_s_roots_are_not_all_paths(self):
+        lemur = next(w for w in workspace.list_all(self.home) if w.label == "sharp lemur")
+        path = os.path.join(lemur.dir, "workspace.json")
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+        self._write_json(path, {**doc, "roots": doc["roots"] + [42]})
+        self.assertNotIn('class="btn sm ghost danger launch-delete-btn"', self.get("/runs?view=launch").get_data(as_text=True))   # as execution.deletion refuses
+        r = self.get(f"/launch/run:{self.ex.id}/ask?back=runs")
+        self.assertEqual((r.status_code, r.get_data(as_text=True)), (409, "Delete launch: a workspace that holds it has roots that are not all paths"))
+
+    @unittest.skipUnless(shutil.which("node"), "node is needed to drive the dialog's script")
+    def test_the_dialog_shows_the_last_delete_asked_and_says_a_refusal(self):
+        html = self.get("/runs?view=launch").get_data(as_text=True)
+        script = re.search(r'<dialog class="std-how launch-delete"[^>]*></dialog>\s*<script>(.*?)</script>', html, re.S).group(1)
+        harness = r"""const assert = require('node:assert/strict');
+let click; const notes = [], shown = [], pending = {};
+const d = {open: false, innerHTML: '', showModal() { this.open = true; shown.push(this.innerHTML); }, close() { this.open = false; },
+           addEventListener() {}, getBoundingClientRect: () => ({}), replaceChildren(x) { this.innerHTML = x; }};
+global.document = {getElementById: () => d, querySelector: () => null, addEventListener: (t, h) => { if (t === 'click') click = h; }};
+global.location = {search: '', href: 'http://localhost/runs'}; global.history = {replaceState() {}}; global.CSS = {escape: s => s};
+global.nulliusFetch = url => new Promise((res, rej) => { pending[url] = {res, rej}; });
+global.nulliusNotify = (m, o) => notes.push([m, !!(o && o.error)]);
+const answer = (status, text) => ({ok: status < 300, status, text: async () => text});
+const launch = (k, own) => ({dataset: {launch: k}, querySelector: () => own});
+const asking = (k) => { const l = launch(k, null); return {dataset: {ask: '/ask/' + k}, classList: {contains: c => c === 'launch-delete-btn'}, closest: () => l, focus() {}}; };
+const again = (k) => { const l = launch(k, {content: {cloneNode: () => 'again ' + k}}); return {dataset: {}, classList: {contains: c => c === 'launch-again-btn'}, closest: () => l, focus() {}}; };
+const press = b => click({target: {closest: () => b}});
+const settle = () => new Promise(r => setTimeout(r, 0));
+""" + script + r"""
+(async () => {
+  const A = asking('a'), B = asking('b');
+  press(A); press(B);                                        // A's answer comes last
+  pending['/ask/b'].res(answer(200, 'form b')); await settle();
+  pending['/ask/a'].res(answer(200, 'form a')); await settle();
+  assert.equal(d.innerHTML, 'form b'); assert.deepEqual(shown, ['form b']);
+  d.close(); shown.length = 0;
+  press(A); press(again('c'));                               // an open with nothing to ask supersedes it too
+  pending['/ask/a'].res(answer(200, 'form a')); await settle();
+  assert.equal(d.innerHTML, 'again c'); assert.deepEqual(shown, ['again c']);
+  d.close(); shown.length = 0;
+  press(A); pending['/ask/a'].res(answer(409, 'Delete launch: not while it runs')); await settle();
+  press(B); pending['/ask/b'].res(answer(404, '<!doctype html><title>Not found</title>')); await settle();
+  press(A); pending['/ask/a'].rej(new TypeError('Failed to fetch')); await settle();
+  assert.deepEqual(shown, []);
+  assert.deepEqual(notes.map(n => n[1]), [true, true, true]);
+  assert.equal(notes[0][0], 'Delete launch: not while it runs');
+  assert.ok(notes.slice(1).every(n => n[0] === 'The server did not answer. Reload the page.'));
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+        result = subprocess.run([shutil.which("node"), "-e", harness], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_a_host_that_does_not_answer_is_said_in_the_notice(self):
         key = self.sharded()
         with patch.object(execution, "subprocess_run", lambda argv, timeout: (255, "ssh: connect to host: No route") if argv[-2].endswith(".5") else (0, "")):

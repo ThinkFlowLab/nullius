@@ -1,6 +1,7 @@
 """The runs list, a job's page and its live board, the workspace picker and upload."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -700,16 +701,33 @@ def _rest(g, owner, twice=()) -> list:
     return [(e, p) for e in runs for p in [e.rest(ids)] if p]
 
 
+def _holding(path: str) -> list:
+    """``workspace.holding`` of a run folder: every run's read in one pass per request."""
+    memo = shared.request_memo("holding")
+    if "all" not in memo:
+        folders = []
+        for e in execution.EXECUTIONS.values():
+            with contextlib.suppress(ValueError):
+                folders.append(execution.run_folder(e.plan.name, e.root))
+        memo["all"] = workspace.holding_all(shared.WS_HOME, folders)
+    return memo["all"][path] if path in memo["all"] else workspace.holding(shared.WS_HOME, path)
+
+
 def _undeletable(runs) -> str:
     """Why Delete cannot take these runs, in a few words; '' when it can."""
     if not runs:
         return "no run record"
     if any(e.state in execution.ALIVE and not e.unanswered for e in runs):
         return "not while it runs"
+    names = [e.plan.name for e in runs]
     try:
-        execution.deletable([e.plan.name for e in runs], runs[0].root)
+        execution.deletable(names, runs[0].root)
     except (OSError, ValueError):
         return "its run record cannot be read"
+    try:
+        execution.refused_roots(names, runs[0].root, _holding)
+    except ValueError:
+        return "a workspace that holds it has roots that are not all paths"
     return ""
 
 
@@ -822,8 +840,15 @@ def launch_ask(key):
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
     named = lambda key, version: " ".join(filter(None, (shared.names().agent(key), version)))
-    items = [(named(*str(x["agent"]).partition("@")[::2]) if x.get("agent") else str(x.get("name")))
-             + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
+    # every record's jobs; a job's shards, one per record, as one line
+    lines = {}
+    for e in runs:
+        for x in e.plan.jobs:
+            name = str(x.get("name"))
+            base = _SHARD.sub("", name) if _SHARD.search(name) else ""
+            label = named(*str(x["agent"]).partition("@")[::2]) if x.get("agent") else base or name
+            lines.setdefault(("shard", x.get("agent"), base) if base else ("job", x.get("agent"), name), [label, 0])[1] += 1
+    items = [label + (f" ({n} shards)" if n > 1 else "") for label, n in lines.values()]
     return render_template_string("{% from 'runs/_launch_ask.html' import ask %}{% call ask(L, gone, back) %}"
                                   "{% for i in items %}<li>{{ i }}</li>{% endfor %}{% endcall %}", L=g, gone=gone, items=items,
                                   back=back if back == "runs" else "launches")

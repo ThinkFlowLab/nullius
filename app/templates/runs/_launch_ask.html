@@ -11,16 +11,13 @@
         </form>
 {%- endmacro %}
 
-{#- Delete on a launch: the button, and what it asks in the dialog `dialogs()` draws. The caller lists the launch's runs,
-    as <li>. `back`: where the route returns to; `icon`: the button a trash icon; no `gone`: the question is asked of
-    the server when the dialog opens (`launch_ask`). The element that holds both carries data-launch. #}
-{% macro delete_ask(L, gone, back='', icon=false) %}
-      {%- set asked %}{% if not gone %} data-ask="{{ url_for('launch_ask', key=L.key, back=back if back == 'runs' else none) }}"{% endif %}{% endset %}
+{#- Delete on a launch: the button, and what it asks in the dialog `dialogs()` draws, asked of the server when the
+    dialog opens (`launch_ask`). `back`: where the route returns to; `icon`: the button a trash icon. The element that
+    holds it carries data-launch. #}
+{% macro delete_ask(L, back='', icon=false) %}
+      {%- set asked %} data-ask="{{ url_for('launch_ask', key=L.key, back=back if back == 'runs' else none) }}"{% endset %}
       {% if icon %}<button type="button" class="icon-btn danger launch-delete-btn" aria-haspopup="dialog" aria-label="Delete launch {{ L.title }}" title="Delete launch"{{ asked }}><svg class="ic"><use href="#i-trash"/></svg></button>
       {%- else %}<button type="button" class="btn sm ghost danger launch-delete-btn" aria-haspopup="dialog"{{ asked }}>Delete launch</button>{% endif %}
-      {%- if gone %}
-      {%- set items = caller() %}
-      <template class="launch-ask">{% call ask(L, gone, back) %}{{ items }}{% endcall %}</template>{% endif %}
 {%- endmacro %}
 
 {#- One dialog for every launch: a button fills it from its launch's template, else the page's (`asks`: button class -> template class),
@@ -33,17 +30,23 @@
   const d = document.getElementById('launch-delete');
   const asks = {{ asks|tojson }};
   const btn = (key, cls) => document.querySelector(`[data-launch="${CSS.escape(key)}"] .${cls}`);
-  let key = '', cls = '';
+  let key = '', cls = '', opened = 0;
   const open = async b => {
+    const mine = ++opened;   // a later open, even one with nothing to ask, supersedes this one's answer
     const l = b.closest('[data-launch]');
-    key = l.dataset.launch;
-    cls = Object.keys(asks).find(c => b.classList.contains(c));
+    const c = Object.keys(asks).find(c => b.classList.contains(c));
+    let html = null;
     if (b.dataset.ask) {   // asked of the server only now: what goes takes a while to work out
-      const r = await nulliusFetch(b.dataset.ask);
-      if (!r.ok) { b.title = await r.text(); return; }
-      d.innerHTML = await r.text();
-    } else d.replaceChildren((l.querySelector('template.' + asks[cls]) || document.querySelector('template.' + asks[cls])).content.cloneNode(true));   // the row's own, or the page's one
-    d.showModal();
+      let r, text;
+      try { r = await nulliusFetch(b.dataset.ask); text = await r.text(); } catch (_) { r = null; }
+      if (mine !== opened) return;
+      if (!r || !r.ok) { nulliusNotify(r && r.status === 409 ? text : 'The server did not answer. Reload the page.', {error: true}); return; }
+      html = text;
+    }
+    key = l.dataset.launch; cls = c;
+    if (html !== null) d.innerHTML = html;
+    else d.replaceChildren((l.querySelector('template.' + asks[cls]) || document.querySelector('template.' + asks[cls])).content.cloneNode(true));   // the row's own, or the page's one
+    if (!d.open) d.showModal();
   };
   const sel = Object.keys(asks).map(c => '.' + c).join(',');
   document.addEventListener('click', e => { const b = e.target.closest(sel); if (b) open(b); });
