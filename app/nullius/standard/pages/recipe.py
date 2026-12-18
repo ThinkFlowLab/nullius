@@ -979,6 +979,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     judge_model = str(recipe.get("judge_model") or "").strip()
     # the judge the run asks: the official one, or an experiment judge whose model the recipe names
     # (controls alone skip a retired one no model is named for, as the run does: run.Run, suites.roles)
+    skipped = lambda x: only_controls and not judge_model and (definitions.judge_of(b, x) or {}).get("retired")
     live_judges = [j_ for j_ in ds_judges if judge_model or not j_.get("retired") or not only_controls]
     judges = bool(live_judges or (judge_model and (b.get("score") or {}).get("experiment_judge")))
     # controls alone call no model of the agent's: a judge on a provider of its own is then the run's one provider,
@@ -1004,7 +1005,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # (an experiment judge declares none: chat)
     for role_, used_ in (("judge", judges), ("simulator", simulated)):
         on_ = prov(role_)
-        if on_ in PROVIDERS and used_ and on_ not in fitting(speaks(b, role_, dss or [None]) or [["chat"]]):
+        on_sets = [x for x in dss or [None] if role_ != "judge" or not skipped(x)]
+        if on_ in PROVIDERS and used_ and on_ not in fitting(speaks(b, role_, on_sets) or [["chat"]]):
             add("model", f"{providers.label(role_choice.get(role_, on_))} does not serve what {b['label']}'s {SERVED_LABEL[role_]} speaks: choose another provider.")
     model = str(recipe.get("model") or "").strip()
     if not _MODEL.match(model) and (needs_model or model):
@@ -1236,7 +1238,9 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     def sent_of(d: dict, p: dict) -> Dict[str, Optional[str]]:
         """Each model field's model as the job of ``p`` on dataset ``d`` sends it; None where it has none (a control has no model of its own)."""
         return {"model": None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
-                "judge": (judge_model or providers.official_as(judge_def, prov("judge"))) if (judge_def := definitions.judge_of(b, d)) else judge_model if judges else None,
+                # a control sends no retired judge without a model named for it (run.Run, suites.roles)
+                "judge": None if (judge_def := definitions.judge_of(b, d)) and judge_def.get("retired") and p["control"] and not judge_model
+                         else (judge_model or providers.official_as(judge_def, prov("judge"))) if judge_def else judge_model if judges else None,
                 "simulator": (sim_model or providers.official_as(sim_def, prov("simulator"))) if (sim_def := definitions.simulator_of(b, d)) else None}
 
     def called_of(d: dict, p: dict) -> List[str]:
