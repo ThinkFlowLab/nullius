@@ -327,6 +327,8 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
                            "units": len(m["units"]), "judge": "", "environment": "", "subset_of": "", "controls": [], "selections": [],
                            # what its pinned member dataset's judge and user simulator speak, as a benchmark's dataset says it
                            **{f"{role}_apis": next(iter(speaks(of(g), role, [ds_of(g, m)])), None) for role in ("judge", "simulator")},
+                           # the checks its member declares: a control the member lacks skips it (command-builder-core.js, judgesRun)
+                           "member_controls": [c for c in definitions.CONTROLS if g["bench"] and definitions.control(g["bench"], c)],
                            "proofs": {}, "failed": {}, "sets": [], "labels": labels[m["id"]]} for g in rows for m in g["members"]],
                 members=[{"key": of(g)["key"], "label": of(g)["label"], "setup": g["settings"].get("setup", ""),
                           "pin": g["members"][0]["version"], "version": of(g).get("_version") or "",

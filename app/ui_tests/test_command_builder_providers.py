@@ -244,6 +244,12 @@ class ProviderFromSettings(CompilerCase):
         unjudged = ("const r=C.createStandard('dmbench','nop');r.datasets=['gsm8k.test'];C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','anthropic');"
                     "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.standardKeyless(r)]))")
         self.assertEqual(self.on(['openrouter'], unjudged), ['', True])
+        # controls alone skip a member that declares none of them: Claw-Eval has no oracle, so its judge never runs
+        skipped = ("const r=C.createStandard('dmbench',%s);r.datasets=['gsm8k.test','claw-eval.general'];C.setChoice(r,'anthropic');"
+                   "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.standardKeyless(r)]))")
+        self.assertEqual(self.on(['anthropic'], skipped % "'oracle'"), ['', True])
+        self.assertEqual(self.on(['anthropic'], skipped % "'nop'"),       # Claw-Eval's nop runs, and its judge with it
+                         ['Anthropic does not serve what the judge speaks. Choose OpenRouter, OpenAI or OpenAI-compatible on the Model step.', False])
         datasets = ("const b=C.standard().benchmarks.find(x=>x.key==='claw-eval');b.datasets.find(d=>d.id==='multi_turn').judge_apis=['messages'];"
                     "const r=C.createStandard(b.key,'nop');const out=[];"
                     "for(const ids of [['general'],['multi_turn'],['general','multi_turn']]){r.datasets=ids;out.push(C.roleProvidersOf(r,'judge'));}"

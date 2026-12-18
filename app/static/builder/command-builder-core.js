@@ -87,9 +87,12 @@
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
   // The run asks a judge: the benchmark's official one, or its experiment judge once a model is named for it.
   // A judge runs when a chosen dataset has one (a suite's: its member's, recipe.py judge_apis), or an experiment judge is named.
+  // Controls alone skip a suite's member that declares none of them (recipe.py member_controls): its judge never runs.
   const judgesRun = r => {
     const b = standardBench(r), ids = datasetsOf(r), own = ((b || {}).datasets || []).filter(d => ids.includes(d.id));
-    return !!b && ((b.judged && (!own.length || own.some(d => d.judge_apis))) || (!!b.experiment_judge && !!String(r.judge_model || '').trim()));
+    const chosen = chosenOf(r), alone = chosen.length > 0 && chosen.every(k => ((b || {}).controls || []).some(c => c.key === k));
+    const runs = d => !alone || !d.member_controls || chosen.some(k => d.member_controls.includes(k));
+    return !!b && ((b.judged && (!own.length || own.some(d => runs(d) && d.judge_apis))) || (!!b.experiment_judge && !!String(r.judge_model || '').trim()));
   };
   const standardKeyless = r => { const b = standardBench(r), c = chosenOf(r); return !!b && !judgesRun(r) && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
   // Where a standard recipe runs: a list of machines, 'local' or a host's entry; one machine is kept as a word.
