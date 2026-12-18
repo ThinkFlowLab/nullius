@@ -72,6 +72,7 @@ class Upstream(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Upstream.seen.append((self.path, self.headers.get("Authorization"), body))
+        Upstream.headers = {k.lower(): v for k, v in self.headers.items()}
         mode = body.get("mode")
         if mode in ("slow", "hang"):
             time.sleep(0.5 if mode == "slow" else 10)
@@ -1181,15 +1182,22 @@ class ServeTest(unittest.TestCase):
             f.write("sk-judge\n")
         p = self.serve("sk-from-file", "--route", "u1-judge=the-judge",
                        "--upstream", f"judge=http://127.0.0.1:{self.up.server_address[1]}/judge/v1",
-                       "--upstream-key-file", "judge=" + os.path.join(d, "judge-key"))
+                       "--upstream-key-file", "judge=" + os.path.join(d, "judge-key"), "--role-key-header", "judge=x-goog-api-key")
         try:
             where = json.loads(p.stdout.readline())["listening"]
-            for tag, path, key in (("u1", "/v1/chat/completions", "Bearer sk-from-file"),
-                                   ("u1-judge", "/judge/v1/chat/completions", "Bearer sk-judge")):
-                req = urllib.request.Request(f"{where}/{tag}/v1/chat/completions", data=b'{"model":"asked"}',
+            for tag, path, key, google in (("u1", "/v1/chat/completions", "Bearer sk-from-file", None),
+                                           ("u1-judge", "/judge/v1/chat/completions", None, "sk-judge")):
+                req = urllib.request.Request(f"{where}/{tag}/v1/chat/completions?key=word", data=b'{"model":"asked"}',
                                              headers={"Content-Type": "application/json"})
                 urllib.request.urlopen(req).read()
-                self.assertEqual(Upstream.seen[-1][:2], (path, key))
+                self.assertEqual(Upstream.seen[-1][:2], (path if google else path + "?key=word", key))     # Google's header: no ?key= beside it
+                self.assertEqual(Upstream.headers.get("x-goog-api-key"), google)
+            for bad in ("judge", "agent=x-api-key", "judge=sk-secret"):
+                said = subprocess.run([sys.executable, "-m", "nullius.standard.calls.relay", "serve", "--base", "http://x/v1", "--record", d,
+                                       "--key-file", os.path.join(d, "judge-key"), "--role-key-header", bad],
+                                      capture_output=True, text=True, env={"PATH": os.environ.get("PATH", ""), "PYTHONPATH": self.app}, timeout=30)
+                self.assertEqual(said.returncode, 2, bad)
+                self.assertNotIn("sk-secret", said.stdout)
             p.send_signal(signal.SIGTERM)
             self.assertEqual(p.wait(timeout=10), 0)
         finally:
@@ -1475,6 +1483,27 @@ class PassThroughTest(unittest.TestCase):
         # a tag that merely ends in -judge, not one the run pinned, never reaches the judge's provider or key
         self.post(r, "x-judge", "/messages", {"model": "any", "max_tokens": 5, "messages": []})
         self.assertEqual((KeptAlive.seen[-1][0], KeptAlive.seen[-1][1].get("x-api-key")), ("/v1/messages", "sk-real"))
+        # a judge that speaks messages: its key as x-api-key, on its own provider and on the agent's
+        for ups, key in (({"judge": (f"http://127.0.0.1:{other.server_address[1]}/judge/v1", "sk-judge")}, "sk-judge"), (None, "sk-real")):
+            r = self.relay(model="gpt-x", upstreams=ups, role_headers={"judge": "x-api-key"})
+            r.url("u-judge", model="judge-x")
+            self.post(r, "u-judge", "/messages", {"model": "any", "max_tokens": 5, "messages": []})
+            sent = {k.lower(): v for k, v in KeptAlive.seen[-1][1].items()}
+            self.assertEqual((sent.get("x-api-key"), sent.get("anthropic-version"), sent.get("authorization")), (key, relay.ANTHROPIC_VERSION, None))
+        # a judge that speaks gemini on its own provider: Google's header, the caller's ?key= neither sent nor recorded
+        r = self.relay(model="gpt-x", upstreams={"judge": (f"http://127.0.0.1:{other.server_address[1]}/judge/v1", "sk-judge")},
+                       role_headers={"judge": "x-goog-api-key"})
+        r.url("u-judge", model="judge-x")
+        self.post(r, "u-judge", "/models/judge-x:generateContent?key=word&alt=sse", {"contents": []})
+        sent = {k.lower(): v for k, v in KeptAlive.seen[-1][1].items()}
+        self.assertEqual((KeptAlive.seen[-1][0], sent.get("x-goog-api-key"), sent.get("authorization")),
+                         ("/judge/v1/models/judge-x:generateContent?alt=sse", "sk-judge", None))
+        self.assertEqual(r.calls("u-judge")[-1]["path"], "/models/judge-x:generateContent?alt=sse")
+        # a chat judge on a run whose own provider takes Google's header: the caller's ?key= never goes there either
+        r = self.relay(model="gpt-x", key_header="x-goog-api-key", role_headers={"judge": "authorization"})
+        r.url("u-judge", model="judge-x")
+        self.post(r, "u-judge", "/chat/completions?key=word", {"model": "any", "messages": []})
+        self.assertEqual((KeptAlive.seen[-1][0], KeptAlive.seen[-1][1].get("Authorization")), ("/v1/chat/completions", "Bearer sk-real"))
 
     def test_anthropic_messages_take_the_key_as_x_api_key_and_their_usage_is_read(self):
         r = self.relay(model="claude-x", key_header="x-api-key")

@@ -32,12 +32,13 @@ and how the key is sent.
 
 | Feature | Asks for |
 | --- | --- |
-| A run | What its agent speaks (`model.apis` in its definition); a Harbor run, `chat` |
+| A run | What its agent speaks (`model.apis` in its definition); a Harbor run, `chat`. A benchmark's judge and user simulator, their own `apis`, default `chat` |
 | LLM judge | `chat`, or `messages` on Anthropic |
 | Decision | `systemone`, `decisions` or `openai-decisions` |
 
 Anthropic is offered to agents that speak `messages`. It is not offered to an
-agent that speaks only `chat`, to a Harbor recipe, or to a judged benchmark.
+agent that speaks only `chat`, to a Harbor recipe, or to a judge or user simulator
+that speaks only `chat`.
 Google is offered to agents that speak `gemini`, the same way.
 Run refuses a recipe whose provider does not serve what it asks for.
 

@@ -57,6 +57,30 @@ document.querySelectorAll('.bench-page .std-copy').forEach(b => b.addEventListen
   setTimeout(() => { b.textContent = 'Copy'; }, 1500);
 }));
 
+// Run control checks: the judge's providers, or the key they need, and the button follow the dataset chosen
+// (web/catalogue.py, _judge_choices); the ones hidden are disabled, so the form sends one provider. The provider
+// the person chose last, kept through datasets that offer none, goes on where the dataset's judge can use it; else
+// none is, and the form waits for a choice (required). Never one they did not choose.
+document.querySelectorAll('.bench-page .std-check select[name=dataset]').forEach(select => {
+  let chosen = '', moving = false;
+  select.form.addEventListener('change', event => { if (event.target.name === 'provider' && !moving) chosen = event.target.value; });
+  const show = () => {
+    select.form.querySelectorAll('[data-judge-for]').forEach(el => {
+      el.hidden = el.dataset.judgeFor !== select.value;
+      el.querySelectorAll('select, button').forEach(c => { c.disabled = el.hidden; });
+    });
+    const now = select.form.querySelector('select[name=provider]:enabled');
+    if (!now || !chosen) return;
+    now.value = chosen;
+    if (now.value !== chosen) now.selectedIndex = -1;
+    moving = true;
+    now.dispatchEvent(new Event('change', {bubbles: true}));
+    moving = false;
+  };
+  select.addEventListener('change', show);
+  show();
+});
+
 // A benchmark's versions: every version is on the page, one shown; a version link swaps them in place and keeps ?v=
 // in the address, so the link still opens that version on its own.
 document.querySelectorAll('.bench-page .std-versions').forEach(nav => nav.addEventListener('click', event => {

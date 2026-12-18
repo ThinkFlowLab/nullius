@@ -746,7 +746,8 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
                ledger: Optional[str] = None, serving: Optional[Dict[str, List[str]]] = None,
                timeout: Optional[int] = None, max_calls: Optional[int] = None, exchanges: str = "off",
                exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
-               upstreams: Optional[Dict[str, Tuple[str, str]]] = None) -> List[str]:
+               upstreams: Optional[Dict[str, Tuple[str, str]]] = None,
+               role_headers: Optional[Dict[str, str]] = None) -> List[str]:
     """``docker run`` for a unit's relay: on the default bridge (its way to the
     provider), its port published on 127.0.0.1 only. The key is never given:
     ``key_file``, its file, is mounted read-only at ``RELAY_KEY_IN`` with
@@ -761,7 +762,7 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
     ``exchanges_max_mb``: whether its calls are kept whole in its record
     folder, and the bound, always said. ``upstreams``: by role, ``(base, key
     file)`` of the provider that role's routes call (``relay.Relay``), each
-    key file mounted as ``key_file`` is."""
+    key file mounted as ``key_file`` is; ``role_headers``: by role, how its routes send their key."""
     a = [DOCKER, "run", "-d", "--name", name, "--label", f"{LABEL}={job}", *way_out(), *_userns(), "--user", _user(),
          "--cap-drop", "ALL", *_security_opt(), "--init", *capped(),
          *[w for n, ip in sorted((hosts or {}).items()) for w in ("--add-host", f"{n}:{ip}")],
@@ -800,6 +801,8 @@ def relay_argv(image: str, *, name: str, job: str, app: str, record: str, key_fi
         a += ["--timeout", str(timeout)]
     for role, (b, _) in sorted((upstreams or {}).items()):
         a += ["--upstream", f"{role}={b}", "--upstream-key-file", f"{role}={RELAY_KEY_IN}-{role}"]
+    for role, h in sorted((role_headers or {}).items()):
+        a += ["--role-key-header", f"{role}={h}"]
     return a
 
 
@@ -1134,9 +1137,11 @@ class Unit:
                  ledger: Optional[str] = None, network_probe: Optional[str] = None, probe_now: bool = True,
                  serving: Optional[Dict[str, List[str]]] = None, timeout: Optional[int] = None, max_calls: Optional[int] = None,
                  exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
-                 reasoning: Optional[Dict[str, str]] = None, upstreams: Optional[Dict[str, Tuple[str, str]]] = None):
+                 reasoning: Optional[Dict[str, str]] = None, upstreams: Optional[Dict[str, Tuple[str, str]]] = None,
+                 role_headers: Optional[Dict[str, str]] = None):
         self.job, self.tag, self.dir, self.image, self.app = job, tag, record_dir, image, app
         self.upstreams = dict(upstreams or {})   # by role, (base, key) of the provider its routes call
+        self.role_headers = dict(role_headers or {})   # by role, how its routes send their key
         self.max_calls = max_calls
         self.exchanges, self.exchanges_max_mb = exchanges, exchanges_max_mb
         self.ledger = ledger
@@ -1171,7 +1176,7 @@ class Unit:
                               hosts=self.hosts, ledger=self.ledger, serving=self.serving,
                               timeout=self.timeout, max_calls=self.max_calls,
                               exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
-                              reasoning=self.reasoning,
+                              reasoning=self.reasoning, role_headers=self.role_headers,
                               upstreams={role: (b, self._key_file("key-" + role, k)) for role, (b, k) in self.upstreams.items()})
             self.started.append(self.names["relay"])
             _docker(argv[1:])

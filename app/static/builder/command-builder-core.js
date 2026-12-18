@@ -86,7 +86,11 @@
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
   // The run asks a judge: the benchmark's official one, or its experiment judge once a model is named for it.
-  const judgesRun = r => { const b = standardBench(r); return !!b && (b.judged || (!!b.experiment_judge && !!String(r.judge_model || '').trim())); };
+  // A judge runs when a chosen dataset has one (a suite's: its member's, recipe.py judge_apis), or an experiment judge is named.
+  const judgesRun = r => {
+    const b = standardBench(r), ids = datasetsOf(r), own = ((b || {}).datasets || []).filter(d => ids.includes(d.id));
+    return !!b && ((b.judged && (!own.length || own.some(d => d.judge_apis))) || (!!b.experiment_judge && !!String(r.judge_model || '').trim()));
+  };
   const standardKeyless = r => { const b = standardBench(r), c = chosenOf(r); return !!b && !judgesRun(r) && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
   // Where a standard recipe runs: a list of machines, 'local' or a host's entry; one machine is kept as a word.
   const whereList = r => Array.isArray(r.where) ? r.where : [r.where || 'local'];
@@ -467,12 +471,13 @@
     return r;
   }
   // What each part of a run that calls the model speaks: a Harbor run chats, a benchmark's own scripts their setup's
-  // apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part. A judge
-  // speaks chat too, on its own provider or, Same as main model, on the agent's (blockedRole).
+  // apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part. Controls
+  // alone call no model: their provider serves only the judge, Same as main model (recipe.py), else nothing.
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
-    const b = standardBench(r), all = standard().agents.concat(standard().modules);
-    const out = chosenOf(r).filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || ((b && b.setups) || []).find(x => x.key === k) || {}).apis || ['chat']);
+    const b = standardBench(r), all = standard().agents.concat(standard().modules), chosen = chosenOf(r);
+    const out = chosen.filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || ((b && b.setups) || []).find(x => x.key === k) || {}).apis || ['chat']);
+    if (!out.length && chosen.length) return judgesRun(r) && !ownRole(r, 'judge') ? speaksOf(r, 'judge') : [];
     return out.length ? out : [['chat']];
   }
   const serving = (p, apis) => !PROVIDER_INFO[p].protocols || apis.some(a => PROVIDER_INFO[p].protocols.includes(a));
@@ -483,7 +488,8 @@
     const b = standardBench(r) || {}, all = standard().agents.concat(standard().modules);
     const of = k => all.find(o => o.key === k) || (b.setups || []).find(x => x.key === k) || {};
     const k = chosenOf(r).filter(k => !(b.controls || []).some(c => c.key === k)).find(k => !serving(p, of(k).apis || ['chat']));
-    return k === undefined ? '' : of(k).label || (b.label || 'the benchmark') + ' as published';
+    if (k === undefined) return consumersOf(r).every(apis => serving(p, apis)) ? '' : 'the judge';      // controls alone
+    return of(k).label || (b.label || 'the benchmark') + ' as published';
   }
   const recipeProvider = r => isStandard(r) ? r.provider : providerOf(r, r.model || r.userModel);
   const choiceOf = r => recipeProvider(r) === 'custom' && r.endpoint ? 'custom:' + r.endpoint : recipeProvider(r);
@@ -494,11 +500,20 @@
     for (const role of SERVED_ROLES) if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
   }
   // A judge's or user simulator's own provider (recipe.py: judge_provider, simulator_provider), a choice as the Model
-  // step offers it; none, or the agent's, is the agent's. Both speak chat. Its pin goes when it leaves OpenRouter.
+  // step offers it; none, or the agent's, is the agent's. Each speaks its own apis (recipe.py, speaks), chat by default.
+  // Its pin goes when it leaves OpenRouter.
   const isChoice = c => typeof c === 'string' && PROVIDERS.includes(kindOf(c)) && (c === kindOf(c) || (kindOf(c) === 'custom' && ENDPOINT_ID.test(endpointOf(c))));
   const ownRole = (r, role) => role !== 'model' && !!r[role + '_provider'];
   const roleChoiceOf = (r, role) => ownRole(r, role) ? r[role + '_provider'] : choiceOf(r);
-  const roleProvidersOf = () => PROVIDERS.filter(p => serving(p, ['chat']));
+  // What a role's code speaks on each chosen dataset that calls it (recipe.py, speaks), or the benchmark's before one is
+  // chosen; a judge declared by none, an experiment judge, chats. A provider fits when it serves each.
+  const speaksOf = (r, role) => {
+    const b = standardBench(r) || {}, ids = datasetsOf(r), own = (b.datasets || []).filter(d => ids.includes(d.id));
+    const out = own.length ? own.map(d => d[role + '_apis']).filter(Boolean) : [(b.speaks || {})[role] || ['chat']];
+    return out.length || role !== 'judge' ? out : [['chat']];
+  };
+  const fits = (r, role, p) => speaksOf(r, role).every(apis => serving(p, apis));
+  const roleProvidersOf = (r, role) => PROVIDERS.filter(p => fits(r, role, p));
   function setRoleChoice(r, role, c) {
     if (!c || c === choiceOf(r) || !isChoice(c)) delete r[role + '_provider']; else r[role + '_provider'] = c;
     if (kindOf(roleChoiceOf(r, role)) !== 'openrouter' && r.served_by) setServed(r, role, []);
@@ -507,16 +522,16 @@
   // The judge and user simulator a run calls: a control never asks the simulator (recipe.py, roles).
   const rolesRun = r => {
     const b = standardBench(r);
-    return [...(judgesRun(r) ? ['judge'] : []), ...(b && b.simulator && chosenOf(r).some(k => !(b.controls || []).some(c => c.key === k)) ? ['simulator'] : [])];
+    return [...(judgesRun(r) ? ['judge'] : []), ...(b && b.simulator && speaksOf(r, 'simulator').length && chosenOf(r).some(k => !(b.controls || []).some(c => c.key === k)) ? ['simulator'] : [])];
   };
   // Controls alone whose judge runs on its own provider: nothing calls the agent's, and the run is the judge's alone.
   const agentIdle = r => { const b = standardBench(r), c = chosenOf(r); return !!b && judgesRun(r) && ownRole(r, 'judge') && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
-  // The role Run waits for, or '': one on the agent's provider that serves no chat, or one on its own provider not
-  // set here (recipe.py says the same).
-  const unserved = r => PROVIDERS.includes(r.provider) && !serving(r.provider, ['chat']) && rolesRun(r).find(x => !ownRole(r, x)) || '';
+  // The role Run waits for, or '': one whose provider, its own or the agent's, serves none of what it speaks on a chosen
+  // dataset, or one on its own provider not set here (recipe.py says the same).
+  const unserved = r => rolesRun(r).find(x => { const p = kindOf(roleChoiceOf(r, x)); return PROVIDERS.includes(p) && !fits(r, x, p); }) || '';
   const blockedRole = r => !isStandard(r) || standardKeyless(r) ? '' : unserved(r)
     || schema.credentials && rolesRun(r).find(x => ownRole(r, x) && !available().includes(roleChoiceOf(r, x))) || '';
-  // The provider whose key Run waits for: the agent's, else that role's; none when a provider serves no chat.
+  // The provider whose key Run waits for: the agent's, else that role's; none when a provider cannot serve a role.
   const blockedProvider = r => agentBlocker(r) || !blockedRole(r) ? choiceOf(r) : unserved(r) ? '' : roleChoiceOf(r, blockedRole(r));
   // Why Run cannot start this recipe here, or '': one of its providers is not one of those. A recipe naming one keeps
   // it, said, until another is chosen - never switched behind the person's back. The server refuses the same
@@ -525,7 +540,7 @@
     const role = agentBlocker(r) ? '' : blockedRole(r), c = role && roleChoiceOf(r, role);
     if (!role) return agentBlocker(r, at);
     const name = role === 'judge' ? 'judge' : 'user simulator';
-    if (!ownRole(r, role)) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + at + '.';
+    if (unserved(r) === role) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + at + '.';
     return 'The ' + name + ' runs on ' + labelOf(c) + ', and ' + needsOf(c)
       + ' is not set in Settings. Choose another provider for it' + at + ', or set it in Settings.';
   }
@@ -544,7 +559,7 @@
     const or = xs => xs.slice(0, -1).join(', ') + (xs.length > 1 ? ' or ' : '') + xs[xs.length - 1];
     if (have.includes(p)) return '';
     if (agentUnserved(r, p))
-      return labelOf(p) + ' does not serve what this recipe\'s agent speaks. Choose ' + or(offered.map(labelOf)) + at + '.';
+      return labelOf(p) + ' does not serve what ' + (refusedPart(r, kindOf(p)) === 'the judge' ? 'the judge' : 'this recipe\'s agent') + ' speaks. Choose ' + or(offered.map(labelOf)) + at + '.';
     if (!available().length) return 'Add a model provider in Settings to run it.';
     if (!have.length) return 'Run needs a model key, and none is set in Settings: set ' + or(offered.map(x => PROVIDER_NEEDS[x])) + ' there.';
     if (((schema.credentials || {}).broken || []).includes(p))

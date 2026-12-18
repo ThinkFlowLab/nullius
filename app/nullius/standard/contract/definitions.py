@@ -2090,7 +2090,7 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append("score.judge: {model: the official judge, as the provider names it; says: what it is asked}")
         elif j is not None and not isinstance(j.get("retired", False), bool):
             bad.append("score.judge.retired: true when the official judge can no longer be called")
-        bad += _served_as("score.judge", j)
+        bad += _served_as("score.judge", j) + _apis("score.judge", j)
         x = s.get("experiment_judge")
         if x is not None and (j is not None or not isinstance(x, dict) or not x.get("label") or not x.get("says")
                               or not _MODEL_NAME.match(str(x.get("model", "")))):
@@ -2100,7 +2100,7 @@ def problems(d: dict, kind: str) -> List[str]:
                 if j is None or not _judge(x["judge"]):
                     bad.append(f"datasets[{i}].judge: {{model, says}}, this dataset's official judge, on a benchmark with a score.judge")
                 else:
-                    bad += _served_as(f"datasets[{i}].judge", x["judge"])
+                    bad += _served_as(f"datasets[{i}].judge", x["judge"]) + _apis(f"datasets[{i}].judge", x["judge"])
         sim = d.get("simulator")
         if sim is not None:
             if not isinstance(sim, dict) or not _MODEL_NAME.match(str(sim.get("model", ""))) or not sim.get("says"):
@@ -2114,7 +2114,7 @@ def problems(d: dict, kind: str) -> List[str]:
                                        or not set(sim["datasets"]) <= {
                     x.get("id") for x in (ds if isinstance(ds, list) else []) if isinstance(x, dict)}):
                 bad.append("simulator.datasets: the ids of the datasets whose user it plays, each once; omitted, every dataset's")
-            bad += _served_as("simulator", sim)
+            bad += _served_as("simulator", sim) + _apis("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)
         bad += _setups(d.get("setups"))
@@ -2526,6 +2526,12 @@ def _served_as(w: str, spec) -> List[str]:
                                                   for p, m in sa.items()):
         return [f"{w}.served_as: {{provider: the name it serves the model as}}"]
     return []
+
+
+def _apis(w: str, spec) -> List[str]:
+    """An official judge's or simulated user's ``apis``: what its code speaks, default chat."""
+    ap = spec.get("apis", ["chat"]) if isinstance(spec, dict) else ["chat"]
+    return [] if isinstance(ap, list) and ap and all(a in APIS for a in ap) else [f"{w}.apis: some of {APIS}, what its code speaks (default chat)"]
 
 
 def _skills(d: dict) -> List[str]:

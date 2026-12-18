@@ -230,6 +230,43 @@ class ProviderFromSettings(CompilerCase):
                                      "process.stdout.write(JSON.stringify(C.providerBlocker(r)))"), '')
 
 
+    def test_each_role_is_served_as_its_code_speaks_on_each_chosen_dataset(self):
+        """A judge that speaks messages: controls alone, Same as main model, run on Anthropic. A dataset's own judge counts
+        where it is chosen, the providers fitting every chosen one; a user simulator only where a chosen dataset calls it."""
+        controls = ("const b=C.standard().benchmarks.find(x=>x.key==='healthagentbench');b.speaks.judge=['messages'];"
+                    "for(const d of b.datasets)d.judge_apis=['messages'];const r=C.createStandard(b.key,'nop');C.setChoice(r,%s);"
+                    "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.providersOf(r),C.roleProvidersOf(r,'judge'),C.refusedPart(r,'openrouter')]))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], controls % "'anthropic'"),
+                         ['', ['anthropic', 'custom'], ['anthropic', 'custom'], 'the judge'])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], controls % "'openrouter'")[0],
+                         'OpenRouter does not serve what the judge speaks. Choose Anthropic or OpenAI-compatible on the Model step.')
+        # a suite's members none of which is judged: no judge runs, so its provider holds nothing back
+        unjudged = ("const r=C.createStandard('dmbench','nop');r.datasets=['gsm8k.test'];C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','anthropic');"
+                    "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.standardKeyless(r)]))")
+        self.assertEqual(self.on(['openrouter'], unjudged), ['', True])
+        datasets = ("const b=C.standard().benchmarks.find(x=>x.key==='claw-eval');b.datasets.find(d=>d.id==='multi_turn').judge_apis=['messages'];"
+                    "const r=C.createStandard(b.key,'nop');const out=[];"
+                    "for(const ids of [['general'],['multi_turn'],['general','multi_turn']]){r.datasets=ids;out.push(C.roleProvidersOf(r,'judge'));}"
+                    "process.stdout.write(JSON.stringify(out))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], datasets),
+                         [['openrouter', 'openai', 'custom'], ['anthropic', 'custom'], ['custom']])
+        sim = ("const k=C.standard().agents.find(a=>a.key==='claude-code'||a.key.startsWith('claude-code@')).key;const r=C.createStandard('claw-eval',k);"
+               "r.model='x';r.datasets=[%s];C.setChoice(r,'anthropic');C.setRoleChoice(r,'judge','openrouter');"
+               "process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "'general'"), '')
+        self.assertIn('user simulator', self.on(['anthropic', 'openrouter'], sim % "'multi_turn'"))
+        # a suite's members: each pinned member dataset's own judge and user simulator
+        suite = sim.replace("'claw-eval'", "'dmbench'")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], suite % "'pi-bench.pi-bench','tau3-bench.airline'"),
+                         'Anthropic does not serve what the user simulator speaks. Choose a provider for the user simulator on the Model step.')
+        # a provider of its own, chosen before a dataset whose judge it cannot serve: named, never kept silently
+        moved = ("const b=C.standard().benchmarks.find(x=>x.key==='claw-eval');b.datasets.find(d=>d.id==='multi_turn').judge_apis=['messages'];"
+                 "const r=C.createStandard(b.key,'nop');r.datasets=[%s];C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
+                 "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['openai', 'openrouter'], moved % "'general'"), ['', 'openrouter'])
+        self.assertEqual(self.on(['openai', 'openrouter'], moved % "'multi_turn'"),
+                         ['OpenAI does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
+
     def test_a_provider_set_that_cannot_serve_the_recipe_says_what_it_cannot(self):
         """A provider that cannot serve the agent: the Model step greys it and names the agent.
         The judge has a provider of its own, so it refuses none."""
