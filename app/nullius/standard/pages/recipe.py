@@ -1845,7 +1845,7 @@ def like(cfg: dict, budget: Optional[dict] = None) -> Optional[dict]:
 
 
 def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: bool, stamp: str, backend: str = "local",
-                way: str = "") -> dict:
+                way: str = "", served_by: str = "") -> dict:
     """The check an Agents or Modules page starts: every kit the agent or
     Module can take, as one command (``cli conform``), the jobs it will
     write named ahead (``conform.job_name``). {errors, script, jobs, label}.
@@ -1865,6 +1865,12 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
         errors.append(f"{providers.label(provider)} does not serve what {o['label']} speaks: choose another provider.")
     if not _MODEL.match(model or ""):
         errors.append("Choose a model or enter its ID.")
+    pin = []
+    if served_by.strip():
+        if provider != "openrouter":
+            errors.append("Served by needs OpenRouter.")
+        pin = [s.strip() for s in served_by.split(",")]
+        errors.extend("Served by: " + problem + "." for problem in relay.serving_problems({model: pin}))
     backend = definitions.names.backend(backend)
     if backend not in BACKENDS:
         errors.append("Choose local processes, a container or Boat for the checks.")
@@ -1879,6 +1885,7 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
     if errors:
         return {"errors": errors, "script": "", "jobs": [], "label": o["label"]}
     words = ["nullius", "standard", "conform", o["_ref"], "--model", model, "--provider", provider,
+             *(["--served-by", ",".join(pin)] if pin else []),
              "--stamp", stamp, *(["--option", "way=cli"] if cli_way else []), *(["--backend", backend] if backend != "local" else []),
              *(["--unsandboxed"] if kind == "agent" and backend == "local" else []), "--from-run"]
     command = " ".join(shlex.quote(w) for w in words) + ' --jobs "${NULLIUS_JOBS:-jobs_standard}"'

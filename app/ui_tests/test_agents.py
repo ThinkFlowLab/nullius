@@ -354,6 +354,26 @@ process.stdout.write(JSON.stringify(states));
         with self.client.session_transaction() as s:
             self.assertTrue(any(kind == "error" and said.endswith(" is running already") for kind, said in s["_flashes"]), s["_flashes"])
 
+    def test_an_openrouter_check_pins_the_model_for_agents_and_modules(self):
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "fixture"}):
+            for entry in ("agents/fake", "modules/fakemem"):
+                self.assertIn('name="served_by"', self.get("/" + entry).get_data(as_text=True))
+                for provider, pin in (("openai", "meta"), ("openrouter", "a,a"), ("openrouter", "a;echo"),
+                                      ("openrouter", "prov-a, prov-b/fp8")):
+                    before = len(self.started)
+                    response = self.client.post(f"/{entry}/check", data={"csrf": self.csrf(), "provider": provider,
+                                                "model": "m", "served_by": pin, "unsandboxed": "yes"},
+                                                headers={"Origin": "http://localhost"})
+                    self.addCleanup(response.close)
+                    self.assertEqual(response.status_code, 302)
+                    if pin.startswith("prov-a"):
+                        self.assertEqual(len(self.started), before + 1)
+                        self.assertIn("--provider openrouter --served-by prov-a,prov-b/fp8", self.started[-1].script)
+                    else:
+                        self.assertEqual(len(self.started), before)
+                        with self.client.session_transaction() as s:
+                            self.assertTrue(s["_flashes"][-1][1].startswith("Served by"), s["_flashes"])
+
     def test_container_checks_require_an_engine_and_record_the_backend(self):
         from web import execute
         for (kind, key), value in itertools.product((("agents", "fake"), ("modules", "fakemem")), ("container", "docker")):
@@ -839,12 +859,16 @@ class StandardPieces(unittest.TestCase):
                                                                               "OPENAI_API_KEY": "sk-test-0123456789", "OPENROUTER_API_KEY": ""}):
             html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
         panel = html[html.index('id="standard"'):html.index('id="datasets"')]
-        self.assertIn('<div data-judge-for="">\n            <p>The judge needs a key for OpenAI-compatible first', panel)
+        self.assertIn('<div data-judge-for="">\n            <p>The judge needs a key for OpenRouter or OpenAI-compatible first', panel)
         self.assertIn('<label data-judge-for="general" hidden>Judge\'s provider<select name="provider" required disabled>'
                       '<option value="openai">OpenAI</option></select></label>', panel)
         self.assertIn('<label data-judge-for="multi_turn" hidden>Judge\'s provider<select name="provider" required disabled>'
                       '<option value="anthropic">Anthropic</option></select></label>', panel)
         self.assertEqual(panel.count('<button class="btn" type="submit" disabled>Run checks</button>'), 3)
+        with patch.object(recipe, "page_of", page), patch.dict(os.environ, {"OPENROUTER_API_KEY": "fixture"}):
+            html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
+        self.assertIn('<label data-judge-for="">Judge\'s provider<select name="provider" required>'
+                      '<option value="openrouter">OpenRouter</option></select></label>', html)
 
     def test_selected_proofs_are_shown_beside_dataset_proofs(self):
         from nullius.standard.proofs import prove

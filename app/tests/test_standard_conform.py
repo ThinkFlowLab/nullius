@@ -74,6 +74,7 @@ class ConformTest(unittest.TestCase):
         self.assertTrue(got["cap.memory/v1"]["ok"])
         rec = d["proven"]["cap.memory/v1"]
         self.assertEqual(rec["passed"], "2/2")
+        self.assertNotIn("served_by", rec)
         self.assertEqual(rec["kit_version"], definitions.kit_version(definitions.kit("cap.memory/v1")))   # the kit it passed
         self.assertTrue(definitions.on_current_kit("cap.memory/v1", rec))
         self.assertTrue(os.path.isdir(os.path.join(self.tmp, "jobs", got["cap.memory/v1"]["job"])))
@@ -120,6 +121,31 @@ class ConformTest(unittest.TestCase):
             status = cli.main(["conform", "fake", "--model", "m", "--provider", "custom", "--unsandboxed",
                                "--jobs", os.path.join(self.tmp, "jobs"), *args])
         return status, out.getvalue()
+
+    def test_openrouter_pins_reach_every_kit_and_both_scores(self):
+        other = definitions.get("agent", "fake", self.root)
+        ports = ["agent.task/v1", "agent.workspace/v1"]
+        results = [SimpleNamespace(trials=[SimpleNamespace(task_name="kit/check", reward=n)]) for n in (1, 0)]
+        with mock.patch.dict(os.environ, {"OPENAI_API_KEY": "fixture"}), \
+                mock.patch.object(conform, "candidates", return_value=ports), \
+                mock.patch.object(run, "run", side_effect=["job-a", "job-b"]) as ran, \
+                mock.patch.object(conform.parse, "parse_job", side_effect=results):
+            status, said = self.invoke(other, "--from-run", "--provider", "openrouter", "--served-by", "prov-a,prov-b/fp8")
+        self.assertEqual(status, 1, said)
+        pin = {"m": ["prov-a", "prov-b/fp8"]}
+        self.assertEqual([call.kwargs["served_by"] for call in ran.call_args_list], [pin, pin])
+        saved = definitions.get("agent", "fake", self.root)["proven"]
+        self.assertEqual(saved[ports[0]]["served_by"], pin)
+        self.assertEqual(saved["failed"][ports[1]]["served_by"], pin)
+
+    def test_a_bad_pin_changes_no_proofs(self):
+        other = definitions.get("agent", "fake", self.root)
+        with mock.patch.object(definitions, "save") as save:
+            for pin, why in (("x,x", "named twice"), ("x", "no serving providers")):
+                status, said = self.invoke(other, "--port", "agent.task/v1", "--served-by", pin)
+                self.assertEqual(status, 2, said)
+                self.assertIn(why, said)
+            save.assert_not_called()
 
     def test_all_ports_continue_after_a_kit_refusal_and_save_the_proofs(self):
         other = definitions.get("agent", "fake", self.root)
