@@ -28,11 +28,12 @@ privileges, so what it writes in the workspace is the user's to read and
 remove (:func:`_user`, :func:`_userns`, :func:`_security_opt`).
 
 **The relay is a sidecar, and the agent's only way out** but for the public
-web proxy of an environment that declares ``network``. Per unit, an
+web access of an environment that declares ``network``. By default, an
 internal network (``docker network create --internal``: no route off it); a
 relay container (``python3 -m nullius.standard.calls.relay serve``) on the default
 bridge *and* on that network as ``relay``; the agent's container on the
-internal network alone. Its model endpoint is ``http://relay:8080/<tag>/v1``
+internal network alone. On a dedicated runner the operator can instead
+give a web agent a routed network (see ``Unit.direct_egress``). Its model endpoint is ``http://relay:8080/<tag>/v1``
 and nothing else answers it. The real key reaches the relay's container
 only, as an owner-only file under :func:`key_root`, mounted read-only and
 removed from this machine once the relay listens: never on an argument list
@@ -1135,6 +1136,7 @@ class Unit:
                  side_models=(), key_header: str = "authorization", servers: Iterable[str] = (),
                  doors: Iterable[Tuple[str, int, str]] = (), hosts: Optional[Dict[str, str]] = None,
                  ledger: Optional[str] = None, network_probe: Optional[str] = None, probe_now: bool = True,
+                 allow_direct: bool = False,
                  serving: Optional[Dict[str, List[str]]] = None, timeout: Optional[int] = None, max_calls: Optional[int] = None,
                  exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
                  reasoning: Optional[Dict[str, str]] = None, upstreams: Optional[Dict[str, Tuple[str, str]]] = None,
@@ -1160,7 +1162,11 @@ class Unit:
         self.network = False
         self.key_dir: Optional[str] = None     # its secret files' folder, until what reads them listens
         self.network_probe = network_probe
-        self.probe_now = probe_now               # the run's first unit checks the proxy route; the rest trust it
+        self.probe_now = probe_now               # the run's first unit checks its route; the rest trust it
+        # Never route a network shared with a task's checks, doors or licence forwarders.
+        # Decide once: network creation and the probe must use the same route.
+        self.direct_egress = (allow_direct and bool(network_probe) and not self.doors and not self.servers
+                              and _ALLOW is None and os.environ.get("NULLIUS_ALLOW_DIRECT_EGRESS") == "1")
         self.network_env = {}
         self.socket_doors: List[SocketDoor] = []
         os.makedirs(record_dir, exist_ok=True)
@@ -1168,7 +1174,8 @@ class Unit:
     def start(self) -> "Unit":
         try:
             make_bridge()
-            _docker(["network", "create", "--internal", "--label", f"{LABEL}={self.job}", self.names["network"]])
+            isolation = [] if self.direct_egress else ["--internal"]
+            _docker(["network", "create", *isolation, "--label", f"{LABEL}={self.job}", self.names["network"]])
             self.network = True
             argv = relay_argv(self.image, name=self.names["relay"], job=self.job, app=self.app, record=self.dir,
                               key_file=self._key_file(), base=self.base, model=self.model, routes=self.routes,
@@ -1217,13 +1224,14 @@ class Unit:
             self.key_dir = None
 
     def _online(self):
-        """Opt-in public HTTP(S), with private destinations blocked by the proxy."""
-        name = self.names["agent"] + "-agent-egress"
-        self.started.append(name)
-        _docker(egress_argv(self.image, name=name, job=self.job)[1:])
-        _docker(["network", "connect", "--alias", AGENT_EGRESS_ALIAS, self.names["network"], name])
-        self._wait(name, "the agent's public web proxy")
-        self.network_env = proxy_env(self.direct(), AGENT_EGRESS_ALIAS)
+        """Start the public web proxy unless the operator supplies the network boundary."""
+        if not self.direct_egress:
+            name = self.names["agent"] + "-agent-egress"
+            self.started.append(name)
+            _docker(egress_argv(self.image, name=name, job=self.job)[1:])
+            _docker(["network", "connect", "--alias", AGENT_EGRESS_ALIAS, self.names["network"], name])
+            self._wait(name, "the agent's public web proxy")
+            self.network_env = proxy_env(self.direct(), AGENT_EGRESS_ALIAS)
         if not self.probe_now:
             return
         # Check the actual network path, without mounts or credentials.

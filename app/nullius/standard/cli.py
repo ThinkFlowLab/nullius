@@ -1790,6 +1790,8 @@ def main(argv=None):
                            help="run each check K times; a check passes when it passes in most of them (default 1)")
         else:
             p.add_argument("--dataset")
+            # Existing DigitalMate runners pass this flag. Kit scores no longer gate runs.
+            p.add_argument("--regression", action="store_true", help=argparse.SUPPRESS)
             p.add_argument("--units", metavar="FILE",
                            help="only the units this file lists, one id a line (# starts a comment): in the dataset's order, "
                                 "before --shard and --limit; the job's config records the file's name, sha256 and units")

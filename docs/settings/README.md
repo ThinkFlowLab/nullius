@@ -54,6 +54,7 @@ and job roots also have command-line options. The app does not load `app/.env`.
 | `STANDARD_DIR`, `STANDARD_DATA_DIR`, `SECRETS_DIR` | `standard/` in the data directory; `datasets/` inside it; `secrets/` in the configuration directory |
 | `NULLIUS_CATALOGUE` | `catalogue/` in the user data directory; whole-entry overrides of the bundled catalogue |
 | `NULLIUS_PRICES` | `prices.json` in the configuration directory; the [model price list](model-prices.md), your own prices beside it |
+| `NULLIUS_ALLOW_DIRECT_EGRESS` | Off. Set to `1` for [direct web access](../standard.md#public-web-requirements) on an isolated runner with its own network controls |
 | `DEBUG` | Development debugger and reloader; off by default, enabled by `1` |
 | `LEADERBOARD_UNCHECKED_LABELS` | `omit`; `include` counts task labels not checked at a run's benchmark version on the [Leaderboard](../field-guide.md#leaderboard) |
 
