@@ -142,11 +142,16 @@ def summary_rows(jobs, baseline=True):
     """
     controls = [j.is_control for j in jobs]
     kinds = [j.kind for j in jobs]
+    mixed_units = len({j.parts_each for j in jobs if j.trials and not j.scored_only}) > 1
 
     def row(key, label, cells, raw=None, direction=None, hint="", allow_single=False, unit=None, values=None):
+        mixed = mixed_units and key in ("solved", "raw_rate", "adjusted_rate")
+        if mixed:
+            direction = None
+            hint = "Runs count different numbers of parts per trial. Each shows its own result without a ranking or delta."
         r = _row(label, cells, raw, direction, hint, allow_single, exclude=controls)
         given = values if values is not None else r["raw"]
-        r["deltas"] = deltas(given, unit, direction, controls) if unit and baseline else [("", "")] * len(cells)
+        r["deltas"] = deltas(given, unit, direction, controls) if unit and baseline and not mixed else [("", "")] * len(cells)
         r.update(key=key, values=given, unit=unit)
         return r
 
@@ -194,13 +199,13 @@ def summary_rows(jobs, baseline=True):
         *group("Outcomes", [row("trials", "Trials", [len(j.trials) for j in jobs], unit=COUNT, values=[len(j.trials) for j in jobs])]),
         *group("Score", scored),
         *group("Outcomes", [
-            row("solved", "Solved", [NO_VALUE if j.scored_only else f"{j.n_resolved}/{len(j.trials)}" for j in jobs],
-                [None if j.scored_only else j.n_resolved for j in jobs], "higher", unit=COUNT),
+            row("solved", "Solved", [NO_VALUE if j.scored_only else f"{j.n_solved}/{j.n_solvable}" for j in jobs],
+                [None if j.scored_only else j.n_solved for j in jobs], "higher", unit=COUNT),
             row("raw_rate", "Raw rate", [filters._pct(j.raw_solve_rate) for j in jobs],
-                [j.raw_solve_rate for j in jobs], "higher", "Solved ÷ all trials", unit=POINTS),
+                [j.raw_solve_rate for j in jobs], "higher", "Share solved across all trials, including infrastructure errors", unit=POINTS),
             row("adjusted_rate", "Adjusted rate", [filters._pct(j.adjusted_solve_rate) for j in jobs],
                 [j.adjusted_solve_rate for j in jobs], "higher",
-                "Solved ÷ trials that actually ran", unit=POINTS),
+                "Share solved across trials that actually ran", unit=POINTS),
             row("infra_errors", "Infra errors", [j.n_infra for j in jobs],
                 [j.n_infra for j in jobs], "lower",
                 "Trials that never got a fair attempt", unit=COUNT),
@@ -305,9 +310,14 @@ def compare_detail(row, jobs):
                   [t.p2p_fail if t else None for t in row], "lower",
                   "Tests that had to keep passing; failures here are regressions"))
 
+    part_sizes = {t.n_parts for t in row if t and t.parts_right is not None}
     rows = [
         field("Outcome", [t.outcome_label if t else NO_VALUE for t in row],
              [order_rank(t) for t in row], "lower"),
+        *([field("Parts right", [NO_VALUE if t is None or t.parts_right is None else f"{t.parts_right}/{t.n_parts}" for t in row],
+                 [None if t is None else t.parts_right for t in row], "higher" if len(part_sizes) == 1 else None,
+                 "Of the task's parts, those right; it passes when all are")]
+          if part_sizes else []),
         *([field("Score", [NO_VALUE if t is None or t.score is None else f"{t.score:.2f}" for t in row],
                  [None if t is None else t.score for t in row], "higher",
                  "The benchmark's own score for this task" + (", the mean of its parts" if any(t and t.n_parts for t in row) else ""))]

@@ -23,6 +23,7 @@ from typing import NamedTuple
 
 from nullius import NO_VALUE, ondisk
 from nullius.runs import artifacts
+from nullius.runs.attempts import part_counts, parts_right as _parts_right
 from nullius.runs import verifier
 from nullius.runs import classify
 from nullius.runs import uid as job_uid
@@ -34,7 +35,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "45"
+SCHEMA = "46"
 
 # What a rate-limit record in a Harbor agent's `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -598,6 +599,7 @@ class Trial:
     # conversation), when the benchmark scores an item part by part; each
     # part is in verifier/parts.json. None: the score is the item's own.
     n_parts: int | None = None
+    parts_right: int | None = None       # of its parts, those right, where the unit passes or fails as a whole
     # Those parts' scores by the field the benchmark breaks its score down by
     # (a question's category): {value: [sum of scores, parts]}, a part with no
     # score counting nothing, as in the trial's own mean; and that field's word.
@@ -1092,6 +1094,26 @@ class Job:
         return sum(1 for t in self.trials if t.outcome == classify.RESOLVED)
 
     @property
+    def parts_each(self) -> int:
+        counts = part_counts(self.trials)
+        return counts[1] if counts else 1
+
+    @property
+    def n_solved(self) -> int:
+        counts = part_counts(self.trials)
+        return counts[0] if counts else self.n_resolved
+
+    @property
+    def n_solvable(self) -> int:
+        """The trials, counted as ``n_solved`` counts them."""
+        return len(self.trials) * self.parts_each
+
+    @property
+    def n_solvable_ran(self) -> int:
+        """Those that actually ran, infra failures left out."""
+        return (len(self.trials) - self.n_infra) * self.parts_each
+
+    @property
     def has_verdict(self) -> bool:
         """Did anything score this job?
 
@@ -1108,10 +1130,10 @@ class Job:
 
     @property
     def raw_solve_rate(self) -> float | None:
-        """Resolved ÷ all trials; `None` when no trial carries a verdict."""
+        """Solved ÷ all trials (``n_solved``); `None` when no trial carries a verdict."""
         if not self.trials or not self.has_verdict or self.scored_only:
             return None
-        return self.n_resolved / len(self.trials)
+        return self.n_solved / self.n_solvable
 
     @property
     def adjusted_solve_rate(self) -> float | None:
@@ -1119,8 +1141,8 @@ class Job:
         `None` when no trial carries a verdict."""
         if not self.has_verdict or self.scored_only:
             return None
-        eligible = [t for t in self.trials if not t.is_infra]
-        return (self.n_resolved / len(eligible)) if eligible else None
+        ran = self.n_solvable_ran
+        return self.n_solved / ran if ran else None
 
     def task_id(self, trial) -> tuple | None:
         """A task wherever it ran: the benchmark and version the trial records, the job's dataset and the trial's raw unit.
@@ -1390,6 +1412,7 @@ def parse_trial(job_id: str, trial_dir: str) -> Trial | None:
         complement=_complement(ver_res),
         n_parts=(ver_res.get("parts") or {}).get("n") if isinstance(ver_res, dict) and isinstance(ver_res.get("parts"), dict)
         and isinstance((ver_res.get("parts") or {}).get("n"), int) and not isinstance((ver_res.get("parts") or {}).get("n"), bool) else None,
+        parts_right=_parts_right(ver_res) if not exc_type and reward is not None and outcome != classify.UNKNOWN else None,
         exception_type=exc_type,
         exception_message=redact(exc.get("exception_message", "")),
         patch_exists=verdict.produced,

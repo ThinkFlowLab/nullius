@@ -106,17 +106,22 @@ class TaskRow:
         base = self.names[1]
         return "task" if "\\" in base or {"", ".", ".."} & set(base.split("/")) else base
 
-    def _compared(self) -> list:
+    def _rates(self, smooth=False) -> list:
         """The runs whose rates are set against each other, one kind of number
         only: those that passed or failed the task when any did, else those
         with a mean score. A pass rate is never set against a mean score."""
-        tried = [a for a in self.tried if a]
-        return [a for a in tried if a.has_verdicts] or [a for a in tried if a.mean_score is not None]
+        tried = [a for a in self.tried if a and a.has_verdicts]
+        if not tried:
+            return [a.mean_score for a in self.tried if a and a.mean_score is not None]
+        counts = [a.parts for a in tried]
+        if not all(counts):
+            counts = [(a.n_passed, a.n_ran) for a in tried]
+        return [(n + 1) / (total + 2) if smooth else n / total for n, total in counts]
 
     @property
     def rate_moved(self) -> bool:
-        """The runs' pass rates (mean scores) differ."""
-        return len({round(a.rate, 3) for a in self._compared()}) > 1
+        """The runs differ in pass rate, share of correct parts or mean score."""
+        return len({round(rate, 3) for rate in self._rates()}) > 1
 
     @property
     def differs(self) -> bool:
@@ -135,7 +140,7 @@ class TaskRow:
         against 3/4 reads 67% against 67%): ``rate_moved`` says which."""
         if not self.rate_moved:
             return 0.0
-        values = [(a.n_passed + 1) / (a.n_ran + 2) if a.has_verdicts else a.mean_score for a in self._compared()]
+        values = self._rates(smooth=True)
         return max(values) - min(values)
 
     @property

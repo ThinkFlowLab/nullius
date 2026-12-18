@@ -300,6 +300,8 @@
           <a class="cell-outcome" href="{{ url_for('trial', job_id=t.job_id, trial_name=t.trial_name, workspace=selections[i].workspace) }}">
             <span class="tag oc-{{ t.outcome }}">{{ t.outcome_label }}</span>
           </a>
+          {% set parts = taskrow.tried[i].parts %}
+          {% if parts %}<span class="badge trial-score" title="Parts right across attempts that ran">{{ parts[0] }}/{{ parts[1] }}</span>{% endif %}
           {% if t.score is not none %}<span class="badge trial-score" title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</span>{% endif %}
           {% if t.f2p_pass or t.f2p_fail %}
             <span class="faint small">{{ t.f2p_pass }}/{{ t.f2p_pass + t.f2p_fail }} {{ t.vocab.gained_abbr or t.vocab.gained }}</span>

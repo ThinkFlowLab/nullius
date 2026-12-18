@@ -239,6 +239,21 @@ class Fold(unittest.TestCase):
                              "unresolved": 0, "errored": 1, "cancelled": 0})
         self.assertEqual(b.mean_reward(), 0.5)
 
+    def test_invalid_part_counts_fall_back_to_the_whole_verdict(self):
+        def snapshot(parts, right):
+            event = ev(1, "trial.end", outcome="unresolved", reward=0, parts=parts, right=right)
+            return board_of(event).snapshot()["trials"][0]
+
+        for parts, right in ((4, 5), (4, -1), (0, 0), ("4", 3), (4, 2.5), (4, True), (4, None)):
+            with self.subTest(parts=parts, right=right):
+                trial = snapshot(parts, right)
+                self.assertEqual(trial["outcome"], "unresolved")
+                self.assertNotIn("parts", trial)
+                self.assertNotIn("right", trial)
+        for right in (0, 3):
+            trial = snapshot(4, right)
+            self.assertEqual((trial["parts"], trial["right"]), (4, right))
+
     def test_a_trial_scored_without_a_pass_or_fail_is_neither(self):
         """This application's own outcome, for a runner whose benchmark gives
         a score and no verdict: counted as done and as scored, never as

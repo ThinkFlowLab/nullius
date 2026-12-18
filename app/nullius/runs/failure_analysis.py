@@ -377,8 +377,7 @@ def filtered(job, analysis: Analysis, kinds: Iterable[str], versions: Optional[D
     by_kind = {k: sum(1 for t in out if analysis.flags[t].kind == k) for k in on}
     rest = replace(job, trials=[t for t in job.trials if task_of(t) not in out
                                 or not (versions is None or applies(analysis.flags[task_of(t)], t))])
-    return Filtered(flagged, stale, on, by_kind, rest.adjusted_solve_rate, rest.n_resolved,
-                    len(rest.trials) - rest.n_infra)
+    return Filtered(flagged, stale, on, by_kind, rest.adjusted_solve_rate, rest.n_solved, rest.n_solvable_ran)
 
 
 def version_of(trial) -> Optional[str]:

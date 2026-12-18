@@ -38,7 +38,7 @@ from dataclasses import asdict
 from datetime import datetime
 
 from nullius import NO_VALUE
-from nullius.runs import names as run_names, parse
+from nullius.runs import classify, names as run_names, parse
 from nullius.standard.calls import exchanges
 from nullius.traces import calls as by_call, trajectory
 
@@ -92,6 +92,7 @@ def job_row(job: parse.Job) -> dict:
         "n_tasks_run": job.n_tasks_run,
         "counts": job.counts,
         "n_resolved": job.n_resolved,
+        **({"n_parts_right": job.n_solved, "n_parts": job.n_solvable} if job.parts_each > 1 else {}),
         "n_infra": job.n_infra,
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
@@ -391,8 +392,9 @@ def _show(args) -> int:
     names = run_names.Names()
     print(f"  dataset {names.dataset(row['dataset'], job.identity.get('benchmark', '')) or NO_VALUE} · model {row['model_label'] or NO_VALUE} · "
           f"setup {names.agent(row['setup']) or NO_VALUE} · {row['state']}")
+    parts = f"parts right {parse.count(row['n_parts_right'])}/{parse.count(row['n_parts'])} · " if "n_parts" in row else ""
     print(f"  {parse.count(row['n_trials'])} trial(s) of {parse.count(row['n_planned'])} planned: "
-          f"resolved {parse.count(row['n_resolved'])} · infra {parse.count(row['n_infra'])} · "
+          f"resolved {parse.count(row['n_resolved'])} · {parts}infra {parse.count(row['n_infra'])} · "
           f"raw {rate(row['raw_solve_rate'])} · adjusted {rate(row['adjusted_solve_rate'])}")
     if job.start_with:
         words = (job.runner_items or ["task", "tasks"])[1]
@@ -425,8 +427,13 @@ def _show(args) -> int:
         if job.complement.get("why"):
             print(f"    {job.complement['why']}.")
     width = max((len(t.trial_name) for t in job.trials), default=0)
+    each = job.parts_each
     for t in job.trials:
         line = f"  {t.trial_name:<{width}}  {t.outcome}"
+        if t.parts_right is not None:
+            line += f"  {t.parts_right}/{t.n_parts}"
+        elif each > 1 and t.outcome == classify.AGENT_ERROR:
+            line += f"  0/{each}"
         if t.ended_by:
             line += f"  ended by {t.ended_by}"
         if t.exception_type:

@@ -19,8 +19,7 @@ Per task the report keeps **both** control outcomes and classifies from the
 pair, in this order — the first that applies wins, so a task is called
 feasible only when both sides ran and said the right thing:
 
-    unexpected_reward    nop was accepted: the verifier rejects nothing, and
-                         nothing else about the task can be trusted
+    unexpected_reward    nop was accepted or earned credit for a part
     task_broken          nop was rejected, but the verifier says the empty
                          solution failed tests that were passing before it —
                          held (PASS_TO_PASS) checks. Nothing was changed, so
@@ -76,7 +75,7 @@ LABELS = {
 }
 DESCRIPTIONS = {
     FEASIBLE: "The verifier rejected the empty solution and accepted the reference one. Both controls ran; the task is feasible.",
-    UNEXPECTED_REWARD: "The verifier accepted the empty solution. It rejects nothing, so a pass on this task means nothing, whatever the oracle did.",
+    UNEXPECTED_REWARD: "The verifier accepted the empty solution or gave it credit for a part. Check the verifier before trusting this task.",
     TASK_BROKEN: "The empty solution failed previously passing tests. Because nop changes nothing, the task is broken or its verifier is unstable. The failures are named. Not feasible, whatever the oracle did.",
     REFERENCE_REJECTED: "Both controls reached the verifier, and it rejected the reference solution. The task cannot be passed as shipped.",
     SETUP_FAILURE: "A control failed before verification because of an environment build, image, API or agent error. The task was not exercised on that side.",
@@ -109,6 +108,7 @@ class Side:
     # `Trial.p2p_fail` / `p2p_failures` record them.
     p2p_fail: int = 0
     p2p_failures: list = field(default_factory=list)
+    parts_right: int | None = None
 
     @property
     def label(self) -> str:
@@ -123,6 +123,10 @@ class Side:
     @property
     def rejected(self) -> bool:
         return self.present and self.outcome in _REJECTED
+
+    @property
+    def earned_credit(self) -> bool:
+        return self.accepted or (self.rejected and bool(self.parts_right))
 
     @property
     def failed(self) -> bool:
@@ -161,6 +165,9 @@ class TaskRow:
     def why(self) -> str:
         """The row's reason in one phrase, naming the side that decided it."""
         if self.verdict == UNEXPECTED_REWARD:
+            if self.nop.parts_right and not self.nop.accepted:
+                n = self.nop.parts_right
+                return f"nop earned credit for {n} part{'s' if n != 1 else ''}"
             return "nop accepted"
         if self.verdict == TASK_BROKEN:
             n = self.nop.p2p_fail
@@ -204,9 +211,9 @@ class ControlSummary:
     """One control job read as what it is: a check that behaved or did not,
     never a score.
 
-    ``nop`` behaves when the verifier rejects it, ``oracle`` when the
-    verifier accepts it; the other answer is the feasibility class for that
-    side — ``unexpected reward`` for a resolved nop, ``reference rejected``
+    ``nop`` behaves when the verifier gives it no credit, ``oracle`` when the
+    verifier accepts it. The other answer is the feasibility class for that
+    side — ``unexpected reward`` for any nop credit, ``reference rejected``
     for a failed oracle. A trial that failed before the verifier ran is a
     setup failure, and one with no verdict is unscored; neither says the
     task is feasible, so neither counts as behaved.
@@ -268,13 +275,20 @@ def summary_of(job) -> ControlSummary | None:
     if not control:
         return None
     sides = [Side(control, True, job.job_id, t.trial_name, _outcome(t), t.reward, t.exception_type,
-                  t.p2p_fail, list(t.p2p_failures)) for t in job.trials]
-    behaved = (lambda s: s.rejected) if control == NOP else (lambda s: s.accepted)
-    wrong = (lambda s: s.accepted) if control == NOP else (lambda s: s.rejected)
+                  t.p2p_fail, list(t.p2p_failures), t.parts_right) for t in job.trials]
+    each = job.parts_each
+    judged = [s for s in sides if s.accepted or s.rejected]
+    if each > 1:
+        scored = [s.parts_right for s in judged if s.parts_right is not None]
+        total, verified = len(sides) * each, len(scored) * each
+        right = sum(scored)
+        expected = verified - right if control == NOP else right
+        failed = sum(s.failed for s in sides) * each
+        return ControlSummary(control, total, expected, verified - expected, failed,
+                              total - verified - failed, running=bool(job.is_running or job.is_preparing))
+    wrong = sum(s.earned_credit if control == NOP else s.rejected for s in judged)
     return ControlSummary(
-        control, len(sides),
-        sum(1 for s in sides if behaved(s)),
-        sum(1 for s in sides if wrong(s)),
+        control, len(sides), len(judged) - wrong, wrong,
         sum(1 for s in sides if s.failed),
         sum(1 for s in sides if s.unscored),
         running=bool(job.is_running or job.is_preparing),
@@ -405,13 +419,13 @@ def _side(control, job, last, task) -> Side:
     if t is None:
         return Side(control, job_id=job.job_id)
     return Side(control, True, job.job_id, t.trial_name, _outcome(t), t.reward, t.exception_type,
-                t.p2p_fail, list(t.p2p_failures))
+                t.p2p_fail, list(t.p2p_failures), t.parts_right)
 
 
 def verdict(nop: Side, oracle: Side) -> str:
     """The class of a task from its two sides — see the module docstring for
     the order and why a single side never validates."""
-    if nop.accepted:
+    if nop.earned_credit:
         return UNEXPECTED_REWARD
     if nop.broke_tests:
         return TASK_BROKEN

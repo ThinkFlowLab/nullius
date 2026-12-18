@@ -205,6 +205,7 @@
 <div class="bw">
 <section class="rp-card board{{ '' if show_judge else ' no-judge' }}" id="board" aria-label="Run summary">
 
+  {% set parts_each = job.parts_each %}
   {# the hero: the adjusted rate; a control's headline is its verdict, and its rates are shown as absence #}
   {% if control %}
   <div class="blk b-rate control-verdict {{ control.state }}" id="run-hero" title="{{ control.control }} must be {{ control.expected }} on every task; this is a check on the tasks, not a score">
@@ -230,24 +231,25 @@
   </div>
   {% else %}
   <div class="blk b-rate" id="run-hero">
-    <div class="lab"><span class="def" data-tip="Solves divided by the trials that actually ran: infra outcomes, which failed before the agent could be judged, are left out. Harbor's raw mean counts them as misses.">Adjusted rate</span></div>
+    <div class="lab"><span class="def" data-tip="{{ 'Correct parts divided by all parts in' if parts_each > 1 else 'Solves divided by' }} the trials that ran. Infrastructure failures count as misses only in the raw rate.">Adjusted rate</span></div>
     {% if job.has_verdict %}
     {% set rate = job.adjusted_solve_rate|pct %}
     {#- the column holds three characters at full size; "100%" is set smaller rather than cross into Outcomes #}
     <div class="hero{{ ' long' if rate|length > 3 }}" id="adjusted-rate">{{ rate }}</div>
     {% set ran = job.trials|length - job.n_infra %}
-    <div class="meter" role="img" aria-label="{{ ran|count }} trials ran, {{ job.n_resolved|count }} solved, {{ job.n_infra|count }} infra"
-         data-tip="Solved {{ job.n_resolved|count }} of the {{ ran|count }} trial{{ '' if ran == 1 else 's' }} that ran{% if job.n_infra %}; {{ job.n_infra|count }} infra, hollow and apart, left out of the adjusted rate{% endif %}.">
-      {% if job.trials|length <= 12 %}
+    {% set solved, eligible = job.n_solved, job.n_solvable_ran %}
+    <div class="meter" role="img" aria-label="{{ ran|count }} trials ran, {{ solved|count }}{% if parts_each > 1 %} of {{ eligible|count }} parts{% endif %} solved, {{ job.n_infra|count }} infra"
+         data-tip="Solved {{ solved|count }} of {% if parts_each > 1 %}{{ eligible|count }} parts in {% endif %}the {{ ran|count }} trial{{ '' if ran == 1 else 's' }} that ran{% if job.n_infra %}; {{ job.n_infra|count }} infra, hollow and apart, left out of the adjusted rate{% endif %}.">
+      {% if parts_each == 1 and job.trials|length <= 12 %}
       <span class="mu" style="--n:{{ job.trials|length }}">
         {%- for t in job.trials if t.outcome == 'resolved' %}<i class="s hl" data-t="{{ t.trial_name }}"></i>{% endfor -%}
         {%- for t in job.trials if t.outcome != 'resolved' and not t.is_infra %}<i class="hl" data-t="{{ t.trial_name }}"></i>{% endfor -%}
         {%- if job.n_infra %}<span class="gap"></span>{% for t in job.trials if t.is_infra %}<i class="x hl" data-t="{{ t.trial_name }}"></i>{% endfor %}{% endif -%}
       </span>
       {% else %}
-      <span class="bar1"><span style="flex:{{ ran }}"><i style="width:{{ (100 * job.n_resolved / ran) if ran else 0 }}%"></i></span>{% if job.n_infra %}<span class="x" style="flex:{{ job.n_infra }}"></span>{% endif %}</span>
+      <span class="bar1"><span style="flex:{{ ran }}"><i style="width:{{ 100 * (job.adjusted_solve_rate or 0) }}%"></i></span>{% if job.n_infra %}<span class="x" style="flex:{{ job.n_infra }}"></span>{% endif %}</span>
       {% endif %}
-      <b>{{ job.n_resolved|count }}/{{ ran|count }}</b>
+      <b>{{ solved|count }}/{{ eligible|count }}</b>
     </div>
     {% else %}
     <div class="hero none" id="adjusted-rate" data-tip="No trial in this run carries a verdict; nothing was scored">{{ NO_VALUE }}</div>
@@ -270,7 +272,7 @@
     {% endif %}
     <div class="hk" aria-label="Health">
       <dl>
-        {% if not job.has_verdict or job.raw_solve_rate != job.adjusted_solve_rate %}<dt>raw rate</dt><dd id="raw-rate" class="em" data-tip="Harbor's mean: resolved over every trial, infra included">{{ job.raw_solve_rate|pct }}</dd>{% endif %}
+        {% if not job.has_verdict or job.raw_solve_rate != job.adjusted_solve_rate %}<dt>raw rate</dt><dd id="raw-rate" class="em" data-tip="{{ 'Correct parts over all parts' if parts_each > 1 else 'Solved trials over all trials' }}, including infrastructure failures">{{ job.raw_solve_rate|pct }}</dd>{% endif %}
         {% if job.start_with %}<dt>tasks run</dt><dd id="tasks-run"{% if job.n_tasks_run < job.n_tasks %} class="warn"{% endif %} data-tip="Started on some of its plan: the rates are over the tasks run so far">{{ job.n_tasks_run|count }} of {{ job.n_tasks|count }}</dd>{% endif %}
         {% if job.n_infra %}<dt>infra</dt><dd class="warn" data-tip="Trials that never got a fair attempt: rate limits, API errors, setup failures and spending caps">{{ job.n_infra|count }}</dd>{% endif %}
         {% if job.n_regressions %}<dt>broke tests</dt><dd class="bad" data-tip="Trials whose patch broke tests that passed before it">{{ job.n_regressions|count }}</dd>{% endif %}
@@ -549,6 +551,8 @@
           <span class="group-pass">
             {%- if t.score is not none and (scored_only or t.outcome == 'scored') %}<b title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ t.score|score }}</b>
             {%- elif scored_only or t.is_infra or t.outcome in ('unknown', 'scored') %}<b class="faint">{{ NO_VALUE }}</b>
+            {%- elif t.parts_right is not none %}<b title="Of the task's {{ t.n_parts }} parts, those right; it passes when all are">{{ t.parts_right }}/{{ t.n_parts }}</b>
+            {%- elif parts_each > 1 %}<b title="No verifier score. This attempt counts as zero correct parts in the run total.">0/{{ parts_each }}</b>
             {%- else %}<b>{{ 1 if t.outcome == 'resolved' else 0 }}/1</b>{% endif -%}
             <span class="sqs" aria-hidden="true">{{ square(t) }}</span><span class="oc-word{{ ' sr' if plain else '' }}">{{ t.outcome_label }}</span></span>
           {%- if t.score is not none and not (scored_only or t.outcome == 'scored') %} <span class="badge trial-score" title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</span>{% endif %}
@@ -665,7 +669,7 @@
     <summary><span class="tw"></span>Definitions<span class="end"><span>outcomes · rates · judge</span></span></summary>
     <dl class="gl">
       {% for k in ORDER %}{% if oc[k] %}<dt class="oc-{{ k }}"><i class="sw"></i>{{ LABELS[k] }}{% if k in INFRA %} <span class="infra">infra</span>{% endif %}</dt><dd>{{ DESCRIPTIONS[k] }}</dd>{% endif %}{% endfor %}
-      <dt class="gs">Adjusted rate</dt><dd>Solves ÷ trials excluding infrastructure failures. Raw rate includes every trial. No verdict: {{ NO_VALUE }}.</dd>
+      <dt class="gs">Adjusted rate</dt><dd>{{ 'Correct parts ÷ total parts' if parts_each > 1 else 'Solves ÷ trials' }} excluding infrastructure failures. Raw rate includes every trial. No verdict: {{ NO_VALUE }}.</dd>
       {% if not control %}<dt>Solved meter</dt><dd>Filled: solved. Hollow after the gap: infrastructure failure. Hover a trial to locate it.</dd>{% endif %}
       <dt>Tokens · Total</dt><dd>Bars share a scale within each column. Total includes setup and overhead.</dd>
       {% if show_judge %}

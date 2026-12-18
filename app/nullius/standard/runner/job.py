@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from nullius import ondisk
+from nullius.runs.attempts import parts_right
 from nullius.standard.calls import ledger, relay
 from nullius.standard.contract import definitions
 from nullius.traces import otel, trajectory as traj
@@ -657,6 +658,8 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
         if isinstance(parts, dict) and isinstance(parts.get("n"), int) and not isinstance(parts["n"], bool) and parts["n"] > 0:
             # a score over several parts (a conversation's questions): the job's mean weighs it by them
             res["verifier_result"]["parts"] = {"n": parts["n"]}
+            if (right := parts_right(score)) is not None:
+                res["verifier_result"]["parts"]["right"] = right
             if parts.get("by") and isinstance(parts.get("parts"), list):
                 _write(os.path.join(trial_dir, "verifier", "parts.json"),
                        json.dumps({"by": parts["by"], "parts": parts["parts"]}, indent=1))
@@ -837,7 +840,10 @@ def feed_outcome(kind: str, score: Optional[dict], exception: Optional[tuple]) -
                 "exc": k, "evidence": (exception[1] or k)[:200]}
     if kind == "pass":
         reward = score.get("reward")
-        return {"outcome": "resolved" if reward == 1.0 else "unresolved", "reward": reward, "evidence": f"reward {reward}"}
+        event = {"outcome": "resolved" if reward == 1.0 else "unresolved", "reward": reward, "evidence": f"reward {reward}"}
+        if (right := parts_right(score)) is not None:
+            event.update(parts=score["parts"]["n"], right=right)
+        return event
     value = score.get("score", score.get("reward"))
     return {"outcome": "scored", "score": value, "evidence": f"score {value}"}
 

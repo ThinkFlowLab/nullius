@@ -705,6 +705,31 @@ class ScoredRunsCompared(unittest.TestCase):
         self.assertIn("best", detail["Score"]["classes"][1])
         self.assertEqual(detail["Outcome"]["cells"], ["Scored", "Scored"])
 
+    def test_whole_tasks_and_individual_parts_are_not_ranked_against_each_other(self):
+        from web import compare as web_compare
+        whole = job([trial("a", "failed_verification")])
+        parts = job([trial("a", "failed_verification", n_parts=4, parts_right=3)])
+        rows = {r["key"]: r for r in web_compare.summary_rows([whole, parts])}
+        self.assertEqual(rows["solved"]["cells"], ["0/1", "3/4"])
+        for key in ("solved", "raw_rate", "adjusted_rate"):
+            self.assertEqual(rows[key]["classes"], ["", ""])
+            self.assertEqual(rows[key]["deltas"], [("", ""), ("", "")])
+
+    def test_task_detail_ranks_correct_parts_only_for_equal_task_sizes(self):
+        from web import compare as web_compare
+        a = trial("a", "failed_verification", n_parts=4, parts_right=3)
+        b = trial("a", "failed_verification", n_parts=10, parts_right=4)
+        c = trial("a", "failed_verification", n_parts=4, parts_right=2)
+
+        def parts(*trials):
+            rows = web_compare.compare_detail(trials, [job([t]) for t in trials])["rows"]
+            return next(r for r in rows if r["label"] == "Parts right")
+
+        self.assertEqual(parts(a, b)["cells"], ["3/4", "4/10"])
+        self.assertEqual(parts(a, b)["classes"], ["", ""])
+        self.assertEqual(parts(b, a)["classes"], ["", ""])
+        self.assertIn("best", parts(a, c)["classes"][0])
+
     def test_a_run_with_no_score_has_no_score_row(self):
         from web import compare as web_compare
         rows = {r["label"] for r in web_compare.summary_rows([job([trial("a")]), job([trial("a", "failed_verification")])])}
