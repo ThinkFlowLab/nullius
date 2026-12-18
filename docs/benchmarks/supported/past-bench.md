@@ -40,13 +40,15 @@ Personal agents across sessions: keep preferences, reuse procedures, replace sta
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `past-bench` | its own agents · Like the paper or Any of your choice | `agent` |
+| `past-bench` | its own agents · Like the paper or Any of your choice | `agent`, `history_policy`, `memory_policy` |
 
 ## Options
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
 | `agent` | **`hermes-plus` (Hermes+)**, `hermes` (Hermes), `nanobot` (nanobot), `zeroclaw` (ZeroClaw), `agent_zero` (Agent Zero), `codex` (Codex), `claude` (Claude Code) | Which of the upstream's own agents its runner runs: Hermes+, the paper's, Hermes, nanobot, ZeroClaw or Agent Zero, as the paper's agent comparison runs them, or Codex or Claude Code, each through its upstream adapter. | `original`, `model` |
+| `history_policy` | **`workspace`**, `sequential` | By default, use workspace anchors. Sequential runs skip learning checkpoints and let later tests inherit earlier changes. Fresh sessions and clean-workspace controls still apply. | `yours` |
+| `memory_policy` | **`upstream`**, `no-updates` | Keep the original grades. Select no-updates to omit memory observations and show a separate diagnostic with memory evaluation rows counted as zero. | `yours` |
 
 ## Good to know
 
@@ -65,15 +67,15 @@ Personal agents across sessions: keep preferences, reuse procedures, replace sta
 - The official harness runs its own agents (Hermes, Hermes+, nanobot, ZeroClaw, Agent Zero, OpenClaw, Codex, Claude Code and a built-in baseline) and exposes no interface for any other. This entry runs the Nullius agent under test with the publisher's graders, services and manifests, not its runner or sandbox.
 - 7 update episodes on disk are in no manifest; the upstream does not run them, nor does this entry.
 - Some episodes seed the agent's home (hermes_home_seed); the upstream applies a seed only to an agent it has a persistence backend for, so not here.
-- The graders reward the agent's own memory, skill and session-search calls, which the upstream reads only from the agents it has a persistence backend for (Hermes, nanobot, ZeroClaw). Any other agent is graded as the upstream grades Agent Zero: with nothing recorded, so 58 of the 60 evaluation episodes cap completion at 0.25, an episode at 0.40 at most.
+- Without a persistence export the upstream receives empty summaries, as for Agent Zero. Missing retrieval evidence caps completion at 0.25 on 58 of 60 evaluation episodes, for a maximum episode score of 0.40.
 - The upstream sends a learn episode's reflection prompt only to an agent it has a persistence backend for; the agent under test gets none, as Agent Zero gets none.
 
 ## Nullius limitations
 
 - No persistence means a cleaned workspace and a new session. The agent's own memory store lives in its home directory, which belongs to the unit and is not addressable by the benchmark, so an agent with durable internal memory is measured with that memory intact in both arms.
-- The graders see the episode's own exchange, its MCP tool calls and the services' audit logs; internal tool calls the agent makes outside the benchmark's MCP tools are not in that evidence.
+- The driver sees the exchange, MCP calls and service audits. An operator can pin a trusted agent revision with NULLIUS_PERSISTENCE_REVISION to read its optional ACP persistence export. Reports mark evidence coverage per episode. Installed skills and visible messages never count as learned skills or memory reads.
 - The communication part of an episode's score is an LLM judge on the benchmark's default model unless --judge-model says otherwise; use one judge model across arms for comparable numbers.
-- The upstream runs each episode as its own trial, a new session, and applies history anchors to the agent's home. Here a continue episode keeps the session, anchors restore the workspace, and the agent's home is never reset; evaluation and control episodes always start a new session.
+- The upstream runs each episode as its own trial, a new session, and applies history anchors to the agent's home. Here a continue episode keeps the session, anchors restore the workspace by default (sequential mode skips learning anchors), and the agent's home is never reset; evaluation and control episodes always start a new session.
 - The upstream gives an episode 300 s and 20 steps, past which it scores 0; here only the whole family has a limit, 6 h.
 - The Original setup runs the publisher's sequence only: past-bench-nop and past-bench-isolated are refused. Hermes+, Hermes, nanobot and ZeroClaw run both persistence arms themselves, as in the paper; the upstream grades Agent Zero, Codex and Claude Code like any agent without a persistence backend.
 

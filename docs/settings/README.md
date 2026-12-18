@@ -52,6 +52,7 @@ and job roots also have command-line options. The app does not load `app/.env`.
 | `DATASET_ROOTS` | Local dataset checkouts |
 | `RUNS_DIR`, `HARBOR_PINS` | `runs/` in the user data directory; `harbor-pins/` beside the runs |
 | `STANDARD_DIR`, `STANDARD_DATA_DIR`, `SECRETS_DIR` | `standard/` in the data directory; `datasets/` inside it; `secrets/` in the configuration directory |
+| `NULLIUS_PERSISTENCE_REVISION` | Off by default. Set to a trusted agent's exact tested revision to allow optional ACP persistence evidence when the benchmark requests it and the agent advertises support |
 | `NULLIUS_CATALOGUE` | `catalogue/` in the user data directory; whole-entry overrides of the bundled catalogue |
 | `NULLIUS_PRICES` | `prices.json` in the configuration directory; the [model price list](model-prices.md), your own prices beside it |
 | `DEBUG` | Development debugger and reloader; off by default, enabled by `1` |

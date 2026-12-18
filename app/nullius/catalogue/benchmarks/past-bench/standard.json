@@ -82,6 +82,30 @@
     }
   },
   "options": {
+    "memory_policy": {
+      "label": "Long-term memory evidence",
+      "summary": "Keep the original grades. Select no-updates to omit memory observations and show a separate diagnostic with memory evaluation rows counted as zero.",
+      "values": [
+        "upstream",
+        "no-updates"
+      ],
+      "default": "upstream",
+      "setups": [
+        "yours"
+      ]
+    },
+    "history_policy": {
+      "label": "Learning checkpoints",
+      "summary": "By default, use workspace anchors. Sequential runs skip learning checkpoints and let later tests inherit earlier changes. Fresh sessions and clean-workspace controls still apply.",
+      "values": [
+        "workspace",
+        "sequential"
+      ],
+      "default": "workspace",
+      "setups": [
+        "yours"
+      ]
+    },
     "agent": {
       "label": "Agent",
       "summary": "Which of the upstream's own agents its runner runs: Hermes+, the paper's, Hermes, nanobot, ZeroClaw or Agent Zero, as the paper's agent comparison runs them, or Codex or Claude Code, each through its upstream adapter.",

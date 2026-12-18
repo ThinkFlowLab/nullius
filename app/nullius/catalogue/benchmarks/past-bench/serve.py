@@ -25,6 +25,8 @@ def main(argv):
     if spec is None or spec.loader is None:
         raise SystemExit(f"cannot load {module}")
     loaded = importlib.util.module_from_spec(spec)
+    # Resolve deferred request annotations against the service module during import.
+    sys.modules[spec.name] = loaded
     spec.loader.exec_module(loaded)
     app = getattr(loaded, "app", None)
     if app is None:
