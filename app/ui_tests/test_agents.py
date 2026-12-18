@@ -354,6 +354,26 @@ process.stdout.write(JSON.stringify(states));
         with self.client.session_transaction() as s:
             self.assertTrue(any(kind == "error" and said.endswith(" is running already") for kind, said in s["_flashes"]), s["_flashes"])
 
+    def test_an_openrouter_check_pins_the_model_for_agents_and_modules(self):
+        with patch.dict(os.environ, {"OPENROUTER_API_KEY": "fixture"}):
+            for entry in ("agents/fake", "modules/fakemem"):
+                self.assertIn('name="served_by"', self.get("/" + entry).get_data(as_text=True))
+                for provider, pin in (("openai", "meta"), ("openrouter", "a,a"), ("openrouter", "a;echo"),
+                                      ("openrouter", "prov-a, prov-b/fp8")):
+                    before = len(self.started)
+                    response = self.client.post(f"/{entry}/check", data={"csrf": self.csrf(), "provider": provider,
+                                                "model": "m", "served_by": pin, "unsandboxed": "yes"},
+                                                headers={"Origin": "http://localhost"})
+                    self.addCleanup(response.close)
+                    self.assertEqual(response.status_code, 302)
+                    if pin.startswith("prov-a"):
+                        self.assertEqual(len(self.started), before + 1)
+                        self.assertIn("--provider openrouter --served-by prov-a,prov-b/fp8", self.started[-1].script)
+                    else:
+                        self.assertEqual(len(self.started), before)
+                        with self.client.session_transaction() as s:
+                            self.assertTrue(s["_flashes"][-1][1].startswith("Served by"), s["_flashes"])
+
     def test_container_checks_require_an_engine_and_record_the_backend(self):
         from web import execute
         for (kind, key), value in itertools.product((("agents", "fake"), ("modules", "fakemem")), ("container", "docker")):
