@@ -7,6 +7,7 @@ again, and a schema bump throws every entry away.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import os
 import random
@@ -662,6 +663,14 @@ class Cache(unittest.TestCase):
             _write_json(os.path.join(self.job_dir, "tau3-bench__t0__abc", "verifier", "out.json"), {})
             self.assertNotEqual(workspace.signature(self.job_dir), before)
 
+    def test_a_signature_names_files_as_relpath_does_without_calling_it(self):
+        """relpath took a third of the signature's time; the names it gave are kept."""
+        for job_dir in (self.job_dir, self.job_dir + os.sep, os.path.join(self.root, ".", "job-a")):
+            with patch.object(workspace.os.path, "relpath", side_effect=AssertionError("relpath")):
+                sig = workspace._signatures(job_dir)[1]
+            self.assertIn(os.path.join("tau3-bench__t0__abc", "result.json") + ":", "\n".join(sig.values()))
+            self.assertNotIn(self.root, "\n".join(sig.values()))
+
     def test_a_changed_report_block_reads_the_job_again(self):
         """Its trials too: one parsed under the old block is not kept."""
         self._end()
@@ -676,11 +685,28 @@ class Cache(unittest.TestCase):
             workspace._DECODED.clear()                   # a new process: the cache on disk
             self.assertEqual(outcome(), fresh)
 
+    def test_a_block_changed_during_one_load_is_read_whole_by_the_next(self):
+        """Head, signature and parse of one load see one table: a change between them is not stored as current."""
+        self._end(n_running_trials=1)
+        _write_json(os.path.join(self.job_dir, "tau3-bench__t0__abc", "verifier", "report.json"), {"ok": False})
+        outcome = lambda: workspace.load_job(self.ws, self.job_dir)[0].trials[0].outcome
+        self.assertEqual(outcome(), "resolved")
+        old, new = verifier._blocks(), {"tau3-bench": ("tau3-bench", {"sources": ["tau3-bench"], "succeeded": "ok"})}
+        with patch.object(verifier, "_blocks", return_value=new):
+            fresh = parse.parse_job(self.job_dir).trials[0].outcome
+            self.assertNotEqual(fresh, "resolved")
+        with patch.object(verifier, "_blocks", side_effect=itertools.chain([old], itertools.repeat(new))):
+            outcome()                                    # the change lands after the head was taken
+            self.assertEqual(outcome(), fresh)
+            workspace._DECODED.clear()
+            self.assertEqual(outcome(), fresh)
+
     def test_a_block_whose_file_is_no_name_is_left_out_alone(self):
         from types import SimpleNamespace
         from nullius.catalogue import catalog
         bench = [SimpleNamespace(key=k, report={"sources": [k], **f}) for k, f in
-                 (("none", {"file": None}), ("list", {"file": ["a"]}), ("empty", {"file": ""}), ("good", {"file": "verifier/ctrf.json"}))]
+                 (("none", {"file": None}), ("list", {"file": ["a"]}), ("empty", {"file": ""}), ("nul", {"file": "verifier/a\0b"}),
+                  ("good", {"file": "verifier/ctrf.json"}))]
         with patch.object(catalog, "load", return_value=SimpleNamespace(benchmarks=bench)), \
                 patch.object(catalog, "signature", return_value=("test",)), patch.dict(verifier._CACHE, clear=True):
             self.assertEqual(list(verifier._blocks()), ["good"])

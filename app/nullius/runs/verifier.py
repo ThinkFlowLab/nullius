@@ -131,7 +131,7 @@ def _blocks() -> dict:
         table = {}
         for b in catalog.load().benchmarks:
             file = b.report.get("file", "verifier/report.json") if isinstance(b.report, dict) else None
-            if b.report and isinstance(file, str) and file:         # a block whose file is no name is left out, alone
+            if b.report and isinstance(file, str) and file and "\0" not in file:   # a block whose file is no name is left out, alone
                 for name in b.report.get("sources") or [b.key]:
                     table[name.strip().lower()] = (b.key, b.report)
         _CACHE.update(sig=sig, table=table, digested=(table, _digest(table)))      # one value: a reload between reads cannot pair them wrong

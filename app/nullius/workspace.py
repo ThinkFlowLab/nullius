@@ -759,7 +759,7 @@ def _signatures(job_dir: str) -> tuple:
             st = os.stat(path)
         except OSError:
             return None
-        return f"{os.path.relpath(path, job_dir)}:{st.st_size}:{st.st_mtime_ns}"
+        return f"{path[len(job_dir):].lstrip(os.sep)}:{st.st_size}:{st.st_mtime_ns}"     # relpath's name, without its cost
 
     tries = {}                                   # retried/<trial>.try-N/result.json, by trial folder
     with contextlib.suppress(OSError):
@@ -1142,15 +1142,16 @@ def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Calla
     -> the end of the run of this application that writes that very folder
     (``execution.run_ends``), None while that run goes on, "" when none does.
     ``keep``: False writes nothing, a parse or the index."""
-    if index is not None:
-        return _load_job(ws, job_dir, index, runs, keep)
-    index = job_index(ws)
-    entry = lambda: {job_dir: index[job_dir]} if job_dir in index else {}
-    before = entry()
-    found = _load_job(ws, job_dir, index, runs, keep)
-    if keep and entry() != before:
-        _update_index(ws, lambda now: _merge_index(ws, now, before, entry()))
-    return found
+    with verifier.held():                        # one table of report blocks for head, signature and parse alike
+        if index is not None:
+            return _load_job(ws, job_dir, index, runs, keep)
+        index = job_index(ws)
+        entry = lambda: {job_dir: index[job_dir]} if job_dir in index else {}
+        before = entry()
+        found = _load_job(ws, job_dir, index, runs, keep)
+        if keep and entry() != before:
+            _update_index(ws, lambda now: _merge_index(ws, now, before, entry()))
+        return found
 
 
 def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None, keep: bool = True) -> tuple:
