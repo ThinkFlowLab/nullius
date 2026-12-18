@@ -6,7 +6,7 @@
     PYTHONPATH=app python3 -m nullius.standard.cli pins BENCHMARK[@VERSION] [--tag TAG] [--limit N]
     PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|module KEY [--family F] [--port P]
     PYTHONPATH=app python3 -m nullius.standard.cli new version KEY VERSION
-    PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
+    PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
     PYTHONPATH=app python3 -m nullius.standard.cli run SUITE[@VERSION] AGENT|MODULE|nop|oracle [--model M] [--launch ID] ...
@@ -638,6 +638,7 @@ def cmd_conform(a):
         got = conform.check(o, model=a.model, provider=a.provider, which=a.port or None, jobs_root=a.jobs, say=print,
                             unsandboxed=a.unsandboxed, stamp=a.stamp, backend=a.backend, env=run_env(a.provider) if a.from_run else None,
                             options=options(a.option), repeat=a.repeat, fixture_image=a.fixture_image,
+                            served_by=run.served_by(a.served_by, a.model),
                             max_usd_per_unit=a.max_usd_per_unit, max_calls=a.max_calls)
     except run.Refused as e:
         print("refused:", e)
@@ -1778,6 +1779,10 @@ def main(argv=None):
                        help="started by Nullius: the key is OPENAI_API_KEY (and OPENAI_BASE_URL), saved settings are not read")
         p.add_argument("--option", action="append", metavar="NAME=VALUE",
                        help="one of the agent's or Module's options (repeatable); the rest keep their defaults")
+        if name in ("run", "conform"):
+            p.add_argument("--served-by", action="append", metavar="[MODEL=]SLUG[,SLUG...]",
+                           help="on OpenRouter, the serving providers that may answer a model, tried in this order and no "
+                                "other (repeatable; without MODEL=, the run's model); each call records which one did")
         if name == "fidelity":
             p.add_argument("--passes", type=int, default=2, help="runs of each way (default 2: the second shows the noise)")
         elif name == "conform":
@@ -1836,9 +1841,6 @@ def main(argv=None):
             p.add_argument("--constraint", action="append", metavar="KEY=VALUE",
                            help="what the machine allows the run, repeatable: cpus, memory_mb, processes and cpu_set on its "
                                 "containers and, through a systemd scope, on its processes here; concurrency; gpu_ids (empty for none)")
-            p.add_argument("--served-by", action="append", metavar="[MODEL=]SLUG[,SLUG...]",
-                           help="on OpenRouter, the serving providers that may answer a model, tried in this order and no "
-                                "other (repeatable; without MODEL=, the run's model); each call records which one did")
             p.add_argument("--reasoning", action="append", metavar="[MODEL=]LEVEL",
                            help="how much a model reasons on every call sent as it, in place of the caller's own (repeatable; "
                                 "without MODEL=, the run's model): " + ", ".join(relay.LEVELS))

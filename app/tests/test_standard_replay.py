@@ -259,12 +259,13 @@ class Rebuilt(ReplayCase):
         self.assertEqual(src.sent_sha256, hashlib.sha256(recorded).hexdigest())
         prep = replay.prepare(src, [], endpoint=self.base, env=self.env)
         self.assertEqual(prep.raw, recorded)
-        self.assertEqual((prep.model, prep.serving, prep.key_header), ("m", {"m": ["prov-a"]}, "x-api-key"))
+        self.assertEqual((prep.model, prep.serving, prep.key_header), ("m", {"m": ["prov-a"]}, "authorization"))
         doc = self.send(prep, times=2)
         self.assertEqual([raw for _, _, raw in Upstream.seen], [recorded, recorded])
         self.assertEqual([p for p, _, _ in Upstream.seen], ["/v1/messages"] * 2)
         for _, headers, _ in Upstream.seen:          # the relay's key, the agent's own headers as recorded
-            self.assertEqual(headers["x-api-key"], KEY)
+            self.assertEqual(headers["Authorization"], "Bearer " + KEY)
+            self.assertNotIn("x-api-key", {k.lower() for k in headers})
             self.assertEqual((headers["User-Agent"], headers["X-Stainless-Lang"]), ("sdk/1.0", "python"))
         self.assertTrue(doc["sent_as_prepared"])
         self.assertTrue(doc["request"]["unchanged"])
@@ -402,6 +403,7 @@ class Changes(ReplayCase):
         self.assertNotIn("provider", prep.request)
         prep = self.prepared(replay.provider("anthropic"))
         self.assertEqual((prep.provider, prep.serving, prep.key_setting), ("anthropic", {}, "ANTHROPIC_API_KEY"))
+        self.assertEqual(prep.key_header, "x-api-key")
         self.assertNotIn("provider", prep.request)
         self.assertEqual(self.prepared(replay.served_by([])).serving, {})
         with mock.patch.object(replay.price_list, "table", return_value={}), \

@@ -97,7 +97,7 @@ def said(port: str, rec: dict) -> List[str]:
 def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] = None, jobs_root: str = "jobs",
           write: bool = True, say: Callable[[str], None] = print, env=None, unsandboxed: bool = False,
           stamp: Optional[str] = None, backend: str = "local", options: Optional[dict] = None,
-          repeat: int = 1, fixture_image: Optional[str] = None,
+          repeat: int = 1, fixture_image: Optional[str] = None, served_by: Optional[Dict[str, List[str]]] = None,
           max_usd_per_unit: Optional[float] = None, max_calls: Optional[int] = None) -> Dict[str, dict]:
     """Run the kits of ``which`` (every candidate port by default) and, with
     ``write``, record the result in the version's ``proofs.json`` evidence.
@@ -109,6 +109,7 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
     runs; a record proven with any of them off its default says which. Its
     ``way`` picks ACP or the agent's CLI (``definitions.by_way``), whose
     proofs are its own.
+    ``served_by``: the requested OpenRouter pins, by model, for every kit.
     ``repeat``: how many times each check runs (:func:`outcome`).
 
     A kit refused for a reason of its own (``run.BenchmarkRefused``: what its
@@ -162,7 +163,7 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
             job_dir = run.run(kit, proof_other, model=model, provider=provider, jobs_root=jobs_root, concurrency=2,
                               name=job_name(stamp or time.strftime(STAMP), kit["key"], definitions.job_word(other)),
                               say=lambda s: say("  " + s), env=env, unsandboxed=unsandboxed,
-                              backend=backend, options=options, repeat=repeat,
+                              backend=backend, options=options, repeat=repeat, served_by=served_by,
                               max_usd_per_unit=max_usd_per_unit, max_calls=max_calls,
                               # a unit the provider's rate limit refused runs once more, after its pause: a proof says
                               # what the agent does, never how busy the endpoint was
@@ -178,6 +179,8 @@ def check(other: dict, *, model: str, provider: str, which: Optional[List[str]] 
                   "version": str((other.get("upstream") or {}).get("version") or ""), **definitions.through(other),
                   "kit_version": definitions.kit_version(kit), "backend": backend, "job": os.path.basename(job_dir),
                   **{k: o[k] for k in ("repeat", "checks", "skills") if k in o}}
+        if served_by:
+            got[p]["served_by"] = served_by
         if fixture_image:
             got[p]["fixture"] = {"image": fixture_image, "user": "0", "kit": kit["key"]}
         changed = {k: v for k, v in (options or {}).items()     # the way is where the record is kept
