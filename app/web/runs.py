@@ -840,7 +840,7 @@ def launch_ask(key):
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
     named = lambda key, version: " ".join(filter(None, (shared.names().agent(key), version)))
-    # every record's jobs; a job's shards, one per record, as one line
+    # every record's jobs; a job's shards (its planned jobs named -shard-<I>of<N>) as one line
     lines = {}
     for e in runs:
         for x in e.plan.jobs:

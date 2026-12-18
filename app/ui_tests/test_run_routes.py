@@ -1664,7 +1664,7 @@ const settle = () => new Promise(r => setTimeout(r, 0));
   assert.deepEqual(shown, []);
   assert.deepEqual(notes.map(n => n[1]), [true, true, true]);
   assert.equal(notes[0][0], 'Delete launch: not while it runs');
-  assert.ok(notes.slice(1).every(n => n[0] === 'The server did not answer. Reload the page.'));
+  assert.ok(notes.slice(1).every(n => n[0] === 'This page is out of date or the server did not answer. Reload the page.'));
 })().catch(e => { console.error(e); process.exit(1); });
 """
         result = subprocess.run([shutil.which("node"), "-e", harness], capture_output=True, text=True)

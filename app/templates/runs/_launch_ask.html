@@ -40,7 +40,7 @@
       let r, text;
       try { r = await nulliusFetch(b.dataset.ask); text = await r.text(); } catch (_) { r = null; }
       if (mine !== opened) return;
-      if (!r || !r.ok) { nulliusNotify(r && r.status === 409 ? text : 'The server did not answer. Reload the page.', {error: true}); return; }
+      if (!r || !r.ok) { nulliusNotify(r && r.status === 409 ? text : 'This page is out of date or the server did not answer. Reload the page.', {error: true}); return; }
       html = text;
     }
     key = l.dataset.launch; cls = c;
