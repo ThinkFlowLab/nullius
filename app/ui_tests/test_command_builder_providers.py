@@ -250,6 +250,17 @@ class ProviderFromSettings(CompilerCase):
         skipped = ("const r=C.createStandard('dmbench',%s);r.datasets=['gsm8k.test','claw-eval.general'];C.setChoice(r,'anthropic');"
                    "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.standardKeyless(r)]))")
         self.assertEqual(self.on(['anthropic'], skipped % "'oracle'"), ['', True])
+        # controls alone ask a retired judge only when a model is named for it, a benchmark's or a suite member's
+        retired = ("const r=C.createStandard(%s,'nop');r.datasets=[%s];C.setChoice(r,'anthropic');r.judge_model=%s;"
+                   "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.standardKeyless(r)]))")
+        for bench, ds in (("'vitabench'", "'cross-en'"), ("'dmbench'", "'vitabench.cross-en'"), ("'vitabench'", "")):   # none chosen: the benchmark's
+            self.assertEqual(self.on(['anthropic'], retired % (bench, ds, "''")), ['', True])
+            self.assertFalse(self.on(['anthropic'], retired % (bench, ds, "'gpt-x'"))[1])
+        # the judge's protocol only of the members whose judge runs: Claw-Eval's, skipped by Oracle, is not asked
+        spoken = ("const b=C.standard().benchmarks.find(x=>x.key==='dmbench');b.datasets.find(d=>d.id==='claw-eval.general').judge_apis=['messages'];"
+                  "const r=C.createStandard('dmbench','oracle');r.datasets=['simpleqa.simpleqa','claw-eval.general'];"
+                  "process.stdout.write(JSON.stringify(C.roleProvidersOf(r,'judge')))")
+        self.assertEqual(self.on(['openai'], spoken), ['openrouter', 'openai', 'custom'])
         self.assertEqual(self.on(['anthropic'], skipped % "'nop'"),       # Claw-Eval's nop runs, and its judge with it
                          ['Anthropic does not serve what the judge speaks. Choose OpenRouter, OpenAI or OpenAI-compatible on the Model step.', False])
         datasets = ("const b=C.standard().benchmarks.find(x=>x.key==='claw-eval');b.datasets.find(d=>d.id==='multi_turn').judge_apis=['messages'];"

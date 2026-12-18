@@ -87,12 +87,16 @@
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
   // The run asks a judge: the benchmark's official one, or its experiment judge once a model is named for it.
   // A judge runs when a chosen dataset has one (a suite's: its member's, recipe.py judge_apis), or an experiment judge is named.
-  // Controls alone skip a suite's member that declares none of them (recipe.py member_controls): its judge never runs.
+  // Controls alone skip a suite's member that declares none of them (recipe.py member_controls), and a retired judge no
+  // model is named for (judge_retired): neither judge runs (runner: suites.roles, run.Run).
+  const controlsAlone = r => { const b = standardBench(r) || {}, c = chosenOf(r); return c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
+  const named = r => !!String(r.judge_model || '').trim();
+  const judgeRuns = (r, d) => !!d.judge_apis && (!controlsAlone(r)
+    || (!d.member_controls || chosenOf(r).some(k => d.member_controls.includes(k))) && (!d.judge_retired || named(r)));
   const judgesRun = r => {
     const b = standardBench(r), ids = datasetsOf(r), own = ((b || {}).datasets || []).filter(d => ids.includes(d.id));
-    const chosen = chosenOf(r), alone = chosen.length > 0 && chosen.every(k => ((b || {}).controls || []).some(c => c.key === k));
-    const runs = d => !alone || !d.member_controls || chosen.some(k => d.member_controls.includes(k));
-    return !!b && ((b.judged && (!own.length || own.some(d => runs(d) && d.judge_apis))) || (!!b.experiment_judge && !!String(r.judge_model || '').trim()));
+    const official = own.length ? own.some(d => judgeRuns(r, d)) : !(controlsAlone(r) && b && b.judge_retired && !named(r));
+    return !!b && ((b.judged && official) || (!!b.experiment_judge && named(r)));
   };
   const standardKeyless = r => { const b = standardBench(r), c = chosenOf(r); return !!b && !judgesRun(r) && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
   // Where a standard recipe runs: a list of machines, 'local' or a host's entry; one machine is kept as a word.
@@ -512,7 +516,8 @@
   // chosen; a judge declared by none, an experiment judge, chats. A provider fits when it serves each.
   const speaksOf = (r, role) => {
     const b = standardBench(r) || {}, ids = datasetsOf(r), own = (b.datasets || []).filter(d => ids.includes(d.id));
-    const out = own.length ? own.map(d => d[role + '_apis']).filter(Boolean) : [(b.speaks || {})[role] || ['chat']];
+    const out = own.length ? own.filter(d => role !== 'judge' || judgeRuns(r, d)).map(d => d[role + '_apis']).filter(Boolean)
+      : [(b.speaks || {})[role] || ['chat']];
     return out.length || role !== 'judge' ? out : [['chat']];
   };
   const fits = (r, role, p) => speaksOf(r, role).every(apis => serving(p, apis));
