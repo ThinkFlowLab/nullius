@@ -1566,13 +1566,20 @@ class RunDelete(unittest.TestCase):
         web.shared.open_workspace(workspace.create(self.home, roots, label="calm otter"))
         return key
 
-    def test_the_launch_asks_what_goes(self):
+    def asked(self):
+        """What the Runs page's Delete asks when its dialog opens."""
         html = self.get("/runs?view=launch").get_data(as_text=True)
+        return self.get(html.split('data-ask="', 1)[1].split('"', 1)[0].replace("&amp;", "&")).get_data(as_text=True)
+
+    def test_the_launch_asks_what_goes(self):
+        with patch.object(execution, "deletion", side_effect=AssertionError("measured with the page")):
+            html = self.get("/runs?view=launch").get_data(as_text=True)              # what goes is worked out when Delete opens
+        self.assertIn(f'<button type="button" class="btn sm ghost danger launch-delete-btn" aria-haspopup="dialog" data-ask="/launch/run:{self.ex.id}/ask?back=runs">Delete launch</button>', html)
+        self.assertEqual(html.count('<dialog class="std-how launch-delete" id="launch-delete" aria-labelledby="launch-delete-h"></dialog>'), 1)
+        html = self.asked()
         self.assertIn(f'action="/launch/run:{self.ex.id}/delete"', html)
         self.assertIn(f'<input type="hidden" name="csrf" value="{self.csrf}">', html)
-        self.assertIn('<button type="button" class="btn sm ghost danger launch-delete-btn" aria-haspopup="dialog">Delete launch</button>', html)
-        self.assertEqual(html.count('<dialog class="std-how launch-delete" id="launch-delete" aria-labelledby="launch-delete-h"></dialog>'), 1)
-        said = re.sub(r"<[^>]+>", " ", re.search(r'<template class="launch-ask">(.*?)</template>', html, re.S).group(1))
+        said = re.sub(r"<[^>]+>", " ", html)
         self.assertRegex(" ".join(said.split()), r"^Delete launch r1-\* \S+ \S+ 1 folder · \d+(\.\d)? (Bytes|kB) · up to 1 judgement · "
                                                  r"workspaces (witty pelican, sharp lemur|sharp lemur, witty pelican) Keep it Delete launch$")
         self.assertIn('<button type="submit" formmethod="dialog" class="btn ghost" autofocus>Keep it</button><button type="submit" class="btn danger">Delete launch</button>', html)
@@ -1590,9 +1597,9 @@ class RunDelete(unittest.TestCase):
 
     def test_a_sharded_launch_goes_whole_each_copy_from_its_own_host(self):
         key = self.sharded()
-        html = self.get("/runs?view=launch").get_data(as_text=True)
-        self.assertEqual(html.count('class="launch"'), 1)
-        said = re.sub(r"<[^>]+>", " ", re.search(r'<template class="launch-ask">(.*?)</template>', html, re.S).group(1))
+        self.assertEqual(self.get("/runs?view=launch").get_data(as_text=True).count('class="launch"'), 1)
+        html = self.asked()
+        said = re.sub(r"<[^>]+>", " ", html)
         self.assertRegex(" ".join(said.split()), r"^Delete launch L1 \S+ \(2 shards\) 2 folders · [^·]+ · workspace calm otter Its copy on")
         for h in ("ubuntu@10.0.0.4", "ubuntu@10.0.0.5"):
             self.assertIn(f'<input type="checkbox" name="host" value="{h}" checked> Its copy on <b>{h}</b>', html)
@@ -1649,7 +1656,7 @@ class RunDelete(unittest.TestCase):
         key = self.sharded()
         s2 = next(e for e in execution.EXECUTIONS.values() if e.plan.name == "s2")
         s2.state, s2.unanswered = "stopping", True
-        html = self.get("/runs?view=launch").get_data(as_text=True)
+        html = self.asked()
         self.assertIn("<p><b>ubuntu@10.0.0.5</b> has not answered the Stop: s2 may still be running there, and its copy stays.</p>", html)
         self.assertIn('value="ubuntu@10.0.0.4"', html); self.assertNotIn('value="ubuntu@10.0.0.5"', html)
         self.assertIn(f"delete={key}", self.get("/job/L1-shard-2of3").get_data(as_text=True))

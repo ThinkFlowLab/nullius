@@ -154,7 +154,7 @@
           <div class="launch-delete-acts"><button type="submit" formmethod="dialog" class="btn ghost" autofocus>Cancel</button><button type="submit" class="btn">Run again</button></div>
         </form></template>{% endif %}
       {#- every row is of runs Nullius made: the launch goes as one, its shards with it, asked first in the dialog below #}
-      {% if g.gone %}{% call delete_ask(L, g.gone) %}{% for r in g.controls + g.agents %}<li>{{ row_name(r, L) }}{% if r.shards %} ({{ r.shards|length }} shards){% endif %}</li>{% endfor %}{% endcall %}{% endif %}
+      {% if g.gone %}{{ delete_ask(L, none, 'runs') }}{% endif %}
     </footer>
   </section>
   {% endfor %}

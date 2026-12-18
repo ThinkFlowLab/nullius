@@ -366,7 +366,7 @@ def _launch_view(g, by_id, verdicts, ended, owner, twice=()) -> dict:
     ex = owner((g.job_ids + g.pending)[0])
     known = not set(twice) & set(g.job_ids + g.pending)         # else the links that open a run would open another
     bench = {j.identity.get("benchmark", "") for j in jobs}      # the standard's, when its jobs agree on one
-    return {"gone": _deletion(_runs_of(g, owner, twice)), "again": [n for _, p in _rest(g, owner, twice) for n in p["jobs"]],
+    return {"gone": not _undeletable(_runs_of(g, owner, twice)), "again": [n for _, p in _rest(g, owner, twice) for n in p["jobs"]],
             "launch": g, "checks": checks, "verdict": verdict,
             "controls": controls, "checked": checked, "agents": rows,
             "n_tasks": n_tasks, "suite_title": suite_title, "compare": finished,
@@ -806,17 +806,27 @@ def launches_page():
 
 @app.route("/launch/<key>/ask")
 def launch_ask(key):
-    """What the Launches page's Delete asks of a launch, in the dialog: the
-    Runs page's question, worked out only now; 409 when it cannot be deleted."""
-    g, runs = _launch_in_every(key)
+    """What Delete asks of a launch, in the dialog, worked out only now; 409 when
+    it cannot be deleted. ``back=runs``: the open workspace's Runs page asks, of
+    its own launch *key*."""
+    back = request.args.get("back", "launches")
+    if back == "runs":
+        grouped, by_job, twice = _grouped()[3:]
+        g = next((g for g in grouped if g.key == key), None)
+        if g is None:
+            abort(404)
+        runs = _runs_of(g, by_job.get, twice)
+    else:
+        g, runs = _launch_in_every(key)
     gone = _deletion(runs)
     if gone is None:
         return f"Delete launch: {_undeletable(runs) or 'its run record cannot be read'}", 409
     named = lambda key, version: " ".join(filter(None, (shared.names().agent(key), version)))
     items = [(named(*str(x["agent"]).partition("@")[::2]) if x.get("agent") else str(x.get("name")))
              + (f" ({len(runs)} shards)" if len(runs) > 1 else "") for x in runs[0].plan.jobs]
-    return render_template_string("{% from 'runs/_launch_ask.html' import ask %}{% call ask(L, gone, 'launches') %}"
-                                  "{% for i in items %}<li>{{ i }}</li>{% endfor %}{% endcall %}", L=g, gone=gone, items=items)
+    return render_template_string("{% from 'runs/_launch_ask.html' import ask %}{% call ask(L, gone, back) %}"
+                                  "{% for i in items %}<li>{{ i }}</li>{% endfor %}{% endcall %}", L=g, gone=gone, items=items,
+                                  back=back if back == "runs" else "launches")
 
 
 def _key_here(key) -> str:
