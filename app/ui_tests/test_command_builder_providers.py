@@ -253,7 +253,7 @@ class ProviderFromSettings(CompilerCase):
         # controls alone ask a retired judge only when a model is named for it, a benchmark's or a suite member's
         retired = ("const r=C.createStandard(%s,'nop');r.datasets=[%s];C.setChoice(r,'anthropic');r.judge_model=%s;"
                    "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.standardKeyless(r)]))")
-        for bench, ds in (("'vitabench'", "'cross-en'"), ("'dmbench'", "'vitabench.cross-en'")):
+        for bench, ds in (("'vitabench'", "'cross-en'"), ("'dmbench'", "'vitabench.cross-en'"), ("'vitabench'", "")):   # none chosen: the benchmark's
             self.assertEqual(self.on(['anthropic'], retired % (bench, ds, "''")), ['', True])
             self.assertFalse(self.on(['anthropic'], retired % (bench, ds, "'gpt-x'"))[1])
         # the judge's protocol only of the members whose judge runs: Claw-Eval's, skipped by Oracle, is not asked

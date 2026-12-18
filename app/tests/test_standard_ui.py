@@ -124,7 +124,7 @@ class Proving(unittest.TestCase):
         # the judge a control does not send has no pin: one given is refused before launch, as the run refuses it
         pinned = recipe.compile(a_recipe(provider="openrouter", other="nop", served_by={"judge": ["prov-j"]}), d)
         self.assertIn("Served by: no job of this recipe calls the judge's model; leave it empty.", [e["message"] for e in pinned["errors"]])
-        self.assertNotIn("--served-by", " ".join(j.get("command", "") if isinstance(j, dict) else str(j) for j in pinned.get("jobs", [])))
+        self.assertNotIn("--served-by", pinned["script"])
 
     def test_controls_alone_check_only_the_judges_they_run(self):
         """A dataset's retired Messages judge and another's live chat one: Nop on OpenAI runs the chat one alone;
