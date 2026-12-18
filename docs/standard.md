@@ -29,6 +29,7 @@ A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a
 | `agent.workspace/v1` | The session's `cwd` is the unit's workspace; the agent reads and writes there | Write a file; fix a one-line bug so a test passes |
 | `agent.tools/v1` | The agent calls the tools of the MCP servers given to its session | Two basic checks, three skills ([the tools kit](#the-tools-kit)) |
 | `agent.conversation/v1` | Several prompts in one session, the earlier turns remembered | Turn 2 asks for what turn 1 said |
+| `agent.history/v1` | Dated messages told one by one, each with the reply it had, then a **new conversation that keeps what was told**, where a dated question is answered ([below](#history-and-a-restart-that-keeps-memory)) | A city and a date told in a history, asked for after the restart (2 checks) |
 | `agent.search/v1` | Search an HTTP collection with the agent's own tools, retrieve a source and answer with evidence | Find a source, choose the current one, follow a reference (3 checks) |
 | `agent.browser/v1` | A browser, through an MCP server Nullius starts | Defined; its kit comes with the first browser benchmark |
 | `agent.computer/v1` | A desktop seen in screenshots and driven by mouse and keyboard actions, through [the tools of an MCP server the benchmark's runner serves](ports/agent-computer-v1.md) | Four basic checks, five skills on a small desktop in a container ([the kit](ports/agent-computer-v1.md#the-kit)) |
@@ -37,6 +38,14 @@ A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a
 - **The last message** follows ACP `messageId` boundaries and other events (a tool call, a notice). Without IDs, session metadata parts messages but never erases the final answer.
 - **Notices** (`session.notices`): an adapter sends its warnings as a `notice`, a system step of the trajectory, never as text in front of the answer.
 - **A Module's trace**: a reply may carry `trace`, what the library did. The trajectory records the whole reply; the benchmark reads only the port's fields.
+
+### History and a restart that keeps memory
+
+`agent.history/v1` is how a Module benchmark that also takes an agent (`agent_needs`) gives it a history. `setup` returns `{history: {messages: [{text, date?, reply?}], question: {text, date?}}}`. Each message is its own `session/prompt`, its fields in `_meta.nullius.history`. Then a `session/new` with `_meta.nullius: {keepMemory: true, after: <the first session's id>}`, then the question with `_meta.nullius.question`; its answer is the unit's. The prompt's text is the same fields in plain words (`Date: …`, `User: …`, `Assistant: …`) for an agent that reads only text. Its adapter may write its own form from `_meta` instead, and does what its product needs to keep memory across the new session.
+
+An agent says it can in `initialize`: `agentCapabilities._meta.nullius.keepMemory: true`. Without it, a unit with a history is refused as `AgentSetupError`, never run with a forgetful restart. An agent driven through its CLI alone cannot offer the port: it keeps no session.
+
+Several questions: `questions: [{id, text, date?}]` in place of `question`. The history is told once, then each question is asked in a `session/new` of its own that keeps the first session's memory, and the unit's answer is a JSON object of each answer by its id; a question whose turn failed holds `{"error": …}` and the others go on, until three fail in a row. With `restore_memory: true` beside them, each of those `session/new` also says `restore: true`: the session begins from the memory as it stood when the first of them was opened, nothing an earlier question made the agent remember. An agent says it can in `initialize` with `agentCapabilities._meta.nullius.restoreMemory: true`; without it, such a unit is refused as `AgentSetupError`, never run with questions that see each other. A restoring `session/new` may take up to 600 seconds, since an agent may restart to do it.
 
 ### Native capabilities and composition
 
@@ -456,6 +465,7 @@ An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierErr
 | `score.experiment_judge` | `{label, model, says}`: a judge beside the score, never in its place, on a benchmark with no official one. Runs only on `--judge-model`, on the same route; `model` is the one its source used, never a default |
 | `simulator` | `{model, says, served_as?, datasets?}`, with `agent.conversation/v1` or `agent.computer/v1`: the simulated people's model, on `<unit>-simulator`; `datasets`, the only ones that call it, default all. A conversation opens with a `turn` on an empty transcript, its message after `setup`'s prompt and a blank line; a desktop gets the route in `task_given`. A control never asks it. `cli run --simulator-model` asks another |
 | `leaderboard` | `{says, simulator?, judge?, bench_options?, repeat?}`: what the upstream's leaderboard fixes besides the ranked model, from its own submission rules - the user simulator's and judge's models, the benchmark's options it sets and the fewest attempts per unit. The builder then offers **Like the leaderboard** |
+| `agent_needs` | On a Module benchmark, the agent ports it also takes an agent through (`["agent.history/v1"]`). Such an agent fits by them as an agent benchmark's agent fits by `needs`; its `setup` is sent `participant: agent` (with `driver.participant`) |
 | `agent_options` | `{option: value}`: what every agent that has the option runs with on this benchmark, as its rules require (`web_tools: off`). A run giving another value is refused; the builder shows it fixed. An agent without the option runs as it is |
 | `limits.turns` | At most this many agent turns in a conversation (default 20; `cli run --max-turns` forces another) |
 | `limits.turn_seconds` | The agent's whole work on a unit, every turn of a conversation included (default 900; a task's `agent_seconds`, a setup's own `turn_seconds` or `cli run --timeout agent=` before it) |
@@ -595,7 +605,7 @@ An agent or a Module may keep several versions in its one file: an older release
 | Shape | A `summary`, `values` (or a `pattern`, with an optional `example`) and a `default`, the vendor's own; the summary says where it comes from. `names`: a name pages show for a value (`default` as On); runs and the CLI keep the value |
 | Reaches the agent | As `{opt_<name>}` in `model.env`, `env`, or a file `model.files` writes; `writes: {value: text}` puts other text there for a value (`off` as `"WebSearch", "WebFetch"`). `cli check` refuses a slot naming no option, and a default the option does not allow |
 | Set | `cli run` and `cli conform` take `--option name=value` (repeatable) |
-| Recorded | Every value under `standard.options` in `config.json`, defaults included |
+| Recorded | Every value under `standard.options` in `config.json`, defaults included; what the definition sets in the environment (`model.env`, `env`) under `standard.agent_env`, option slots filled, other slots (`{key}`, `{base_url}`) as written, every value redacted |
 | Fair by construction | A setting one agent has, every agent whose upstream has it declares under the same name (`reasoning_effort`; `web_tools`, `default` or `off`, for the agent's own web search and fetch). `default` leaves it unset where the vendor sends nothing; the relay records the effort each request asked for (`request.reasoning_effort`) |
 
 !!! tip "Write a setting explicitly when an adapter and the CLI would each fill it their own way"

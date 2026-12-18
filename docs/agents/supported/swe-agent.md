@@ -16,9 +16,9 @@ Princeton’s software engineering agent with its upstream tool bundles.
 ## Versions
 
 <table>
-<thead><tr><th rowspan="2">Version</th><th rowspan="2">Upstream</th><th colspan="6" class="group">Ports</th><th colspan="3" class="group">Tools</th></tr><tr><th>One task</th><th>Workspace files</th><th>MCP tools</th><th>Conversation</th><th>Search</th><th>Computer use</th><th>decoys</th><th>chain</th><th>retry</th></tr></thead>
+<thead><tr><th rowspan="2">Version</th><th rowspan="2">Upstream</th><th colspan="7" class="group">Ports</th><th colspan="3" class="group">Tools</th></tr><tr><th>One task</th><th>Workspace files</th><th>MCP tools</th><th>Conversation</th><th>History</th><th>Search</th><th>Computer use</th><th>decoys</th><th>chain</th><th>retry</th></tr></thead>
 <tbody>
-<tr><td><code>swe-agent</code></td><td><code>1.1.0</code></td><td><span class="mark none">–</span></td><td><span class="mark">✓</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td></tr>
+<tr><td><code>swe-agent</code></td><td><code>1.1.0</code></td><td><span class="mark none">–</span></td><td><span class="mark">✓</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td><td><span class="mark none">–</span></td></tr>
 </tbody></table>
 
 ## Options

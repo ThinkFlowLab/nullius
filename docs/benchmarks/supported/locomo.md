@@ -32,8 +32,8 @@ Very long-term conversational memory over conversations of 19 to 32 sessions.
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `locomo@3eb6f2c` (default) | Benchmark pipeline · Any of your choice | `retrieval`, `retriever`, `top_k` |
-| `locomo@full` | Benchmark pipeline · Any of your choice | `retrieval`, `retriever`, `top_k` |
+| `locomo@3eb6f2c` (default) | Benchmark pipeline · Any of your choice | `judge_prompt`, `retrieval`, `retriever`, `top_k` |
+| `locomo@full` | Benchmark pipeline · Any of your choice | `judge_prompt`, `retrieval`, `retriever`, `top_k` |
 
 - `key@version`: a revision of the definition and driver; a recipe pins one, the builder offers the default.
 
@@ -41,6 +41,7 @@ Very long-term conversational memory over conversations of 19 to 32 sessions.
 
 | Option | Values, default in bold | What it sets | Setups |
 |---|---|---|---|
+| `judge_prompt` | **`mem0`**, `strict` | The prompt the judge asks, when the run names a judge model. | `original`, `model`, `yours` |
 | `retrieval` | **`none`**, `dialog`, `observation`, `summary` | What the reader retrieves from: conversation turns, extracted facts, or session summaries. LoCoMo's own reader gets the whole conversation by default (none); a memory stores turns by default (dialog). | `original`, `model`, `yours` |
 | `retriever` | **`dragon`**, `dpr` | The embedding model used to find relevant entries when retrieval is enabled. | `original`, `model` |
 | `top_k` | `2`, **`5`**, `10`, `25`, `50` | The maximum number of entries the model receives per question when retrieval is enabled. | `original`, `model` |

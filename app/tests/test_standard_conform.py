@@ -102,12 +102,13 @@ class ConformTest(unittest.TestCase):
 
     def test_candidates_follow_the_family_and_the_form(self):
         a = definitions.get("agent", "fake", self.root)
-        self.assertEqual(conform.candidates(a), ["agent.task/v1", "agent.workspace/v1", "agent.tools/v1", "agent.conversation/v1", "agent.search/v1",
-                                                 "agent.computer/v1"])
+        self.assertEqual(conform.candidates(a), ["agent.task/v1", "agent.workspace/v1", "agent.tools/v1", "agent.conversation/v1", "agent.history/v1",
+                                                 "agent.search/v1", "agent.computer/v1"])
         cmd = dict(a, start={"command": ["x", "{prompt}"]})
         self.assertEqual(conform.candidates(cmd), ["agent.task/v1", "agent.workspace/v1", "agent.search/v1"])
         both = dict(a, start=dict(a["start"], command=["x", "{mcp}", "{prompt}"], resume=["x", "-c", "{mcp}", "{prompt}"]))
-        self.assertEqual(conform.candidates(definitions.by_way(both, "cli")), conform.candidates(a))
+        self.assertEqual(conform.candidates(definitions.by_way(both, "cli")),
+                         [p for p in conform.candidates(a) if p != "agent.history/v1"])   # a CLI keeps no session
         self.assertEqual(conform.candidates(definitions.by_way(dict(both, start=dict(both["start"], command=["x", "{prompt}"])), "cli")),
                          ["agent.task/v1", "agent.workspace/v1", "agent.conversation/v1", "agent.search/v1"])
         self.assertEqual(conform.candidates(definitions.get("module", "fakemem", self.root)), ["cap.memory/v1"])

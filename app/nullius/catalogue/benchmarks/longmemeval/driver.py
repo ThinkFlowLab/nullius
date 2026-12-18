@@ -7,6 +7,11 @@ direct answers (500). Recalled text is not truncated: upstream truncation
 requires structured sessions. Reader calls retain upstream's unbounded
 five-second rate-limit retries; an empty reply fails the question.
 
+For an agent (agent.history/v1), setup sends each history user turn with its
+session's date and the assistant reply that followed it, one message at a
+time, then a new conversation that keeps the agent's memory, where the
+question is asked on its date; the agent's answer is scored as a memory's is.
+
 For Original, answer runs retrieval when selected, then run_generation.py
 on one question using the shell script's model and option mappings. The
 retrieval log is converted to a JSON list for the reader. Hypotheses stay
@@ -168,8 +173,33 @@ def describe(dataset, **_):
     return {"units": out}
 
 
-def setup(unit, dir):
+# An agent's whole work on a question (setup's agent_seconds): each history message a turn of its own, then the question
+AGENT_SECONDS_PER_MESSAGE, AGENT_SECONDS_QUESTION, AGENT_SECONDS_MAX = 30, 900, 6 * 3600
+
+
+def agent_history(q):
+    """agent.history/v1's plan for one question: each user turn of the history sessions, in order, with its session's
+    date and the assistant turn that answered it (an empty user turn is left out), then the question on its date."""
+    messages = []
+    dates = q.get("haystack_dates") or [""] * len(q["haystack_sessions"])
+    for date, turns in zip(dates, q["haystack_sessions"]):
+        for i, t in enumerate(turns):
+            if (t.get("role") or "user") != "user" or not str(t.get("content") or "").strip():
+                continue
+            m = {"text": str(t["content"]), "date": date or ""}
+            nxt = turns[i + 1] if i + 1 < len(turns) else None
+            if nxt and nxt.get("role") == "assistant" and str(nxt.get("content") or "").strip():
+                m["reply"] = str(nxt["content"])
+            messages.append(m)
+    ask = {"text": q["question"], "date": q.get("question_date") or ""}
+    seconds = min(AGENT_SECONDS_MAX, AGENT_SECONDS_QUESTION + AGENT_SECONDS_PER_MESSAGE * len(messages))
+    return {"history": {"messages": messages, "question": ask}, "agent_seconds": seconds}
+
+
+def setup(unit, dir, participant=None):
     q = entry(unit)
+    if participant == "agent":
+        return agent_history(q)
     dates = q.get("haystack_dates") or [""] * len(q["haystack_session_ids"])
     sessions = []
     for sid, turns, date in zip(q["haystack_session_ids"], q["haystack_sessions"], dates):
