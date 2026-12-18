@@ -387,6 +387,7 @@ class Trajectory:
     # {category: Counter(name)} over the same calls as category_freq: what each
     # category folded, in the agent's own words.
     name_freq: dict = field(default_factory=dict)
+    shown: dict = field(default_factory=dict)  # benchmark question and submitted answer
     setup: dict = field(default_factory=dict)  # recorded answerer, never inferred from today's catalogue
 
     @property
@@ -590,6 +591,13 @@ def load(path: str) -> Trajectory:
             return Trajectory(0, [], Counter(), 0, "", {}, error=str(exc))
 
 
+def case_fields(shown) -> dict:
+    """Only the benchmark's display text belongs in Case details."""
+    if not isinstance(shown, dict):
+        return {}
+    return {k: redact(shown[k]) for k in ("question", "answer") if isinstance(shown.get(k), str) and shown[k]}
+
+
 def _parse(data) -> Trajectory:
     steps_out: list[Step] = []
     category_freq: Counter = Counter()
@@ -693,6 +701,7 @@ def _parse(data) -> Trajectory:
     cache = _cache_accounting(token_series, data.get("final_metrics") or {})
 
     return Trajectory(
+        shown=case_fields(_extension(data, "shown")),
         # The agent's own steps: the user's and the system's messages are not its work.
         n_steps=sum(1 for s in steps_out if s.source not in ("user", "system")),
         steps=steps_out,

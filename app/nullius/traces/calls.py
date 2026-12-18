@@ -397,6 +397,20 @@ def _held(line: dict) -> List[tuple]:
     return [(k, h) for k, v in (line.get("sent") or {}).items() if k in exchanges.PART_FIELDS for h in exchanges.part_hashes(v) or []]
 
 
+def _outline(value, pad=""):
+    """Yield the indented lines of a request without message fields."""
+    rows = value.items() if isinstance(value, dict) else enumerate(value, 1)
+    for key, item in rows:
+        if isinstance(item, (dict, list)):
+            yield f"{pad}{key}:"
+            yield from _outline(item, pad + "  ")
+        elif isinstance(item, str) and "\n" in item:
+            yield f"{pad}{key}:"
+            yield from (f"{pad}  {line}" for line in item.split("\n"))
+        else:
+            yield f"{pad}{key}: {item if isinstance(item, str) else json.dumps(item)}"
+
+
 class _Reader:
     """One trial's store, read once for every call of a view."""
 
@@ -436,6 +450,12 @@ class _Reader:
     def sent(self, line: dict, before: Optional[dict]) -> dict:
         """A call's Sent: its items, and the folded line of what the call before held that it does not."""
         held = _held(line)
+        items: List[dict] = []
+        if not held and line.get("sent"):
+            fields = {k: v for k, v in line["sent"].items() if k not in exchanges.PART_FIELDS}
+            if fields:
+                text = "\n".join(_outline(relay._clean(fields)))
+                items.append({"kind": "other", "text": text, "pictures": []})
         for k, h in held:
             if (k, h) not in self.checked:
                 try:
@@ -445,7 +465,6 @@ class _Reader:
             if isinstance(self.checked[k, h], exchanges.Missing):
                 raise self.checked[k, h]
         new = set(exchanges.new_parts(line, before))
-        items: List[dict] = []
         if before is None:                       # the first: the system text and the tools, folded, then all of it
             tools = [self.checked[k, h] for k, h in held if k == "tools"]
             said = [self.checked[k, h] for k, h in held if k in _SAID]

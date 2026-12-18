@@ -98,6 +98,29 @@ class TrialCalls(unittest.TestCase):
         html = self.get(f"/trial/calls-run/{name}").get_data(as_text=True)
         return re.search(r'<section class="conversation-reader".*?</section>', html, re.S).group(0), html
 
+    def test_case_details_are_only_in_conversation_and_start_hidden(self):
+        secret = "sk-or-v1-0123456789abcdef0123456789abcdef"
+        for name, calls in (("case__u0010", history()), ("quiet__u0011", [])):
+            folder = Path(trial(Path(self.temp.name) / "calls-run", name, calls))
+            path = folder / "agent" / "trajectory.json"
+            data = json.loads(path.read_text())
+            data["extra"] = {"shown": {"question": "Which <file>?", "answer": "Chosen file " + secret}}
+            write_json(path, data)
+            write_json(folder / "verifier" / "score.json", {"detail": {"overview": {"reason": "Correct file"}}})
+        job = parse.parse_job(str(Path(self.temp.name) / "calls-run"))
+        job.runner = "Nullius"
+        with patch.object(workspace, "load_jobs", return_value=[job]):
+            for name in ("case__u0010", "quiet__u0011"):
+                reader, html = self.tab(name)
+                self.assertLess(reader.index('data-kind="errors"'), reader.index('data-kind="case" aria-pressed="false"'))
+                self.assertIn('<div id="case-details" hidden>', reader)
+                self.assertNotIn(secret, html)
+                fields = ["Which &lt;file&gt;?", "Chosen file", "Correct file"]
+                self.assertEqual([html.count(text) for text in fields], [1, 1, 1])
+                self.assertLess(reader.index(fields[0]), reader.index(fields[1]))
+                self.assertLess(reader.index(fields[1]), reader.index(fields[2]))
+            self.assertNotIn('data-kind="case"', self.tab("kept__u0001")[0])
+
     def test_the_three_kinds_of_trial(self):
         kept, _ = self.tab("kept__u0001")
         self.assertIn('data-default-kind="calls"', kept)
@@ -215,6 +238,7 @@ const readJSON = () => new Promise(done => { release = () => done({view: 'calls'
 const renderCalls = () => { if (rows.includes(document.activeElement)) document.activeElement = body;       // a removed row loses the focus
   rows = answer.positions.map(p => Object.assign(control('row ' + p, '.reader-row', {position: String(p)}), {open: p === answer.open}));
   drawPane(); };
+const casePanel = null;
 let state = {}, latest, controller, conversationStarted, loadConversation;
 """ + load + r"""
 const got = [];

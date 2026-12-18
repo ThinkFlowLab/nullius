@@ -447,6 +447,10 @@ its local proof records, saved runs and credentials remain. Proofs the bundled e
 | `end` | `{unit, dir}`, with `driver.unit_end`, once a unit an agent ran has ended, also after a stop, when its `setup` was sent and the driver still runs with no request left unanswered | `{}` |
 | `task_given` | `{unit, dir}`, plus `simulator: {model, base_url, key}` when declared, with `driver.task_given`, just before an agent is sent its task: its first prompt, or its command | `{}` once the benchmark's side has taken it; a failure ends the unit before the task is sent |
 
+An `answer` may also return `shown` with `question` and `answer` strings.
+
+A `score` may include `detail.overview`, a mapping of names to text. In **Conversation**, select **Case details** to see the question, answer and scoring fields for a passed or failed trial. These fields do not count as steps.
+
 An `answer` or `score` error that begins `EnvironmentSetupError: `, `VerifierError: `, `CancelledError: `, `CauseUnknownError: `, `AgentTimeoutError: ` or `VerifierTimeoutError: ` keeps that kind.
 
 | Field in `standard.json` | Meaning |

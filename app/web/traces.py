@@ -290,10 +290,12 @@ def trial(job_id, trial_name):
                 bench_parts["shows"] = list(dict.fromkeys(k for x in bench_parts["parts"] if isinstance(x.get("shows"), dict) for k in x["shows"]))
         except (OSError, ValueError):
             pass
-    steps_of = None
+    steps_of, overview, said_end = None, [], False
     if j.runner:
         # the benchmark's own count of the trial's steps and its limit, as its score said them
         counted = parse.read_detail(t.dir) or {}
+        said_end = counted.get("ended") in ("done", "fail", "steps", "turn", t.ended_by)
+        overview = parse.score_overview(t.dir, detail=counted)
         whole = lambda v, least: isinstance(v, int) and not isinstance(v, bool) and v >= least
         if whole(counted.get("steps"), 0) and whole(counted.get("steps_limit"), 1):
             steps_of = {"steps": counted["steps"], "limit": counted["steps_limit"]}
@@ -301,12 +303,11 @@ def trial(job_id, trial_name):
     # excluding execution metadata and numbers already shown above.
     short = bool(j.runner) and t.outcome != "resolved" and not (t.score is not None and t.score >= 1)
     named = evidence.declared(t.source)
-    # its end is left out where the page says it already
-    said_end = (parse.read_detail(t.dir) or {}).get("ended") in ("done", "fail", "steps", "turn", t.ended_by) if j.runner else False
     head = [x for x in (t.reward, t.score) if x is not None]
     shown = {"result": head, "score": head, "reward_info.reward": head, "steps": [traj.n_steps] if ok else []}
     detail = parse.score_detail(t.dir, leave_out=("by", "tool_calls", "max_steps", "max_errors",
                                                "seed", "trial", "split", "attempts", "agent", "judge", "evaluation",
+                                               *(("overview",) if overview else ()),
                                                *(("ended",) if said_end else ()), *(("steps", "steps_limit") if steps_of else ())),
                                 shown=shown) if short and named is None else None
     reply = next((s.message for s in reversed(traj.steps) if s.source == "agent" and s.message), "") if ok else ""
@@ -336,6 +337,7 @@ def trial(job_id, trial_name):
     return render_template(
         "traces/trial.html", job=j, trial=t, traj=traj, traffic=parse.traffic(j, t),
         prompt_series=traj.token_series if ok and traj.token_series else calls.prompt_series(t.dir), loc=loc, bench_parts=bench_parts, detail=detail, evidence=rows, steps_of=steps_of,
+        case_details=([(k.capitalize(), v) for k, v in traj.shown.items()] if ok else []) + overview,
         stop_reason=t.stop_reason if short else "",
         trace=tr, charts=ch, chart_filter=cfilt,
         artifacts=records, pictures=pictures, attempt=attempt, attempts=task_attempts.of(j, attempt), tries=_tries(attempt),
