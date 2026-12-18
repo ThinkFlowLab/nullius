@@ -1503,8 +1503,10 @@ class RunTest(unittest.TestCase):
         self.assertEqual((own.key_header, own.role_headers), ("authorization", {"judge": "x-api-key"}))
         nop = run.Run(b, definitions.control(b, "nop"), model="", provider="anthropic", env=env, unsandboxed=True, jobs_root=self.tmp)
         self.assertEqual((nop.key_header, nop.role_headers), ("x-api-key", {"judge": "x-api-key"}))
-        with self.assertRaisesRegex(run.Refused, r"OpenRouter does not serve what Fake bench's judge speaks \(messages\)"):
-            run.Run(b, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp)
+        routed = run.Run(b, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp)
+        self.assertEqual((routed.key_header, routed.role_headers), ("authorization", {"judge": "authorization"}))
+        with self.assertRaisesRegex(run.Refused, r"OpenAI does not serve what Fake bench's judge speaks \(messages\)"):
+            run.Run(b, o, model="m", provider="openai", env=dict(env, OPENAI_API_KEY="k"), unsandboxed=True, jobs_root=self.tmp)
         b["score"]["judge"] = {"model": "gpt-x", "says": "a judge"}
         for other, provider, kw in ((o, "openrouter", {"judge_provider": "anthropic"}), (definitions.control(b, "nop"), "anthropic", {})):
             # a control's provider serves its judge alone, and prove has no --judge-provider: no flag named

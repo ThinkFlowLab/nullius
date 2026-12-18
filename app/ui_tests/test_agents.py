@@ -839,12 +839,16 @@ class StandardPieces(unittest.TestCase):
                                                                               "OPENAI_API_KEY": "sk-test-0123456789", "OPENROUTER_API_KEY": ""}):
             html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
         panel = html[html.index('id="standard"'):html.index('id="datasets"')]
-        self.assertIn('<div data-judge-for="">\n            <p>The judge needs a key for OpenAI-compatible first', panel)
+        self.assertIn('<div data-judge-for="">\n            <p>The judge needs a key for OpenRouter or OpenAI-compatible first', panel)
         self.assertIn('<label data-judge-for="general" hidden>Judge\'s provider<select name="provider" required disabled>'
                       '<option value="openai">OpenAI</option></select></label>', panel)
         self.assertIn('<label data-judge-for="multi_turn" hidden>Judge\'s provider<select name="provider" required disabled>'
                       '<option value="anthropic">Anthropic</option></select></label>', panel)
         self.assertEqual(panel.count('<button class="btn" type="submit" disabled>Run checks</button>'), 3)
+        with patch.object(recipe, "page_of", page), patch.dict(os.environ, {"OPENROUTER_API_KEY": "fixture"}):
+            html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
+        self.assertIn('<label data-judge-for="">Judge\'s provider<select name="provider" required>'
+                      '<option value="openrouter">OpenRouter</option></select></label>', html)
 
     def test_selected_proofs_are_shown_beside_dataset_proofs(self):
         from nullius.standard.proofs import prove

@@ -255,7 +255,9 @@ nullius standard run humaneval goose --provider openrouter --model meta-llama/ll
 | Rule | Detail |
 | --- | --- |
 | A level | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`; `off`, `on` for a model that has no levels. A level the model does not offer is the provider's to refuse |
-| What is sent | In place of the caller's own: on OpenRouter `reasoning: {effort}` (`{enabled}` for `on`, `off`); elsewhere `reasoning_effort` (Chat Completions), `reasoning.effort` (Responses), `output_config.effort` or `thinking` (Messages); `off` there removes the first two |
+| Messages, including on OpenRouter | `output_config.effort` sets the level. `on` removes the effort and sets `thinking` to adaptive. `off` and `none` remove the effort and disable thinking |
+| Chat Completions and Responses on OpenRouter | `reasoning.effort` for a level, `reasoning.enabled` for `on` and `off` |
+| Chat Completions and Responses elsewhere | `reasoning_effort` (Chat Completions) or `reasoning.effort` (Responses). `off` removes the setting. `on` keeps the caller's choice |
 | An agent's own | An agent option or a benchmark option that sets reasoning wins: the builder compiles no `--reasoning` for that model |
 | Refused before any unit | A model the run does not call; a model named twice; an unknown level; the agent's model in [Gemini's own API](../settings/model-providers.md#gemini), whose calls go as the agent sends them |
 | The record | `config.json`: `standard.reasoning`, the level by model. `merge` refuses shards whose levels differ, unless `--force` |
