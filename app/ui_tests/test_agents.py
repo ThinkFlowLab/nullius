@@ -804,7 +804,7 @@ class StandardPieces(unittest.TestCase):
                 csrf = s["csrf"]
             r = self.client.post("/benchmarks/browsecomp/prove", data={"csrf": csrf, "provider": "anthropic", "limit": "1"},
                                  headers={"Origin": "http://localhost"}); self.addCleanup(r.close)
-        self.assertIn('<select name="provider"><option value="openai">OpenAI</option></select>', got)      # Anthropic serves no chat
+        self.assertIn('<select name="provider" required><option value="openai">OpenAI</option></select>', got)      # Anthropic serves no chat
         self.assertEqual((r.status_code, self.started), (302, []))                                       # a refused one never starts
         with self.client.session_transaction() as s:
             self.assertIn("does not serve what BrowseComp", str(s["_flashes"]))
@@ -823,7 +823,7 @@ class StandardPieces(unittest.TestCase):
             return data
         with patch.object(recipe, "page_of", page), patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789", "OPENAI_API_KEY": ""}):
             got = panel()
-        self.assertIn('<select name="provider"><option value="anthropic">Anthropic</option></select>', got)
+        self.assertIn('<select name="provider" required><option value="anthropic">Anthropic</option></select>', got)
 
     def test_run_control_checks_offers_each_dataset_its_own_judges_providers(self):
         """Claw-Eval with one dataset whose judge speaks messages: each dataset its providers and button, all of them
@@ -840,9 +840,9 @@ class StandardPieces(unittest.TestCase):
             html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
         panel = html[html.index('id="standard"'):html.index('id="datasets"')]
         self.assertIn('<div data-judge-for="">\n            <p>The judge needs a key for OpenAI-compatible first', panel)
-        self.assertIn('<label data-judge-for="general" hidden>Judge\'s provider<select name="provider" disabled>'
+        self.assertIn('<label data-judge-for="general" hidden>Judge\'s provider<select name="provider" required disabled>'
                       '<option value="openai">OpenAI</option></select></label>', panel)
-        self.assertIn('<label data-judge-for="multi_turn" hidden>Judge\'s provider<select name="provider" disabled>'
+        self.assertIn('<label data-judge-for="multi_turn" hidden>Judge\'s provider<select name="provider" required disabled>'
                       '<option value="anthropic">Anthropic</option></select></label>', panel)
         self.assertEqual(panel.count('<button class="btn" type="submit" disabled>Run checks</button>'), 3)
 

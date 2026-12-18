@@ -1172,8 +1172,9 @@ class Run:
             try:
                 self.role_headers[role] = key_header(p, {"key": f"{bench['label']}'s {'judge' if role == 'judge' else 'user simulator'}",
                                                          "model": {"apis": role_apis[role]}}, e)
-            except Refused as refused:            # left on the run's provider: its own flag moves it
-                raise Refused(str(refused) + ("" if role in asked else f", or give it one with --{role}-provider")) from None
+            except Refused as refused:            # left on an agent's provider: its own flag moves it (prove, a control's, has none)
+                raise Refused(str(refused) + ("" if role in asked or other.get("_kind") == "control"
+                                              else f", or give it one with --{role}-provider")) from None
             if role in asked:
                 self.upstreams[role] = provider_endpoint(p, e)
                 self.role_providers[role], self.role_env[role] = p, e

@@ -1507,7 +1507,8 @@ class RunTest(unittest.TestCase):
             run.Run(b, o, model="m", provider="openrouter", env=env, unsandboxed=True, jobs_root=self.tmp)
         b["score"]["judge"] = {"model": "gpt-x", "says": "a judge"}
         for other, provider, kw in ((o, "openrouter", {"judge_provider": "anthropic"}), (definitions.control(b, "nop"), "anthropic", {})):
-            with self.subTest(kw=kw), self.assertRaisesRegex(run.Refused, r"Anthropic does not serve what Fake bench's judge speaks \(chat\)"):
+            # a control's provider serves its judge alone, and prove has no --judge-provider: no flag named
+            with self.subTest(kw=kw), self.assertRaisesRegex(run.Refused, r"Anthropic does not serve what Fake bench's judge speaks \(chat\): choose another provider$"):
                 run.Run(b, other, model="m", provider=provider, env=env, unsandboxed=True, jobs_root=self.tmp, **kw)
         # left on the run's provider: the refusal names the flag that moves it
         with self.assertRaisesRegex(run.Refused, r"speaks \(chat\): choose another provider, or give it one with --judge-provider$"):

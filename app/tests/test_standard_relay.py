@@ -1499,6 +1499,11 @@ class PassThroughTest(unittest.TestCase):
         self.assertEqual((KeptAlive.seen[-1][0], sent.get("x-goog-api-key"), sent.get("authorization")),
                          ("/judge/v1/models/judge-x:generateContent?alt=sse", "sk-judge", None))
         self.assertEqual(r.calls("u-judge")[-1]["path"], "/models/judge-x:generateContent?alt=sse")
+        # a chat judge on a run whose own provider takes Google's header: the caller's ?key= never goes there either
+        r = self.relay(model="gpt-x", key_header="x-goog-api-key", role_headers={"judge": "authorization"})
+        r.url("u-judge", model="judge-x")
+        self.post(r, "u-judge", "/chat/completions?key=word", {"model": "any", "messages": []})
+        self.assertEqual((KeptAlive.seen[-1][0], KeptAlive.seen[-1][1].get("Authorization")), ("/v1/chat/completions", "Bearer sk-real"))
 
     def test_anthropic_messages_take_the_key_as_x_api_key_and_their_usage_is_read(self):
         r = self.relay(model="claude-x", key_header="x-api-key")

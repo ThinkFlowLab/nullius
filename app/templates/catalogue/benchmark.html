@@ -157,7 +157,7 @@
               <label>Units file on this machine<input name="units_file" placeholder="all units" autocomplete="off"></label>
               <label>{{ s.units.nouns|capitalize }}<input name="limit" type="number" min="1" placeholder="all" autocomplete="off"></label>
               {% if s.judged %}
-              {% for c in choices if c.providers %}{% set later = c.dataset != choices[0].dataset %}<label data-judge-for="{{ c.dataset }}"{% if later %} hidden{% endif %}>Judge's provider<select name="provider"{% if later %} disabled{% endif %}>{% for p, label in c.providers %}<option value="{{ p }}">{{ label }}</option>{% endfor %}</select></label>{% endfor %}
+              {% for c in choices if c.providers %}{% set later = c.dataset != choices[0].dataset %}<label data-judge-for="{{ c.dataset }}"{% if later %} hidden{% endif %}>Judge's provider<select name="provider" required{% if later %} disabled{% endif %}>{% for p, label in c.providers %}<option value="{{ p }}">{{ label }}</option>{% endfor %}</select></label>{% endfor %}
               <label>Judge model<input name="judge_model" data-model-picker="[name=provider]:enabled" placeholder="its own" autocomplete="off" spellcheck="false"></label>
               {% endif %}
             </div>

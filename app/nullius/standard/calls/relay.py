@@ -1474,7 +1474,7 @@ class Relay:
         up = self._up(tag)
         pool = self.pool if up is self.upstream else up.pool
         role_header = self.role_headers.get(role_of(tag)) if tag in self.models else None
-        if role_header == "x-goog-api-key" if role_header else up is self.upstream and self.key_header == "x-goog-api-key":
+        if role_header == "x-goog-api-key" or up is self.upstream and self.key_header == "x-goog-api-key":
             rest = _keyless(rest)                # Google's header goes: the caller's ?key= neither sent nor recorded
         if gemini:                               # the path's model and method, read below as a body's; the body goes on as it came
             asked = gemini[0]

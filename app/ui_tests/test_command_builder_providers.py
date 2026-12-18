@@ -238,7 +238,12 @@ class ProviderFromSettings(CompilerCase):
                     "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.providersOf(r),C.roleProvidersOf(r,'judge'),C.refusedPart(r,'openrouter')]))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], controls % "'anthropic'"),
                          ['', ['anthropic', 'custom'], ['anthropic', 'custom'], 'the judge'])
-        self.assertTrue(self.on(['anthropic', 'openrouter'], controls % "'openrouter'")[0])
+        self.assertEqual(self.on(['anthropic', 'openrouter'], controls % "'openrouter'")[0],
+                         'OpenRouter does not serve what the judge speaks. Choose Anthropic or OpenAI-compatible on the Model step.')
+        # a suite's members none of which is judged: no judge runs, so its provider holds nothing back
+        unjudged = ("const r=C.createStandard('dmbench','nop');r.datasets=['gsm8k.test'];C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','anthropic');"
+                    "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.standardKeyless(r)]))")
+        self.assertEqual(self.on(['openrouter'], unjudged), ['', True])
         datasets = ("const b=C.standard().benchmarks.find(x=>x.key==='claw-eval');b.datasets.find(d=>d.id==='multi_turn').judge_apis=['messages'];"
                     "const r=C.createStandard(b.key,'nop');const out=[];"
                     "for(const ids of [['general'],['multi_turn'],['general','multi_turn']]){r.datasets=ids;out.push(C.roleProvidersOf(r,'judge'));}"

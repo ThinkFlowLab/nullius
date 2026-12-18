@@ -86,7 +86,11 @@
   // The datasets a standard recipe runs: each with each choice, a job each; dataset also accepts one key.
   const datasetsOf = r => Array.isArray(r.datasets) ? r.datasets : (r.dataset ? [r.dataset] : []);
   // The run asks a judge: the benchmark's official one, or its experiment judge once a model is named for it.
-  const judgesRun = r => { const b = standardBench(r); return !!b && (b.judged || (!!b.experiment_judge && !!String(r.judge_model || '').trim())); };
+  // A judge runs when a chosen dataset has one (a suite's: its member's, recipe.py judge_apis), or an experiment judge is named.
+  const judgesRun = r => {
+    const b = standardBench(r), ids = datasetsOf(r), own = ((b || {}).datasets || []).filter(d => ids.includes(d.id));
+    return !!b && ((b.judged && (!own.length || own.some(d => d.judge_apis))) || (!!b.experiment_judge && !!String(r.judge_model || '').trim()));
+  };
   const standardKeyless = r => { const b = standardBench(r), c = chosenOf(r); return !!b && !judgesRun(r) && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
   // Where a standard recipe runs: a list of machines, 'local' or a host's entry; one machine is kept as a word.
   const whereList = r => Array.isArray(r.where) ? r.where : [r.where || 'local'];
@@ -555,7 +559,7 @@
     const or = xs => xs.slice(0, -1).join(', ') + (xs.length > 1 ? ' or ' : '') + xs[xs.length - 1];
     if (have.includes(p)) return '';
     if (agentUnserved(r, p))
-      return labelOf(p) + ' does not serve what this recipe\'s agent speaks. Choose ' + or(offered.map(labelOf)) + at + '.';
+      return labelOf(p) + ' does not serve what ' + (refusedPart(r, kindOf(p)) === 'the judge' ? 'the judge' : 'this recipe\'s agent') + ' speaks. Choose ' + or(offered.map(labelOf)) + at + '.';
     if (!available().length) return 'Add a model provider in Settings to run it.';
     if (!have.length) return 'Run needs a model key, and none is set in Settings: set ' + or(offered.map(x => PROVIDER_NEEDS[x])) + ' there.';
     if (((schema.credentials || {}).broken || []).includes(p))
