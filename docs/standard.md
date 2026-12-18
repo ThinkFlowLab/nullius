@@ -86,6 +86,15 @@ A proof from before skills were recorded reads as every skill shown on the curre
 
 `cli conform --attempts K` (default 1) runs each check K times; a check holds when a majority pass. The proof records `"repeat": 3`, `"checks": {"one-tool": "3/3", "arguments": "2/3"}` and each skill's `"passed": "1/3"`.
 
+For a preflight that stops at the first pass of each basic check, put
+`{"basic_max_tries": 3}` in the profile's `$NULLIUS_HOME/config/conformance.json`.
+The limit (1–10) includes the first try. The runner retries a failed basic
+verdict or a retryable error in a fresh trial, keeping earlier tries under
+`retried/`. Every basic check must pass. Optional skills run once. Stop,
+timeout, credential and spending safeguards still apply. The file affects
+single-attempt `conform` only, including `--from-run`. Remove it to restore
+the default of retrying only rate limits once. Dataset runs are unchanged.
+
 ### The tools kit
 
 `agent.tools/v1`'s kit gives the session one stdio MCP server: twenty tools of a small shipping office, most of them decoys for any one check.

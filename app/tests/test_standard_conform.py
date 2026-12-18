@@ -10,6 +10,7 @@ import shutil
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -35,6 +36,77 @@ class ConformTest(unittest.TestCase):
     def tearDown(self):
         install.HOME = self._home
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def policy(self, tries):
+        home = Path(self.tmp) / "profile"
+        config = home / "config"
+        config.mkdir(parents=True, exist_ok=True)
+        (config / "conformance.json").write_text(json.dumps({"basic_max_tries": tries}), encoding="utf-8")
+        return mock.patch.dict(os.environ, {"NULLIUS_HOME": str(home)})
+
+    def test_basic_checks_stop_independently_and_keep_their_previous_tries(self):
+        # Actual CLI, runner, conversation driver and proof writer. The scripted ACP
+        # agent gets c1 right immediately and c2 right on a chosen try, if ever.
+        fake = Path(self.tmp) / "fake_acp_agent.py"
+        original = fake.read_text(encoding="utf-8")
+        for n in (1, 2, 3, 4):
+            with self.subTest(first_success=n), self.policy(3):
+                counter = Path(self.tmp) / f"calls-{n}"
+                script = f"""if text.startswith("What was the code word"):
+            if "heron-42" in s["said"][0]:
+                say(sid, "heron-42")
+            else:
+                with open({str(counter)!r}, "a+") as f:
+                    f.write("x")
+                    say(sid, "maple-17" if f.tell() >= {n} else "wrong")
+        else:
+            say(sid, text.upper())"""
+                fake.write_text(original.replace("say(sid, text.upper())", script), encoding="utf-8")
+                agent = definitions.get("agent", "fake", self.root)
+                port = "agent.conversation/v1"
+                status, log = self.invoke(agent, "--port", port, "--stamp", f"case-{n}")
+                self.assertEqual(status, int(n > 3), log)
+                saved = definitions.get("agent", "fake", self.root)
+                self.assertEqual(definitions.kit_result(saved, port)["ok"], n <= 3)
+                self.assertEqual(definitions.offers_of(saved), definitions.offers_of(agent))
+                self.assertEqual(counter.read_text(), "x" * min(n, 3))
+                job = next((Path(self.tmp) / "jobs").glob(f"case-{n}__kit__*"))
+                self.assertEqual(len(list(job.glob("c1__*"))), 1)
+                prior = list((job / "retried").glob("*/result.json"))
+                self.assertEqual(len(prior), min(n, 3) - 1)
+                for path in prior:
+                    result = json.loads(path.read_text(encoding="utf-8"))
+                    self.assertEqual(result["standard"]["unit"], "c2")
+                    self.assertEqual(result["verifier_result"]["rewards"]["reward"], 0)
+                if n > 1:
+                    self.assertIn(f"after {min(n, 3)} tries", log)
+
+    def test_basic_policy_skips_optional_checks_and_permanent_failures(self):
+        retry = conform._retry_basic(definitions.kit("agent.tools/v1"))
+        result = {"standard": {"unit": "arguments"}, "verifier_result": {"rewards": {"reward": 0}}}
+        self.assertTrue(retry(result))
+        for name in ("decoys", "chain", "retry"):
+            self.assertFalse(retry(dict(result, standard={"unit": name})))
+        self.assertFalse(retry(dict(result, verifier_result={"rewards": {"reward": 1}})))
+        self.assertFalse(retry(dict(result, verifier_result={"stopped": "cap", "rewards": {"reward": 0}})))
+        for error in ("AgentAuthenticationError", "ApiUsageLimitError", "CancelledError"):
+            self.assertFalse(retry(dict(result, exception_info={"exception_type": error})))
+        self.assertTrue(retry(dict(result, exception_info={"exception_type": "RateLimitError"})))
+
+    def test_invalid_policy_refuses_before_launch_and_repeat_keeps_majority(self):
+        agent = definitions.get("agent", "fake", self.root)
+        for bad in (False, 0, 11, "3"):
+            with self.policy(bad), mock.patch.object(run, "run") as launch:
+                status, log = self.invoke(agent, "--port", "agent.conversation/v1")
+                self.assertEqual(status, 2, log)
+                launch.assert_not_called()
+        trials = [SimpleNamespace(task_name="kit/c1", reward=r) for r in (0, 0, 1)]
+        with self.policy(3), mock.patch.object(run, "run", return_value="job") as launch, \
+                mock.patch.object(conform.parse, "parse_job", return_value=SimpleNamespace(trials=trials)):
+            status, log = self.invoke(agent, "--port", "agent.conversation/v1", "--attempts", "3")
+            self.assertEqual(status, 1, log)
+            self.assertEqual(launch.call_args.kwargs["repeat"], 3)
+            self.assertIs(launch.call_args.kwargs["retry_if"], retries.rate_limited)
 
     def check(self, kind, key, which):
         d = definitions.get(kind, key, self.root)
