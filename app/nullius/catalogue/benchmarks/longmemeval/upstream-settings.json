@@ -1,5 +1,6 @@
 [
   {"entry": "data (Hugging Face)", "setting": "longmemeval-cleaned/longmemeval_s_cleaned.json", "values": "500 questions, about 115k tokens of history each", "default": "", "nullius": "dataset:longmemeval_s"},
+  {"entry": "data (Hugging Face)", "setting": "question_id (a field of every question), which names each unit", "values": "the ids, or u1 ... u500 in the S file's order", "default": "the ids", "nullius": "dataset:longmemeval_s-blind"},
   {"entry": "data (Hugging Face)", "setting": "longmemeval-cleaned/longmemeval_m_cleaned.json", "values": "500 questions, about 500 sessions each", "default": "", "nullius": "dataset:longmemeval_m"},
   {"entry": "data (Hugging Face)", "setting": "longmemeval-cleaned/longmemeval_oracle.json", "values": "500 questions, evidence sessions only (the same file in both releases)", "default": "", "nullius": "dataset:longmemeval_oracle"},
   {"entry": "data (Hugging Face)", "setting": "longmemeval/longmemeval_s (first release, uncleaned)", "values": "500 questions", "default": "", "nullius": "dataset:longmemeval_s_original"},

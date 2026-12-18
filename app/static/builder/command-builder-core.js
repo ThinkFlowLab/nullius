@@ -54,7 +54,9 @@
     // a benchmark with agents of its own runs them in its Original setup instead, first among the agents
     const own = ownAgentsOf(b).map(o => ({...o, why: why[o.key] || [], setup: true, own: true}));
     const setups = own.length ? [] : (b.setups || []).map(x => ({...x, protocol: 'its own code', version: '', offers: [], kits: {}, options: {}, setup: true, why: []}));
-    const rest = b.family === 'agent' ? standard().agents.filter(o => o.benchmark !== b.key).concat(b.suite ? standard().modules : []) : standard().modules;
+    // a Module benchmark that also takes an agent (agent_needs) lists both
+    const agents = standard().agents.filter(o => o.benchmark !== b.key);
+    const rest = b.family === 'agent' ? agents.concat(b.suite ? standard().modules : []) : standard().modules.concat((b.agent_needs || []).length ? agents : []);
     return own.concat(rest.map(o => ({...o, why: why[o.key] || [], ways: ways[o.key]})), setups, controls);
   }
   // the chosen ones of a benchmark's own agents, and what each choice runs as: its own agent, its Original setup

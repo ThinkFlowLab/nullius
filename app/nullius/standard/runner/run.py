@@ -3249,6 +3249,9 @@ class Run:
         log = os.path.join(os.path.dirname(ws), "agent", "agent.log")
         os.makedirs(os.path.dirname(log), exist_ok=True)
         over_acp = "acp" in a["start"]
+        if setup.get("history") is not None and not over_acp:
+            raise _Ended("AgentSetupError", "an agent driven through its CLI has no session to keep: it cannot be told "
+                         "a history (agent.history/v1)", retryable=False)
         if over_acp:
             cmd = install.words(a["start"]["acp"], {"here": a["_here"], "install": self.inst})
             if self.backend == "local":              # inside a container, its own PATH finds it
@@ -3272,7 +3275,12 @@ class Run:
                     raise _Ended("AgentSetupTimeoutError", f"the agent did not answer {e} in time ({c.tail()})")
                 if clock is not None and over_acp:
                     clock["ready"] = time.time()
-                prompt = setup["prompt"]
+                history = setup.get("history")
+                if history is not None and not c.keeps_memory():
+                    raise _Ended("AgentSetupError", "this unit tells the agent a history, then opens a new conversation "
+                                 "that keeps it (agent.history/v1), and the agent did not say it can "
+                                 "(agentCapabilities._meta.nullius.keepMemory)", retryable=False)
+                prompt = setup.get("prompt", "")
                 answer = ""
                 limit = self.agent_limit(setup)
                 if over_acp:                     # a CLI has no start of its own: its unit said its run began
@@ -3298,6 +3306,10 @@ class Run:
                     self.task_given(unit, ws, rl, tag)    # before the first prompt: the window from the session's start closes
                 if watch is not None:
                     watch.start()
+                if history is not None:          # agent.history/v1: no conversation follows
+                    opened = False
+                    answer = self.tell_history(c, sid, history, transcript, left, limit, watch,
+                                               box.workdir if box is not None else ws, setup.get("mcp") or [])
                 for n in range(self.max_turns if opened else 0):
                     transcript.append({"role": "user", "text": prompt})
                     try:
@@ -3379,6 +3391,37 @@ class Run:
             finally:
                 acp.reap(tag)
         return cli.Client(run, mcp, log, stopped=self.cancellation)
+
+    @staticmethod
+    def history_text(kind: str, said: dict) -> str:
+        """agent.history/v1's plain words for one message (``history``: what the user said, on its date, and the reply
+        it had) or for the question (``question``, asked on its date). The same fields go with it as the prompt's
+        ``_meta.nullius``, from which an agent's adapter may write its own form instead."""
+        date = f"Date: {said['date']}\n" if said.get("date") else ""
+        if kind == "question":
+            return date + said["text"]
+        return date + "User: " + said["text"] + (f"\nAssistant: {said['reply']}" if said.get("reply") else "")
+
+    def tell_history(self, c, sid, history, transcript, left, limit, watch, cwd, mcp) -> str:
+        """agent.history/v1 in one session: each of ``history["messages"]`` (``{text, date?, reply?}``) its own turn,
+        then a new session that keeps the first one's memory (``keep_memory_after``), where ``history["question"]``
+        (``{text, date?}``) is asked. The question's answer is the unit's answer; the history's replies are only kept
+        in the transcript."""
+        def ask(sid, kind, said):
+            text = self.history_text(kind, said)
+            transcript.append({"role": "user", "text": text, "history": kind})
+            try:
+                turn = c.prompt(sid, text, timeout=left(), meta={kind: said},
+                                **({"cut": watch.event} if watch is not None else {}))
+            except acp.Timeout as e:             # said as the whole work's limit, not the seconds this turn had left
+                raise acp.Timeout(f"the agent did not end its work in {int(limit)} s", e.events) from e
+            transcript.append({"role": "agent", "text": turn.text, "stop": turn.stop})
+            return turn.text
+        for said in history.get("messages") or []:
+            ask(sid, "history", said)
+        left()
+        sid = c.new_session(cwd, mcp, keep_memory_after=sid)
+        return ask(sid, "question", history["question"])
 
     # -- a Module, through its port -------------------------------------------
     def drive_feature(self, unit, ws, home, tag, setup, transcript, rl):

@@ -221,7 +221,8 @@ class Problems(unittest.TestCase):
         self.assertEqual(offers({"command": ["bot", "{prompt}"]}), ["agent.task/v1", "agent.workspace/v1", "agent.search/v1"])
         self.assertNotIn("agent.tools/v1", offers({"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{prompt}"]}))
         every = [p for p in ports.PORTS if ports.family(p) == "agent"]
-        self.assertEqual(offers({"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{mcp}", "{prompt}"]}), every)
+        self.assertEqual(offers({"command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{mcp}", "{prompt}"]}),
+                         [p for p in every if p != "agent.history/v1"])          # a CLI keeps no session to tell a history
         self.assertEqual(offers({"acp": ["bot"]}, offers=["agent.task/v1"], proven={}), every)
         # what a way's own code drops (an adapter that never passes MCP servers on), that way alone
         both = {"acp": ["bot"], "command": ["bot", "{mcp}", "{prompt}"], "resume": ["bot", "-c", "{mcp}", "{prompt}"]}
@@ -229,7 +230,7 @@ class Problems(unittest.TestCase):
         got = definitions.resolve(dict(AGENT, start=both, lacks={"acp": mcp, "cli": ["agent.computer/v1"]}))
         self.assertEqual(got["offers"], [p for p in every if p not in mcp])
         self.assertEqual(definitions.by_way(got)["offers"], got["offers"])
-        self.assertEqual(definitions.by_way(got, "cli")["offers"], [p for p in every if p != "agent.computer/v1"])
+        self.assertEqual(definitions.by_way(got, "cli")["offers"], [p for p in every if p not in ("agent.computer/v1", "agent.history/v1")])
         self.bad(AGENT, "agent", lambda d: d.update(lacks={"cli": ["agent.tools/v1"]}), "lacks:")          # it has no CLI
         self.bad(AGENT, "agent", lambda d: d.update(lacks={"acp": ["cap.memory/v1"]}), "lacks:")
         self.bad(AGENT, "agent", lambda d: d.update(start={"command": ["bot", "{prompt}"], "resume": ["bot", "-c"]}), "start.resume: carries {prompt}")
