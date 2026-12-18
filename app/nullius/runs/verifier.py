@@ -134,7 +134,7 @@ def _blocks() -> dict:
             if b.report and isinstance(file, str) and file:         # a block whose file is no name is left out, alone
                 for name in b.report.get("sources") or [b.key]:
                     table[name.strip().lower()] = (b.key, b.report)
-        _CACHE.update(sig=sig, table=table, digest=_digest(table))
+        _CACHE.update(sig=sig, table=table, digested=(table, _digest(table)))      # one value: a reload between reads cannot pair them wrong
     return _CACHE["table"]
 
 
@@ -149,8 +149,8 @@ def _table() -> dict:
 
 def digest() -> str:
     """The report blocks in use, as a short hash: a job parsed under other blocks is read again."""
-    table = _table()
-    return _CACHE["digest"] if table is _CACHE.get("table") else _digest(table)
+    table, (known, digested) = _table(), _CACHE.get("digested", (None, ""))
+    return digested if table is known else _digest(table)
 
 
 def files() -> tuple:

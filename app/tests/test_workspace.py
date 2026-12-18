@@ -697,8 +697,11 @@ class Cache(unittest.TestCase):
                 self.assertEqual(harbor(), "")
                 _write_json(lock, {"harbor": {"version": "0.1.11"}})
                 self.assertEqual(harbor(), "0.1.11")
+                time.sleep(0.01)
+                _write_json(lock, {"harbor": {"version": "0.2.22"}})          # in place: the job folder's mtime stays
+                self.assertEqual(harbor(), "0.2.22")
                 workspace._DECODED.clear()
-                self.assertEqual(harbor(), "0.1.11")
+                self.assertEqual(harbor(), "0.2.22")
 
     def test_a_retry_with_no_trial_folder_left_moves_the_signature(self):
         """A rerun moves a trial into retried/ before its new try has a folder: the job's agent version is read there."""
@@ -724,6 +727,7 @@ class Cache(unittest.TestCase):
         cost = lambda: workspace.load_job(self.ws, self.job_dir)[0].trials[0].retried_cost_usd
         self.assertEqual(cost(), 0.5)
         _write_json(tried, {"agent_result": {"cost_usd": 0.75}})
+        self.assertEqual(cost(), 0.75)                   # in this process: the trial is not kept
         workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
         self.assertEqual(cost(), 0.75)
 
