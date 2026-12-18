@@ -16,12 +16,13 @@ rather than once per page.
 A name is a slug the user typed, or two words picked at random.
 
 The cache is keyed by a *signature* of the job directory (every result.json,
-and each trial's trajectory.json, trace.json, gateway.log, verifier/score.json
-and verifier/parts.json, with size and mtime), never by time: a run
+each trial's trajectory.json, trace.json, gateway.log, verifier/score.json,
+verifier/parts.json and verifier reports, and each retry's result.json, with
+size and mtime), never by time: a run
 still going changes its files, the signature moves, the job is parsed again.
 A cached job that was parsed by an older version of ``parse`` is refreshed
-too — the signature carries ``parse.SCHEMA`` and the Job and Trial field names, so a
-change of either invalidates.
+too — the signature carries ``parse.SCHEMA``, the Job and Trial field names and
+the catalogue's report blocks, so a change of any invalidates.
 
 A job that has ended (``_ended``) is checked by its *head* alone: its own result.json and
 config.json, and its folder, whose mtime moves when a trial folder comes or
@@ -733,7 +734,7 @@ def _schema() -> str:
     """The cached shape: both SCHEMAs and the Job and Trial field names, so a cache written
     with another field set is never current, even when two changes bumped SCHEMA alike."""
     shape = hashlib.sha256(" ".join(_JOB_FIELDS + ("/",) + _TRIAL_FIELDS).encode()).hexdigest()[:12]
-    return f"schema={SCHEMA}/{parse.SCHEMA}/{shape}"
+    return f"schema={SCHEMA}/{parse.SCHEMA}/{shape}/{verifier.digest()}"
 
 
 def signature(job_dir: str) -> str:
@@ -760,6 +761,13 @@ def _signatures(job_dir: str) -> tuple:
             return None
         return f"{os.path.relpath(path, job_dir)}:{st.st_size}:{st.st_mtime_ns}"
 
+    tries = {}                                   # retried/<trial>.try-N/result.json, by trial folder
+    with contextlib.suppress(OSError):
+        for t in sorted(os.listdir(os.path.join(job_dir, "retried"))):
+            s = stat(os.path.join(job_dir, "retried", t, "result.json"))
+            if s:
+                tries.setdefault(t.rpartition(".try-")[0], []).append(s)
+    reports = verifier.files()
     for top in ("result.json", "config.json"):
         s = stat(os.path.join(job_dir, top))
         if s:
@@ -771,7 +779,7 @@ def _signatures(job_dir: str) -> tuple:
         own = [s for s in (stat(os.path.join(sub, rel)) for rel in
                            ("result.json", os.path.join("agent", "trajectory.json"), os.path.join("agent", "trace.json"),
                             os.path.join("agent", "gateway.log"), os.path.join("verifier", "score.json"),
-                            os.path.join("verifier", "parts.json"))) if s]
+                            os.path.join("verifier", "parts.json")) + reports) if s] + tries.get(n, [])
         parts += own
         trials[sub] = "\n".join(own)
     return hashlib.sha256("\n".join(parts).encode()).hexdigest(), trials
@@ -799,13 +807,14 @@ def heads(roots) -> tuple:
     the first one of a job without events.jsonl) or a link retargeted is not
     seen; key on ``signature`` of each job if those must show."""
     out = []
-    for root in roots:
-        try:
-            names = sorted(os.listdir(root))
-        except OSError:
-            out.append((root, None))
-            continue
-        out.append((root, _head(root), tuple((n, _head(os.path.join(root, n))) for n in names)))
+    with verifier.held():                        # the report blocks looked up once, not per head
+        for root in roots:
+            try:
+                names = sorted(os.listdir(root))
+            except OSError:
+                out.append((root, None))
+                continue
+            out.append((root, _head(root), tuple((n, _head(os.path.join(root, n))) for n in names)))
     return tuple(out)
 
 

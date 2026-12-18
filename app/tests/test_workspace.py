@@ -18,7 +18,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import patch
 
-from nullius.runs import parse
+from nullius.runs import parse, verifier
 from nullius import workspace
 
 
@@ -634,6 +634,52 @@ class Cache(unittest.TestCase):
         os.remove(log)
         workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
         self.assertEqual(seen(), ({}, None))
+
+    def test_a_trial_s_outcome_follows_its_reward_and_report_files_alone(self):
+        self._end(n_running_trials=1)
+        verifier_dir = os.path.join(self.job_dir, "tau3-bench__t0__abc", "verifier")
+        outcome = lambda: workspace.load_job(self.ws, self.job_dir)[0].trials[0].outcome
+        unread = outcome()
+        for name, doc in (("reward.txt", None), ("reward.json", {"reward": 1.0}), ("report.json", {"any": 1})):
+            with self.subTest(name):
+                path = os.path.join(verifier_dir, name)
+                if doc is None:
+                    os.makedirs(verifier_dir, exist_ok=True)
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.write("1")
+                else:
+                    _write_json(path, doc)
+                self.assertNotEqual(outcome(), unread)
+                os.remove(path)
+                workspace._DECODED.clear()               # a new process: the cache on disk, by its signature
+                self.assertEqual(outcome(), unread)
+
+    def test_a_report_block_s_own_file_moves_the_signature(self):
+        block = {"tau3-bench": ("tau3-bench", {"sources": ["tau3-bench"], "file": "verifier/out.json"})}
+        with patch.object(verifier, "_blocks", return_value=block):
+            before = workspace.signature(self.job_dir)
+            _write_json(os.path.join(self.job_dir, "tau3-bench__t0__abc", "verifier", "out.json"), {})
+            self.assertNotEqual(workspace.signature(self.job_dir), before)
+
+    def test_a_changed_report_block_reads_the_job_again(self):
+        self._end()
+        workspace.load_job(self.ws, self.job_dir)
+        with patch.object(verifier, "_blocks", return_value={"x": ("x", {"sources": ["x"], "succeeded": "ok"})}):
+            self.assertFalse(workspace.load_job(self.ws, self.job_dir)[1])
+
+    def test_a_retry_s_cost_follows_its_result_file(self):
+        self._end(n_running_trials=1)
+        trial = os.path.join(self.job_dir, "tau3-bench__t0__abc")
+        with open(os.path.join(trial, "result.json"), encoding="utf-8") as fh:
+            data = json.load(fh)
+        _write_json(os.path.join(trial, "result.json"), {**data, "standard": {"retries": 1}})
+        tried = os.path.join(self.job_dir, "retried", "tau3-bench__t0__abc.try-1", "result.json")
+        _write_json(tried, {"agent_result": {"cost_usd": 0.5}})
+        cost = lambda: workspace.load_job(self.ws, self.job_dir)[0].trials[0].retried_cost_usd
+        self.assertEqual(cost(), 0.5)
+        _write_json(tried, {"agent_result": {"cost_usd": 0.75}})
+        workspace._DECODED.clear()                       # a new process: the cache on disk, by its signature
+        self.assertEqual(cost(), 0.75)
 
     def test_a_host_run_s_trial_copied_after_its_job_is_read_once_the_run_ends(self):
         """A host run's copy can bring the job's final result.json with a trial's
