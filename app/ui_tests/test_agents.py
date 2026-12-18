@@ -825,6 +825,27 @@ class StandardPieces(unittest.TestCase):
             got = panel()
         self.assertIn('<select name="provider"><option value="anthropic">Anthropic</option></select>', got)
 
+    def test_run_control_checks_offers_each_dataset_its_own_judges_providers(self):
+        """Claw-Eval with one dataset whose judge speaks messages: each dataset its providers and button, all of them
+        together only those both judges can use, hidden until chosen and disabled, so the form sends one."""
+        from nullius.standard.pages import recipe
+        real = recipe.page_of
+        def page(key):
+            data = real(key)
+            for d in data["datasets"]:
+                d["judge_apis"] = ["messages"] if d["id"] == "multi_turn" else ["chat"]
+            return data
+        with patch.object(recipe, "page_of", page), patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789",
+                                                                              "OPENAI_API_KEY": "sk-test-0123456789", "OPENROUTER_API_KEY": ""}):
+            html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
+        panel = html[html.index('id="standard"'):html.index('id="datasets"')]
+        self.assertIn('<div data-judge-for="">\n            <p>The judge needs a key for OpenAI-compatible first', panel)
+        self.assertIn('<label data-judge-for="general" hidden>Judge\'s provider<select name="provider" disabled>'
+                      '<option value="openai">OpenAI</option></select></label>', panel)
+        self.assertIn('<label data-judge-for="multi_turn" hidden>Judge\'s provider<select name="provider" disabled>'
+                      '<option value="anthropic">Anthropic</option></select></label>', panel)
+        self.assertEqual(panel.count('<button class="btn" type="submit" disabled>Run checks</button>'), 3)
+
     def test_selected_proofs_are_shown_beside_dataset_proofs(self):
         from nullius.standard.proofs import prove
         from nullius.standard.pages import recipe

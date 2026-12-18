@@ -57,6 +57,17 @@ document.querySelectorAll('.bench-page .std-copy').forEach(b => b.addEventListen
   setTimeout(() => { b.textContent = 'Copy'; }, 1500);
 }));
 
+// Run control checks: the judge's providers, or the key they need, and the button follow the dataset chosen
+// (web/catalogue.py, _judge_choices); the ones hidden are disabled, so the form sends one provider.
+document.querySelectorAll('.bench-page .std-check select[name=dataset]').forEach(select => {
+  const show = () => select.form.querySelectorAll('[data-judge-for]').forEach(el => {
+    el.hidden = el.dataset.judgeFor !== select.value;
+    el.querySelectorAll('select, button').forEach(c => { c.disabled = el.hidden; });
+  });
+  select.addEventListener('change', show);
+  show();
+});
+
 // A benchmark's versions: every version is on the page, one shown; a version link swaps them in place and keeps ?v=
 // in the address, so the link still opens that version on its own.
 document.querySelectorAll('.bench-page .std-versions').forEach(nav => nav.addEventListener('click', event => {

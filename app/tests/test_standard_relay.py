@@ -72,6 +72,7 @@ class Upstream(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Upstream.seen.append((self.path, self.headers.get("Authorization"), body))
+        Upstream.headers = {k.lower(): v for k, v in self.headers.items()}
         mode = body.get("mode")
         if mode in ("slow", "hang"):
             time.sleep(0.5 if mode == "slow" else 10)
@@ -1190,6 +1191,7 @@ class ServeTest(unittest.TestCase):
                                              headers={"Content-Type": "application/json"})
                 urllib.request.urlopen(req).read()
                 self.assertEqual(Upstream.seen[-1][:2], (path if google else path + "?key=word", key))     # Google's header: no ?key= beside it
+                self.assertEqual(Upstream.headers.get("x-goog-api-key"), google)
             for bad in ("judge", "agent=x-api-key", "judge=sk-secret"):
                 said = subprocess.run([sys.executable, "-m", "nullius.standard.calls.relay", "serve", "--base", "http://x/v1", "--record", d,
                                        "--key-file", os.path.join(d, "judge-key"), "--role-key-header", bad],

@@ -522,9 +522,9 @@
   };
   // Controls alone whose judge runs on its own provider: nothing calls the agent's, and the run is the judge's alone.
   const agentIdle = r => { const b = standardBench(r), c = chosenOf(r); return !!b && judgesRun(r) && ownRole(r, 'judge') && c.length > 0 && c.every(k => (b.controls || []).some(x => x.key === k)); };
-  // The role Run waits for, or '': one on the agent's provider that serves none of what it speaks, or one on its own
-  // provider not set here (recipe.py says the same).
-  const unserved = r => PROVIDERS.includes(r.provider) && rolesRun(r).find(x => !ownRole(r, x) && !fits(r, x, r.provider)) || '';
+  // The role Run waits for, or '': one whose provider, its own or the agent's, serves none of what it speaks on a chosen
+  // dataset, or one on its own provider not set here (recipe.py says the same).
+  const unserved = r => rolesRun(r).find(x => { const p = kindOf(roleChoiceOf(r, x)); return PROVIDERS.includes(p) && !fits(r, x, p); }) || '';
   const blockedRole = r => !isStandard(r) || standardKeyless(r) ? '' : unserved(r)
     || schema.credentials && rolesRun(r).find(x => ownRole(r, x) && !available().includes(roleChoiceOf(r, x))) || '';
   // The provider whose key Run waits for: the agent's, else that role's; none when a provider cannot serve a role.
@@ -536,7 +536,7 @@
     const role = agentBlocker(r) ? '' : blockedRole(r), c = role && roleChoiceOf(r, role);
     if (!role) return agentBlocker(r, at);
     const name = role === 'judge' ? 'judge' : 'user simulator';
-    if (!ownRole(r, role)) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + at + '.';
+    if (unserved(r) === role) return labelOf(c) + ' does not serve what the ' + name + ' speaks. Choose a provider for the ' + name + at + '.';
     return 'The ' + name + ' runs on ' + labelOf(c) + ', and ' + needsOf(c)
       + ' is not set in Settings. Choose another provider for it' + at + ', or set it in Settings.';
   }

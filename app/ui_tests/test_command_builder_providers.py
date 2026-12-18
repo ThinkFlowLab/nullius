@@ -250,6 +250,17 @@ class ProviderFromSettings(CompilerCase):
                "process.stdout.write(JSON.stringify(C.providerBlocker(r)))")
         self.assertEqual(self.on(['anthropic', 'openrouter'], sim % "'general'"), '')
         self.assertIn('user simulator', self.on(['anthropic', 'openrouter'], sim % "'multi_turn'"))
+        # a suite's members: each pinned member dataset's own judge and user simulator
+        suite = sim.replace("'claw-eval'", "'dmbench'")
+        self.assertEqual(self.on(['anthropic', 'openrouter'], suite % "'pi-bench.pi-bench','tau3-bench.airline'"),
+                         'Anthropic does not serve what the user simulator speaks. Choose a provider for the user simulator on the Model step.')
+        # a provider of its own, chosen before a dataset whose judge it cannot serve: named, never kept silently
+        moved = ("const b=C.standard().benchmarks.find(x=>x.key==='claw-eval');b.datasets.find(d=>d.id==='multi_turn').judge_apis=['messages'];"
+                 "const r=C.createStandard(b.key,'nop');r.datasets=[%s];C.setChoice(r,'openrouter');C.setRoleChoice(r,'judge','openai');"
+                 "process.stdout.write(JSON.stringify([C.providerBlocker(r),C.blockedProvider(r)]))")
+        self.assertEqual(self.on(['openai', 'openrouter'], moved % "'general'"), ['', 'openrouter'])
+        self.assertEqual(self.on(['openai', 'openrouter'], moved % "'multi_turn'"),
+                         ['OpenAI does not serve what the judge speaks. Choose a provider for the judge on the Model step.', ''])
 
     def test_a_provider_set_that_cannot_serve_the_recipe_says_what_it_cannot(self):
         """A provider that cannot serve the agent: the Model step greys it and names the agent.

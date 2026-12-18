@@ -314,6 +314,7 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
     retired = [j for j in judges if j.get("retired")]
     blank = _bench_page({"key": s["key"], "label": s["label"], "summary": s["summary"], "family": "agent", "datasets": []})
     several = lambda g: len(of(g)["datasets"]) > 1
+    ds_of = lambda g, m: next((x for x in of(g)["datasets"] if x["id"] == m["dataset"]), {"id": m["dataset"]})
     label_of = lambda g, m: next((x.get("label") or x["id"] for x in of(g)["datasets"] if x["id"] == m["dataset"]), m["dataset"])
     return dict(blank, suite=True, ref=s["ref"], version=s["version"], procedure="", units={"noun": "task", "nouns": "tasks"},
                 versions=[{"ref": s["key"] if v == s["default"] else f"{s['key']}@{v}", "version": v, "default": v == s["default"],
@@ -324,6 +325,8 @@ def suite_page(s: dict, benches: List[dict]) -> dict:
                 judge_retired=bool(retired), simulator="each member's own" if any(definitions.simulator_of(of(g), m["dataset"]) for g in rows for m in g["members"]) else "",
                 datasets=[{"id": m["id"], "label": of(g)["label"] + (f" · {label_of(g, m)}" if several(g) else ""), "summary": "",
                            "units": len(m["units"]), "judge": "", "environment": "", "subset_of": "", "controls": [], "selections": [],
+                           # what its pinned member dataset's judge and user simulator speak, as a benchmark's dataset says it
+                           **{f"{role}_apis": next(iter(speaks(of(g), role, [ds_of(g, m)])), None) for role in ("judge", "simulator")},
                            "proofs": {}, "failed": {}, "sets": [], "labels": labels[m["id"]]} for g in rows for m in g["members"]],
                 members=[{"key": of(g)["key"], "label": of(g)["label"], "setup": g["settings"].get("setup", ""),
                           "pin": g["members"][0]["version"], "version": of(g).get("_version") or "",
