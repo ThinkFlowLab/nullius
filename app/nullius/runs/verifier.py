@@ -130,7 +130,8 @@ def _blocks() -> dict:
     if _CACHE.get("sig") != sig:
         table = {}
         for b in catalog.load().benchmarks:
-            if b.report:
+            file = b.report.get("file", "verifier/report.json") if isinstance(b.report, dict) else None
+            if b.report and isinstance(file, str) and file:         # a block whose file is no name is left out, alone
                 for name in b.report.get("sources") or [b.key]:
                     table[name.strip().lower()] = (b.key, b.report)
         _CACHE.update(sig=sig, table=table, digest=_digest(table))

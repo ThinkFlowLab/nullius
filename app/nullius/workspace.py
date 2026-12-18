@@ -16,16 +16,16 @@ rather than once per page.
 A name is a slug the user typed, or two words picked at random.
 
 The cache is keyed by a *signature* of the job directory (every result.json,
-each trial's trajectory.json, trace.json, gateway.log, verifier/score.json,
-verifier/parts.json and verifier reports, and each retry's result.json, with
+the job's lock.json, each trial's trajectory.json, trace.json, gateway.log,
+verifier/score.json, verifier/parts.json and verifier reports, and each retry's result.json, with
 size and mtime), never by time: a run
 still going changes its files, the signature moves, the job is parsed again.
 A cached job that was parsed by an older version of ``parse`` is refreshed
 too — the signature carries ``parse.SCHEMA``, the Job and Trial field names and
 the catalogue's report blocks, so a change of any invalidates.
 
-A job that has ended (``_ended``) is checked by its *head* alone: its own result.json and
-config.json, and its folder, whose mtime moves when a trial folder comes or
+A job that has ended (``_ended``) is checked by its *head* alone: its own result.json,
+config.json and lock.json, and its folder, whose mtime moves when a trial folder comes or
 goes. A Harbor resume rewrites result.json, so it is caught; a file changed
 inside a trial of an ended job and nothing else is not. The workspace's
 Refresh (``clear_cache``) reads every job again. A job a run of this
@@ -768,10 +768,11 @@ def _signatures(job_dir: str) -> tuple:
             if s:
                 tries.setdefault(t.rpartition(".try-")[0], []).append(s)
     reports = verifier.files()
-    for top in ("result.json", "config.json"):
+    for top in ("result.json", "config.json", "lock.json"):
         s = stat(os.path.join(job_dir, top))
         if s:
             parts.append(s)
+    parts += [s for found in tries.values() for s in found]      # read also when no trial folder matches (``kept_agent_version``)
     for n in names:
         sub = os.path.join(job_dir, n)
         if not os.path.isdir(sub):
@@ -787,9 +788,9 @@ def _signatures(job_dir: str) -> tuple:
 
 def _head(job_dir: str) -> str:
     """What an ended job's parse can change by without a trial changing in place:
-    its own records, and its folder's mtime (a trial folder added or removed)."""
+    its own records (lock.json too), and its folder's mtime (a trial folder added or removed)."""
     parts = [_schema()]
-    for path in (job_dir, os.path.join(job_dir, "result.json"), os.path.join(job_dir, "config.json")):
+    for path in (job_dir, os.path.join(job_dir, "result.json"), os.path.join(job_dir, "config.json"), os.path.join(job_dir, "lock.json")):
         try:
             st = os.stat(path)
         except OSError:
@@ -1184,7 +1185,8 @@ def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None, k
             _note_in_index(job_dir, cached[2], index, sig, head)     # read by its head from the next process on
             return cached[2], True
     reuse = None
-    if known is not None and known[1].dir == job_dir:
+    # a trial parsed under other report blocks or another schema is not the same: the head's first line says
+    if known is not None and known[1].dir == job_dir and known[3].split("\n", 1)[0] == head.split("\n", 1)[0]:
         before = {t.dir: t for t in known[1].trials}
         old_sigs = known[2]
         # a trial whose own files are as they were parses the same: kept, not read again
