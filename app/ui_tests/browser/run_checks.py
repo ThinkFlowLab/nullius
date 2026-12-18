@@ -103,6 +103,22 @@ class RunChecksBrowser(unittest.TestCase):
         self.submit(page)
         self.assertEqual([(s.get("dataset"), s.get("provider")) for s in self.sent], [("multi_turn", "anthropic")])
 
+    def test_the_provider_chosen_is_kept_through_a_dataset_that_offers_none(self):
+        """OpenAI chosen on General: through All (none fits both judges) to Multi-turn, nothing is sent until a provider
+        is chosen there; through Multi-turn (blank) to Multimodal, OpenAI again."""
+        for path, want in ((("", "multi_turn"), []), (("multi_turn", "multimodal"), [("multimodal", "openai", "gpt-x")])):
+            with self.subTest(path=path):
+                self.sent = []
+                page = self.page(messages=("multi_turn",))
+                self.choose(page, "dataset", "general")
+                self.choose(page, "provider", "openai")
+                page.locator(".std-check input[name=judge_model]").fill("gpt-x")
+                for dataset in path:
+                    self.choose(page, "dataset", dataset)
+                if page.locator(".std-check button[type=submit]:enabled").count():
+                    self.submit(page)
+                self.assertEqual([(s.get("dataset"), s.get("provider"), s.get("judge_model")) for s in self.sent], want)
+
 
 if __name__ == "__main__":
     unittest.main()
