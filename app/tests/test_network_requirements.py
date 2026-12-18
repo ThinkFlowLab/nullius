@@ -301,6 +301,8 @@ class ARunsTier(unittest.TestCase):
         self.enterContext(patch.object(install, "HOME", os.path.join(self.tmp, "installs")))
         for name, answer in (("unusable", None), ("sweep", None), ("present", True), ("base_image", "img"), ("unenforced", {})):
             self.enterContext(patch.object(container, name, return_value=answer))
+        # A rootless engine would otherwise start a real forwarder with the fixture image.
+        self.enterContext(patch.object(container.Loopback, "start", autospec=True, side_effect=lambda door: door))
         for name, answer in (("known_models", None), ("unit_relay", None), ("drive_agent", ("", None, {})), ("benchmark_calls", [])):
             self.enterContext(patch.object(run.Run, name, return_value=answer))
         for tier in ({"tier": "model"}, None):
