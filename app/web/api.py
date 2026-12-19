@@ -185,7 +185,7 @@ def api_catalogue():
 @api("read")
 def api_workspaces():
     wss = workspace.list_all(shared.WS_HOME)
-    counts = workspaces.counts_of(wss)
+    counts = workspaces.counts_of(wss, trials=True)
     return _json([workspace_cli.row(ws, counts.get(ws.name)) for ws in wss])
 
 
