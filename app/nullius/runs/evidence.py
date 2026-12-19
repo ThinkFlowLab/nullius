@@ -29,7 +29,7 @@ def declared(source) -> list | None:
         for b in catalog.load().benchmarks:
             if isinstance(b.evidence, list):
                 rows = [r for r in b.evidence if catalog.valid_evidence(r)]
-                for name in [b.key, *b.datasets, *((b.report or {}).get("sources") or [])]:
+                for name in [b.key, *b.datasets, *(catalog.report_sources(b.report) or [])]:
                     table.setdefault(str(name).strip().lower(), rows)
         _CACHE.update(sig=sig, table=table)
     return _CACHE["table"].get((source or "").strip().lower())
