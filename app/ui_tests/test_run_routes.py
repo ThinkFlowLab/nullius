@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import io
+import itertools
 import json
 import os
 import re
@@ -2294,17 +2295,18 @@ class WorkspacesPage(unittest.TestCase):
         self.assertEqual(counted_again()[1], True)                                                # counted each time
 
     def test_a_count_whose_workspace_moves_meanwhile_makes_no_old_folder(self):
-        for how, change in (("rename", lambda ws: workspace.rename(self.home, ws, "moved")), ("delete", lambda ws: workspace.delete(self.home, ws.name))):
-            with self.subTest(how):
-                other = workspace.create(self.home, [str(self.run_dir / "jobs")], label=how, opened=False)
-                write, done = workspace._write_cache, []
+        ways = (("rename", lambda ws: workspace.rename(self.home, ws, "moved")), ("delete", lambda ws: workspace.delete(self.home, ws.name)))
+        for (how, change), (kept, trials) in itertools.product(ways, (("_write_cache", True), ("store_counts", False))):     # the API's, the page's
+            with self.subTest(how, kept=kept):
+                other = workspace.create(self.home, [str(self.run_dir / "jobs")], label=f"{how} {kept}", opened=False)
+                write, done = getattr(workspace, kept), []
 
-                def moved(ws, *rest):                                       # another request, before the parse is kept
+                def moved(ws, *rest):                                       # another request, before the parse or the counts are kept
                     if ws.name == other.name and not done:
                         done.append(change(workspace.load(self.home, other.name)))
                     return write(ws, *rest)
-                with patch.object(workspace, "_write_cache", side_effect=moved):
-                    self.assertEqual(self.get("/workspaces").status_code, 200)
+                with patch.object(workspace, kept, side_effect=moved), web.app.test_request_context("/"):
+                    web.workspaces.counts_of([other], trials=trials)
                 self.assertTrue(done)
                 self.assertFalse(os.path.exists(other.dir), os.listdir(other.dir) if os.path.isdir(other.dir) else "")
                 self.assertIsNone(workspace.load(self.home, other.name, strict=True))     # the old name is free for a launch

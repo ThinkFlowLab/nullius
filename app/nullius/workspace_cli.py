@@ -8,9 +8,9 @@
 home directory the way the page does (``workspace.list_all``: most recently
 opened first) and prints, per workspace, its name, its label, its roots, its
 runs and its checks as the page counts them (``workspace_runs.counts``: its
-jobs through its parse cache, the run records under ``RUNS_DIR``, else the profile's), the job
+jobs' own records, the run records under ``RUNS_DIR``, else the profile's), the job
 ids of the cache's index, and when it was last opened. It opens nothing and
-writes nothing: a job the cache does not hold is parsed and not kept.
+writes nothing: the index names the jobs of a workspace opened, or read through the API.
 
 The home is ``--home``, else ``WORKSPACES_DIR``, else ``workspaces/`` in the
 working directory — the app's own rule (``workspace.home``).
@@ -76,7 +76,7 @@ def _counts(ws: workspace.Workspace, recs: list) -> dict | None:
     if parse.unsearched(walked):
         return None
     try:
-        jobs = workspace.load_jobs(ws, walked, execution.run_ends(execution.writers(recs)), keep=False)
+        jobs = workspace.load_jobs(ws, walked, execution.run_ends(execution.writers(recs)), keep=False, trials=False)
     except OSError:
         return None
     return workspace_runs.counts(workspace_runs.grouped(jobs, recs, {os.path.realpath(r) for r in walked}))
