@@ -2062,6 +2062,32 @@ class LaunchesPage(unittest.TestCase):
         self._write_json(cfg, {**json.loads(Path(cfg).read_text()), "agents": [{"name": "oracle"}]})
         self.assertEqual(said(), ["0", "2", "finished"])
 
+    def test_a_run_s_folder_is_resolved_as_often_however_many_runs_are_listed(self):
+        def most():
+            """The most times one load resolves one run's folder."""
+            seen, real = [], os.path.realpath
+            with patch.object(os.path, "realpath", lambda p, **kw: seen.append(os.fspath(p)) or real(p, **kw)):
+                self.rows()
+            return max(seen.count(e.dir) for e in execution.EXECUTIONS.values())
+        self.record("r3")
+        few = most()
+        for i in range(4, 12):
+            self.record(f"r{i}")
+        self.assertEqual(most(), few)
+
+    def test_delete_follows_a_run_added_started_and_deleted_at_the_next_load(self):
+        offered = lambda key: "launch-delete-btn" in self.rows()[key]
+        self.rows()
+        rec = self.record("r3")
+        key = f"run:{rec.id}"
+        self.assertTrue(offered(key))
+        rec.state = "running"
+        self.assertFalse(offered(key))
+        rec.state = "done"
+        self.assertTrue(offered(key))
+        execution.delete(["r3"], self.home)
+        self.assertNotIn(key, self.rows())
+
 
 if __name__ == "__main__":
     unittest.main()
