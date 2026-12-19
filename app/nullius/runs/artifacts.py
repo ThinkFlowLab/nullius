@@ -59,7 +59,7 @@ def declared(source) -> list:
             records = [dict(label=r["label"].strip(), path=r["path"]) for r in b.records or []
                        if catalog.valid_record(r)] if isinstance(b.records, list) else []
             if records:
-                for name in [b.key, *b.datasets, *((b.report or {}).get("sources") or [])]:
+                for name in [b.key, *b.datasets, *(catalog.report_sources(b.report) or [])]:
                     table.setdefault(str(name).strip().lower(), records)
         _CACHE.update(sig=sig, table=table)
     return list(_CACHE["table"].get((source or "").strip().lower(), ()))

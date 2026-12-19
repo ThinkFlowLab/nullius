@@ -292,6 +292,12 @@ class ReportSources(unittest.TestCase):
                                           catalog.Benchmark(key="b", title="B", category="C", report=spec)], datasets=[])
         self.assertIn("b: report source 'shared-name' is a's too", catalog.validate(cat))
 
+    def test_sources_that_are_not_a_list_of_names_are_named_not_raised(self):
+        for bad in ([2], [None], "a string", {"a": 1}, 3, [""], ["ok", " "]):
+            with self.subTest(sources=bad):
+                cat = catalog.Catalog(benchmarks=[catalog.Benchmark(key="a", title="A", category="C", report={"sources": bad})], datasets=[])
+                self.assertIn("a: report.sources is a list of names", catalog.validate(cat))
+
 
 if __name__ == "__main__":
     unittest.main()
