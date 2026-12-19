@@ -315,6 +315,65 @@ class SpendingCap(unittest.TestCase):
         self.assertEqual((alone["errors"], self.caps(alone)), ([], [None]))
         self.assertNotIn("Spending cap", [row[1] for row in alone["review"]])
 
+    def mixed(self, retired=True):
+        """Fake bench with a live judge on ``all`` and one of its own on ``old``, ``retired`` or not."""
+        fake = definitions.find(definitions.load("benchmark", ROOT)[0], "fakebench")
+        return dict(fake, key="mixed", controls={k: {"source": "nullius", "from": "a check"} for k in definitions.CONTROLS},
+                    score=dict(fake["score"], judge={"model": "judge-live", "says": "yes or no"}),
+                    datasets=[*fake["datasets"], {"id": "old", "units": 1, "judge": {"model": "judge-old", "says": "yes or no", "retired": retired}}])
+
+    def test_a_control_whose_retired_judge_is_not_sent_takes_no_share_and_needs_no_price(self):
+        """Nop on a dataset with a live judge and on one whose judge is retired: the second job calls no model."""
+        asked = []
+        ask = dict(benchmark="mixed", dataset=None, datasets=["all", "old"], others=["nop"], max_usd=10, max_usd_per_unit=0.5, max_calls=7)
+        went = lambda bench, **kw: recipe.compile(a_recipe(**dict(ask, **kw)), defs(benchmark=[bench]), unpriced=lambda models: asked.append(list(models)) or [])
+        flags = lambda out: [[f in c for f in ("--max-usd ", "--max-usd-per-unit ", "--max-calls ")] for sh in out["shards"] for c in sh["command"].split("\n")]
+        out = went(self.mixed())
+        self.assertEqual((out["errors"], self.caps(out)), ([], ["10", None]))
+        self.assertEqual(flags(out), [[True] * 3, [False] * 3])
+        self.assertIn([recipe.STEP["limits"], "Spending cap", "$10.00"], out["review"])
+        self.assertEqual(asked.pop(), ["judge-live"])
+        two = went(self.mixed(), where=["local", "me@bench"])
+        self.assertEqual(self.caps(two), ["5", None] * 2)                                  # each machine's job of the judged dataset
+        # every job that does send its judge keeps its share and its flags: a model named for it, or none retired
+        for bench, kw, models in ((self.mixed(), {"judge_model": "judge-new"}, ["judge-new"]), (self.mixed(retired=False), {}, ["judge-live", "judge-old"])):
+            with self.subTest(models=models):
+                out = went(bench, others=["nop", "oracle"], **kw)
+                self.assertEqual((out["errors"], self.caps(out)), ([], ["2.5"] * 4))
+                self.assertEqual(flags(out), [[True] * 3] * 4)
+                self.assertEqual(asked.pop(), models)
+        # an agent's job keeps both beside a control that sends no judge
+        out = went(dict(self.mixed(), score=definitions.find(defs()["benchmark"], "fakebench")["score"]), others=["fake", "nop"])
+        self.assertEqual((out["errors"], self.caps(out)), ([], ["5", None] * 2))
+        self.assertEqual(flags(out), [[True] * 3, [False] * 3] * 2)
+        self.assertEqual(asked.pop(), ["gpt-5-mini"])
+
+    def test_an_options_model_counts_only_on_the_dataset_that_takes_the_option(self):
+        """Nop on a live judge's dataset and a retired one's, with an option on one of them that calls a model of its own."""
+        for kind, model in (("embeddings", "text-embedding-3-small"), ("reranker", "a-reranker")):
+            option = lambda ds: {"find": {"label": "Find", "values": ["on"], "default": "on", "datasets": [ds], "needs": {"on": {kind: model}}}}
+            for ds, caps, models in (("all", ["10", None], {"judge-live", model}), ("old", ["5", "5"], {"judge-live", model})):
+                with self.subTest(kind=kind, dataset=ds):
+                    asked = []
+                    out = recipe.compile(a_recipe(benchmark="mixed", dataset=None, datasets=["all", "old"], others=["nop"], max_usd=10, max_usd_per_unit=0.5, max_calls=7),
+                                         defs(benchmark=[dict(self.mixed(), options=option(ds))]), unpriced=lambda models: asked.extend(models) or [])
+                    self.assertEqual((out["errors"], self.caps(out), set(asked)), ([], caps, models))
+                    for command, cap in zip([c for sh in out["shards"] for c in sh["command"].split("\n")], caps):
+                        self.assertEqual([f in command for f in ("--max-usd-per-unit ", "--max-calls ")], [bool(cap)] * 2)
+
+    def test_review_names_only_the_judges_the_run_calls(self):
+        said = lambda **kw: next(row[2] for row in recipe.compile(a_recipe(**{**dict(benchmark="mixed", dataset=None, datasets=["all", "old"], others=["nop"]), **kw}),
+                                                                  defs(benchmark=[self.mixed()]))["review"] if row[1] == "Model")
+        self.assertTrue(said().endswith(" · judge judge-live (official)"), said())
+        self.assertTrue(said(others=["fake", "nop"]).endswith(" · judge judge-live, judge-old (official)"))     # an agent's run calls both
+        self.assertTrue(said(judge_model="judge-new").endswith(" · judge judge-new"))
+
+    def test_a_control_with_no_dataset_or_an_unknown_one_gets_the_dataset_error(self):
+        for chosen in ([], ["gone"]):
+            with self.subTest(chosen):
+                out = recipe.compile(a_recipe(benchmark="mixed", dataset=None, datasets=chosen, others=["nop"], max_usd=10), defs(benchmark=[self.mixed()]))
+                self.assertIn(recipe.STEP["dataset"], [e["step"] for e in out["errors"]])
+
     def test_a_cap_per_unit_goes_whole_to_every_job_that_calls_a_model(self):
         out = recipe.compile(a_recipe(others=["fake", "twin"], where=["local", "me@bench"], max_usd=1, max_usd_per_unit=0.05), defs(agent=[self.twin()]))
         self.assertEqual(out["errors"], [])
