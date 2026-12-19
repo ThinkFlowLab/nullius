@@ -394,7 +394,7 @@ The [builder](builder.md) runs the standard; what it adds:
 | The builder | Each dataset with each choice is a `cli run --from-run` and a job (`<name>-<dataset>-<agent>`); each machine a shard and a job (`<name>-shard-<I>of<N>`) |
 | A run on a host | Runs the running backend and effective catalogue: source edits, user entries and catalogue-local dataset files are included, configuration and credential stores excluded; needs `python3`, `git` and, for the container backend, Docker or Podman; `uv` is installed when missing. On the local backend a host without `npm` is refused. The job is mirrored back with a 1 s pause between looks |
 | Agents and Modules tabs | Each definition's kit scores and the benchmarks it runs; *Prove its ports* runs `cli conform --from-run` here, with local processes or a container, and updates its proofs |
-| A benchmark's page | Its proofs per dataset; *Run control checks* runs `cli prove --from-run` here, handed no key unless the benchmark is judged. A failed check is kept under `proven.<dataset>.failed` until it passes |
+| A benchmark's page | Its proofs per dataset; *Run control checks* runs `cli prove --from-run` here, handed no key unless a control calls a judge. A failed check is kept under `proven.<dataset>.failed` until it passes |
 
 ## Import by hand
 
@@ -746,7 +746,7 @@ A benchmark proves itself by its two **controls**, `nop` and `oracle`, and two c
 | `expect` | The bound, a pass rate or a mean score; `{"at_most": 0}` for `nop`, `{"at_least": 1}` for `oracle` by default |
 | `in_prompt` | On `oracle`: why a prompt may name its answer; the leak check then counts such units instead of failing them |
 
-`cli run KEY nop` and `cli run KEY oracle` need no `--model` and no `--unsandboxed`: no model is called but a judged benchmark's judge. The config and every trial record `standard.control`.
+`cli run KEY nop` and `cli run KEY oracle` need no `--model` and no `--unsandboxed`: no model is called but the dataset's judge, a retired one only when `--judge-model` names it. The config and every trial record `standard.control`.
 
 `cli prove KEY [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop=JOB_DIR]` runs, for each dataset:
 

@@ -136,6 +136,32 @@ class Proving(unittest.TestCase):
         self.assertEqual(said(), [])
         self.assertEqual(said(judge_model="gpt-x"), ["OpenAI does not serve what Fake bench's judge speaks: choose another provider."])
 
+    def test_a_proof_asks_a_retired_judge_only_when_a_model_is_named(self):
+        d = defs()
+        d["benchmark"][0]["score"] = dict(d["benchmark"][0]["score"], judge={"model": "gpt-4o", "says": "yes or no", "retired": True})
+        d["benchmark"][0]["datasets"].append({"id": "talk", "units": 1, "judge": {"model": "claude-x", "says": "yes or no", "apis": ["messages"]}})
+        unfit = "does not serve what Fake bench's judge speaks: choose another provider."
+        with patch.object(recipe, "_all", lambda: d):
+            said = lambda **kw: recipe.proving("fakebench", stamp=STAMP, **kw)
+            for provider in ("anthropic", "openai", ""):
+                got = said(dataset="all", provider=provider)
+                self.assertEqual((got["errors"], got["keyless"]), ([], True))
+                self.assertNotIn("--provider", got["script"])
+            self.assertEqual(said(dataset="all", provider="anthropic", judge_model="gpt-x")["errors"], ["Anthropic " + unfit])
+            named = said(dataset="all", provider="openai", judge_model="gpt-x")
+            self.assertEqual((named["errors"], named["keyless"]), ([], False))
+            self.assertIn("--provider openai --judge-model gpt-x", named["script"])
+            # beside a live judge, the live one alone is checked, and still needs its provider
+            both = said(provider="anthropic")
+            self.assertEqual((both["errors"], both["keyless"]), ([], False))
+            self.assertIn("--provider anthropic", both["script"])
+            self.assertEqual(said(provider="openai")["errors"], ["OpenAI " + unfit])
+            self.assertEqual(said(provider="anthropic", judge_model="gpt-x")["errors"], ["Anthropic " + unfit])
+            # an experiment judge, which runs only when named, chats
+            d["benchmark"][0]["score"] = {k: v for k, v in d["benchmark"][0]["score"].items() if k != "judge"} | {"experiment_judge": {"says": "yes or no"}}
+            self.assertTrue(said(dataset="all", provider="")["keyless"])
+            self.assertEqual(said(dataset="all", provider="anthropic", judge_model="gpt-x")["errors"], ["Anthropic " + unfit])
+
     def test_bad_choices_are_refused(self):
         self.assertTrue(recipe.proving("nope", stamp=STAMP)["errors"])
         got = recipe.proving("fakebench", stamp=STAMP, dataset="other", limit=0)
