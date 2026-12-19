@@ -4,8 +4,10 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import shutil
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -169,3 +171,84 @@ class Reading(unittest.TestCase):
             self.assertEqual(definitions.kits()[0]["skills"], {"x": "X"})
             self.assertIsNone(definitions.kit("not-a-port"))
             self.assertEqual(read.call_count, 1)
+
+
+class Unchanged(unittest.TestCase):
+    """The catalogue is read again only once a file a load reads has changed."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.bundle, self.user = self.root / "bundle", self.root / "user"
+        self.path = self.bundle / "agents/bot/agent.json"
+        self.write(self.path, AGENT)
+        for p in (patch.object(definitions, "CATALOGUE", str(self.bundle)), patch.dict(definitions._LOADS, clear=True),
+                  patch.dict(os.environ, NULLIUS_HOME=str(self.root / "home"), NULLIUS_CATALOGUE=str(self.user))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def write(self, path, body):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(body))
+
+    def later(self):
+        """The files are old enough to be kept."""
+        return patch.object(definitions.time, "time_ns", return_value=time.time_ns() + 10**10)
+
+    def reads(self, kind="agent"):
+        with patch.object(definitions, "_read", wraps=definitions._read) as read:
+            got = definitions.load(kind)
+        self.assertEqual(got, definitions._load(kind, None, False))
+        return read.call_count
+
+    def test_a_second_load_reads_nothing_and_owns_its_data(self):
+        with self.later():
+            for _ in range(2):                  # the read that is kept, then the kept one
+                definitions.load("agent")[0][0]["start"].clear()
+            self.assertEqual(self.reads(), 0)
+
+    def test_every_change_shows_on_the_next_load(self):
+        def same_size_and_time():
+            st = os.stat(self.path)
+            self.path.write_text(self.path.read_text().replace('"Bot"', '"Bat"'))
+            os.utime(self.path, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+        def proof():
+            definitions.save(definitions.get("agent", "bot"), lambda d: d["proven"].clear())
+        mine = self.user / "agents/mine/agent.json"
+        changes = {
+            "an edit": same_size_and_time,
+            "a proof": proof,
+            "a user entry": lambda: self.write(mine, dict(AGENT, key="mine", model=dict(AGENT["model"], files={"{home}/c": "c.tmpl"}))),
+            "a file it names": lambda: (mine.parent / "c.tmpl").write_text("x"),
+            "that file removed": lambda: (mine.parent / "c.tmpl").unlink(),
+            "the entry removed": lambda: shutil.rmtree(mine.parent),
+            "an invalid override": lambda: self.write(self.user / "agents/bot/agent.json", {}),
+            "the bundled entry restored": lambda: definitions.use_bundled("agents", "bot"),
+        }
+        with self.later():
+            definitions.load("agent")
+            for what, change in changes.items():
+                with self.subTest(what):
+                    change()
+                    self.assertGreater(self.reads(), 0)
+                    self.assertEqual(self.reads(), 0)
+
+    def test_a_benchmark_is_read_again_when_a_kit_changes(self):
+        kit = self.root / "kits/toy/standard.json"
+        self.write(kit, {})
+        self.write(self.bundle / "benchmarks/toy/standard.json", BENCH)
+        with self.later(), patch.object(definitions, "KITS", str(self.root / "kits")):
+            definitions.load("benchmark")
+            self.assertEqual(self.reads("benchmark"), 0)
+            self.write(kit, {"key": "toy"})
+            self.assertGreater(self.reads("benchmark"), 0)
+
+    def test_a_file_just_changed_or_behind_a_folder_link_is_not_kept(self):
+        definitions.load("agent")
+        self.assertGreater(self.reads(), 0)
+        (self.path.parent / "linked").symlink_to(self.root, target_is_directory=True)
+        with self.later():
+            definitions.load("agent")
+            self.assertGreater(self.reads(), 0)

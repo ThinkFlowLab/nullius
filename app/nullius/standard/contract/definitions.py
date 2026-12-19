@@ -105,6 +105,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import uuid
 from typing import Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
@@ -143,6 +144,9 @@ def _read_once(key: tuple, read: Callable):
     if key not in cache:
         cache[key] = read()
     return deepcopy(cache[key])
+
+
+_LOADS: Dict[tuple, tuple] = {}        # (kind, every) -> (what the load read, its result, never handed out)
 
 KINDS = {
     "benchmark": {"schema": "nullius.benchmark/v1", "dir": "benchmarks", "file": "standard.json"},
@@ -2372,9 +2376,45 @@ def load(kind: str, root: Optional[str] = None, every: bool = False) -> Tuple[Li
     resolved (:func:`resolve`) to its default version, or, with ``every``, to
     each of its versions in turn - a benchmark as an agent or a Module."""
     kind = names.kind(kind)
-    return _read_once(("load", kind, os.fspath(root) if root is not None else None,
-                       every, os.getcwd(), CATALOGUE, paths.catalogue_dir(), paths.proofs_dir()),
-                      lambda: _load(kind, root, every))
+    key = ("load", kind, os.fspath(root) if root is not None else None,
+           every, os.getcwd(), CATALOGUE, paths.catalogue_dir(), paths.proofs_dir())
+    return _read_once(key, lambda: _load(kind, root, every) if root is not None else _load_changed(key, kind, every))
+
+
+def _load_changed(key: tuple, kind: str, every: bool) -> Tuple[List[dict], List[str]]:
+    """The catalogue's :func:`_load`, read again only when a file it reads changed since the last one.
+    :func:`get`, which a run starts from, always reads."""
+    now = time.time_ns()
+    files = _load_state(kind)                # before the read: an edit during it is seen by the next load
+    kept = _LOADS.get((kind, every))
+    if kept is None or kept[0] != (key, files):
+        kept = ((key, files), _load(kind, None, every))
+        # a file changed in the last 2 s can change again with the same times: not kept yet
+        if files is None or any(max(f[-2:]) > now - 2_000_000_000 for f in files if f[1:]):
+            return kept[1]
+        _LOADS[kind, every] = kept
+    return deepcopy(kept[1])
+
+
+def _load_state(kind: str) -> Optional[list]:
+    """Every file a load of the catalogue's ``kind`` can read, with what changes when it does: all of each
+    entry's folder, since the checks look for the files a definition names, and for a benchmark the kits, whose
+    skills it names. None when a folder links to another."""
+    group, out = KINDS[kind]["dir"], []
+    kits_ = [("", KITS)] if kind == "benchmark" else []
+    for n, folder in [*storage.folders(group, CATALOGUE).items(), *kits_]:
+        found = [os.path.join(paths.proofs_dir(), group, os.path.basename(folder), proofs.FILE), _removal(group, n)]
+        for base, dirs, files in os.walk(folder):
+            if any(os.path.islink(os.path.join(base, d)) for d in dirs):
+                return None
+            found += [base, *(os.path.join(base, f) for f in files)]
+        for path in found:
+            try:
+                st = os.stat(path)
+                out.append((path, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
+            except OSError:
+                out.append((path,))
+    return out
 
 
 def _load(kind: str, root: Optional[str], every: bool) -> Tuple[List[dict], List[str]]:
