@@ -746,7 +746,7 @@ A benchmark proves itself by its two **controls**, `nop` and `oracle`, and two c
 | `expect` | The bound, a pass rate or a mean score; `{"at_most": 0}` for `nop`, `{"at_least": 1}` for `oracle` by default |
 | `in_prompt` | On `oracle`: why a prompt may name its answer; the leak check then counts such units instead of failing them |
 
-`cli run KEY nop` and `cli run KEY oracle` need no `--model` and no `--unsandboxed`: no model is called but a judged benchmark's judge. The config and every trial record `standard.control`.
+`cli run KEY nop` and `cli run KEY oracle` need no `--model` and no `--unsandboxed`: no model is called but the dataset's judge, a retired one only when `--judge-model` names it. The config and every trial record `standard.control`.
 
 `cli prove KEY [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop=JOB_DIR]` runs, for each dataset:
 

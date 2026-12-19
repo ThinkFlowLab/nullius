@@ -28,7 +28,7 @@ The controls are real runs, jobs like any other (named
 ``<stamp>__<benchmark>__<dataset>__prove-nop`` and ``…-oracle``, so the runs
 pages pair them as a launch's controls); the units and leak checks talk to
 the driver directly and leave nothing behind. A control calls no model, so
-it needs no key - except a judged benchmark's, whose judge still grades.
+it needs no key - unless it calls its dataset's judge, a retired one only when named.
 ``--bench-option`` reaches the checks' driver and each control's run;
 ``--job nop=DIR`` holds a merged launch of a control to its bound.
 

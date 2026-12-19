@@ -865,7 +865,10 @@ class StandardPieces(unittest.TestCase):
             self.assertEqual(prove(), [])
             self.assertTrue(self.started[0].keyless)
             self.assertIn("Choose the judge's provider", prove(judge_model="gpt-x")[0])
+            self.assertIn("cannot run here", prove(provider="openai", judge_model="gpt-x")[0])
+            self.assertEqual(len(self.started), 1)
         got = panel()
+        self.assertIn("No model calls or key required without a judge model.", got)
         self.assertIn('<select name="provider"><option value="openai">OpenAI</option></select>', got)      # only for a model named
         self.assertIn('placeholder="none"', got)
         with patch.dict(os.environ, {"RUNS_DIR": str(self.tmp / "more-runs")}), patch.dict(execution.EXECUTIONS, clear=True):      # a run's name holds its second
@@ -898,6 +901,17 @@ class StandardPieces(unittest.TestCase):
             html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
         self.assertIn('<label data-judge-for="">Judge\'s provider<select name="provider" required>'
                       '<option value="openrouter">OpenRouter</option></select></label>', html)
+        # General's judge retired: all of them together ask only the live one's provider
+        def mixed(key):
+            data = page(key)
+            for d in data["datasets"]:
+                d["control_judged"] = d["id"] == "multi_turn"
+            return data
+        with patch.object(recipe, "page_of", mixed), patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-ant-test-0123456789", "OPENAI_API_KEY": "", "OPENROUTER_API_KEY": ""}):
+            html = self.get("/benchmarks/claw-eval").get_data(as_text=True)
+        self.assertIn('<label data-judge-for="">Judge\'s provider<select name="provider" required>'
+                      '<option value="anthropic">Anthropic</option></select></label>', html)
+        self.assertIn("The judge needs a model key.", html)
 
     def test_selected_proofs_are_shown_beside_dataset_proofs(self):
         from nullius.standard.proofs import prove
