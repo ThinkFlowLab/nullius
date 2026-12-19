@@ -348,6 +348,32 @@ class SpendingCap(unittest.TestCase):
         self.assertEqual(flags(out), [[True] * 3, [False] * 3] * 2)
         self.assertEqual(asked.pop(), ["gpt-5-mini"])
 
+    def test_an_options_model_counts_only_on_the_dataset_that_takes_the_option(self):
+        """Nop on a live judge's dataset and a retired one's, with an option on one of them that calls a model of its own."""
+        for kind, model in (("embeddings", "text-embedding-3-small"), ("reranker", "a-reranker")):
+            option = lambda ds: {"find": {"label": "Find", "values": ["on"], "default": "on", "datasets": [ds], "needs": {"on": {kind: model}}}}
+            for ds, caps, models in (("all", ["10", None], {"judge-live", model}), ("old", ["5", "5"], {"judge-live", model})):
+                with self.subTest(kind=kind, dataset=ds):
+                    asked = []
+                    out = recipe.compile(a_recipe(benchmark="mixed", dataset=None, datasets=["all", "old"], others=["nop"], max_usd=10, max_usd_per_unit=0.5, max_calls=7),
+                                         defs(benchmark=[dict(self.mixed(), options=option(ds))]), unpriced=lambda models: asked.extend(models) or [])
+                    self.assertEqual((out["errors"], self.caps(out), set(asked)), ([], caps, models))
+                    for command, cap in zip([c for sh in out["shards"] for c in sh["command"].split("\n")], caps):
+                        self.assertEqual([f in command for f in ("--max-usd-per-unit ", "--max-calls ")], [bool(cap)] * 2)
+
+    def test_review_names_only_the_judges_the_run_calls(self):
+        said = lambda **kw: next(row[2] for row in recipe.compile(a_recipe(**{**dict(benchmark="mixed", dataset=None, datasets=["all", "old"], others=["nop"]), **kw}),
+                                                                  defs(benchmark=[self.mixed()]))["review"] if row[1] == "Model")
+        self.assertTrue(said().endswith(" · judge judge-live (official)"), said())
+        self.assertTrue(said(others=["fake", "nop"]).endswith(" · judge judge-live, judge-old (official)"))     # an agent's run calls both
+        self.assertTrue(said(judge_model="judge-new").endswith(" · judge judge-new"))
+
+    def test_a_control_with_no_dataset_or_an_unknown_one_gets_the_dataset_error(self):
+        for chosen in ([], ["gone"]):
+            with self.subTest(chosen):
+                out = recipe.compile(a_recipe(benchmark="mixed", dataset=None, datasets=chosen, others=["nop"], max_usd=10), defs(benchmark=[self.mixed()]))
+                self.assertIn(recipe.STEP["dataset"], [e["step"] for e in out["errors"]])
+
     def test_a_cap_per_unit_goes_whole_to_every_job_that_calls_a_model(self):
         out = recipe.compile(a_recipe(others=["fake", "twin"], where=["local", "me@bench"], max_usd=1, max_usd_per_unit=0.05), defs(agent=[self.twin()]))
         self.assertEqual(out["errors"], [])

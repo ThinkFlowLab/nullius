@@ -1213,15 +1213,25 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         """Each model field's model as the job of ``p`` on dataset ``d`` sends it; None where it has none (a control has no model of its own)."""
         return {"model": None if p["control"] else (p["o"].get("sent") or p.get("model")) if p.get("setup") else model,
                 "judge": (judge_model or providers.official_as(definitions.judge_of(b, d), prov("judge")))
-                         if "judge" in suites.roles(b, d["id"], p["o"]["key"], judge_model) else None,
+                         if "judge" in suites.roles(b, d.get("id", ""), p["o"]["key"], judge_model) else None,
                 "simulator": (sim_model or providers.official_as(sim_def, prov("simulator"))) if (sim_def := definitions.simulator_of(b, d)) else None}
 
-    def called_of(d: dict, p: dict, embed: Optional[str] = None) -> List[str]:
+    def called_of(d: dict, p: dict) -> List[str]:
         s = sent_of(d, p)
-        return ledger.models(p["o"], s["model"], s["judge"], s["simulator"], embed, control=p["control"])
+        return ledger.models(p["o"], s["model"], s["judge"], s["simulator"], None, control=p["control"])
+
+    def options_for_pick(d: dict, p: dict) -> dict:
+        """The benchmark's options for this dataset and this pick: a setup's own, or those of the port."""
+        return definitions.bench_options_of(b, d["id"], dict(chosen_opts, **agent_of(p)), p["o"]["key"] if p.get("setup") else "yours",
+                                            kind=None if p.get("setup") else p["o"].get("_kind"))[0]
+
+    def priced_of(d: dict, p: dict) -> List[str]:
+        """Every model the job of ``p`` on dataset ``d`` pays for: those it calls, and its options' embeddings and reranker (run.Run.models_called)."""
+        own = definitions.option_needs(b, options_for_pick(d, p))
+        return called_of(d, p) + [providers.served_as(m, provider) for m in own["embeddings"][:1] + own["reranker"][:1]]
 
     # a job that calls no model (a control where no judge is sent) spends nothing and takes no share
-    spends = lambda d, p: bool(not p["control"] or called_of(d, p) or needs["embeddings"] or needs["reranker"])
+    spends = lambda d, p: bool(not p["control"] or priced_of(d, p))
     paying = sum(spends(x, p) for x in dss for p in picks) * len(targets or [None])
     share = None
     if cap is not None and paying:
@@ -1231,12 +1241,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     if not paying:
         per_unit = None                                       # no job calls a model: nothing to cap
     if (share or per_unit) and unpriced is not None:
-        # the models each job names as it sends them, read where its run reads them (ledger.models): each
-        # dataset with each choice, the dataset's own embeddings
-        called = [m for x in dss for p in picks for m in called_of(
-            x, p, providers.served_as((definitions.option_needs(b, per_ds[x["id"]])["embeddings"] or [""])[0], provider))]
-        called += [providers.served_as(m, provider) for m in needs["reranker"]]
-        missing = unpriced([m for m in dict.fromkeys(called) if isinstance(m, str) and m])
+        missing = unpriced([m for m in dict.fromkeys(m for x in dss for p in picks for m in priced_of(x, p)) if isinstance(m, str) and m])
         if missing:
             add("limits", f"A spending cap needs a price for {', '.join(missing)}: update the price list in Settings, or set a price there.")
     try:
@@ -1261,11 +1266,6 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # each field's model as the run sends it, for the builder to ask its providers under that name
     out["served_models"] = {role: next((m for d in dss or [{}] for p in sorted(picks, key=lambda q: q["control"]) if _MODEL.match((m := sent_of(d, p)[role]) or "")), None)
                             for role in roles}
-
-    def options_for_pick(d: dict, p: dict) -> dict:
-        """The benchmark's options for this dataset and this pick: a setup's own, or those of the port."""
-        return definitions.bench_options_of(b, d["id"], dict(chosen_opts, **agent_of(p)), p["o"]["key"] if p.get("setup") else "yours",
-                                            kind=None if p.get("setup") else p["o"].get("_kind"))[0]
 
     def own_reasoning(d: dict, p: dict) -> Dict[str, str]:
         """The fields whose reasoning job (d, p) leaves to its agent or its benchmark, and what they set: an agent's
@@ -1454,7 +1454,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
                       + ((model or "not chosen") if not listed or any(not p["control"] for p in listed) else ", ".join(p["o"]["sent"] for p in picks if p.get("setup")) or "the judge only")
                       + (f" · user simulator {sim_model or (b.get('simulator') or {}).get('model')}" + (" (leaderboard)" if lb.get("simulator") else "" if sim_model else " (official)") if simulates else "")
                       + (f" on {providers.label(out['roles']['simulator'])}" if "simulator" in out["roles"] else "")
-                      + (f" · judge {judge_model or official['judge']}" + ("" if judge_model else " (official)") if (b.get("score") or {}).get("judge") else "")
+                      + (f" · judge {judge_model or ', '.join(dict.fromkeys(j_['model'] for j_ in live_judges))}" + ("" if judge_model else " (official)")
+                         if (b.get("score") or {}).get("judge") and (judge_model or live_judges) else "")
                       + (f" · {b['score']['experiment_judge']['label']} {judge_model} (experiment)" if judges and not (b.get("score") or {}).get("judge") else "")
                       + (f" on {providers.label(out['roles']['judge'])}" if "judge" in out["roles"] else "")
                       + "".join(f" · {SERVED_LABEL[r_]} served by {', '.join(s)}" for r_, s in served.items())
