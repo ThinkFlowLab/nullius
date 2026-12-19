@@ -40,13 +40,15 @@ class RunChecksBrowser(unittest.TestCase):
         self.client = web.app.test_client()
         self.sent = []
 
-    def page(self, messages=()):
-        """Claw-Eval's page, Run control checks open; ``messages``: the datasets whose judge speaks messages."""
+    def page(self, messages=(), retired=()):
+        """Claw-Eval's page, Run control checks open; ``messages``: the datasets whose judge speaks messages;
+        ``retired``: those whose judge no control calls."""
         real = recipe.page_of
         def page_of(key):
             data = real(key)
             for d in data["datasets"]:
                 d["judge_apis"] = ["messages"] if d["id"] in messages else ["chat"]
+                d["control_judged"] = d["id"] not in retired
             return data
         p = patch.object(recipe, "page_of", page_of)
         p.start()
@@ -118,6 +120,15 @@ class RunChecksBrowser(unittest.TestCase):
                 if page.locator(".std-check button[type=submit]:enabled").count():
                     self.submit(page)
                 self.assertEqual([(s.get("dataset"), s.get("provider"), s.get("judge_model")) for s in self.sent], want)
+
+    def test_a_dataset_whose_judge_is_retired_is_sent_without_a_provider(self):
+        """Anthropic chosen on Multi-turn serves no judge of General: General, retired, is sent without one."""
+        page = self.page(messages=("multi_turn",), retired=("general",))
+        self.choose(page, "dataset", "multi_turn")
+        self.choose(page, "provider", "anthropic")
+        self.choose(page, "dataset", "general")
+        self.submit(page)
+        self.assertEqual([(s.get("dataset"), s.get("provider")) for s in self.sent], [("general", None)])
 
 
 if __name__ == "__main__":

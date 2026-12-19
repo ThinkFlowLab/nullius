@@ -845,6 +845,35 @@ class StandardPieces(unittest.TestCase):
             got = panel()
         self.assertIn('<select name="provider" required><option value="anthropic">Anthropic</option></select>', got)
 
+    def test_run_control_checks_ask_nothing_for_a_retired_judge_until_a_model_is_named(self):
+        def panel():
+            html = self.get("/benchmarks/vitabench").get_data(as_text=True)
+            return html[html.index('id="standard"'):html.index('id="datasets"')]
+        def prove(**data):
+            with self.client.session_transaction() as s:
+                csrf = s["csrf"]
+            r = self.client.post("/benchmarks/vitabench/prove", data=dict(data, csrf=csrf), headers={"Origin": "http://localhost"})
+            self.addCleanup(r.close)
+            with self.client.session_transaction() as s:
+                return [m for kind, m in s.pop("_flashes", []) if kind == "error"]
+        with patch.dict(os.environ, {"OPENAI_API_KEY": ""}):
+            got = panel()
+            self.assertIn("No model calls or key required.", got)
+            self.assertNotIn("needs a key", got)
+            self.assertNotIn('name="provider"', got); self.assertNotIn('name="judge_model"', got)
+            self.assertIn('<button class="btn" type="submit">Run checks</button>', got)
+            self.assertEqual(prove(), [])
+            self.assertTrue(self.started[0].keyless)
+            self.assertIn("Choose the judge's provider", prove(judge_model="gpt-x")[0])
+        got = panel()
+        self.assertIn('<select name="provider"><option value="openai">OpenAI</option></select>', got)      # only for a model named
+        self.assertIn('placeholder="none"', got)
+        with patch.dict(os.environ, {"RUNS_DIR": str(self.tmp / "more-runs")}), patch.dict(execution.EXECUTIONS, clear=True):      # a run's name holds its second
+            self.assertEqual(prove(provider="openai", judge_model="gpt-x"), [])
+        self.assertEqual(len(self.started), 2)
+        self.assertFalse(self.started[1].keyless)
+        self.assertIn("--provider openai --judge-model gpt-x", self.started[1].script)
+
     def test_run_control_checks_offers_each_dataset_its_own_judges_providers(self):
         """Claw-Eval with one dataset whose judge speaks messages: each dataset its providers and button, all of them
         together only those both judges can use, hidden until chosen and disabled, so the form sends one."""
