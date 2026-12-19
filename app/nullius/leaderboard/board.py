@@ -250,7 +250,8 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
                       else [f"{family.capitalize()} overall" for family, names in shown_by.items() if any(held[a] for a in names) and not any(vector.get(a, 1) for a in names if held[a])] if function == "vector" else [],
               "unused": [{"benchmark": b, "name": labels_of.get(b, b), "axis": a, "weight": own[a]}
                          for b, own in sorted(saved.items()) for a in shown if a in own and b not in held[a]]}
-    out, aside = [], {}
+    out, aside, paths = [], {}, {}
+    path = lambda t: paths.get(id(t)) or paths.setdefault(id(t), t.trajectory_path)    # once, however many views and families hold it
     for key, runs in grouped.items():
         identity, projected = identities[key], got["rows"][key]
         agent = agents_by.get(identity["agent"]) or {"label": runs[0].agent_label}
@@ -281,7 +282,7 @@ def build(jobs, agents, benchmarks, labels, *, rows=None, tasks="shared", hide_a
                 row[view]["pass3"] = _pass3(row[view]["pass_k"], name)
                 row[view]["evidence"]["pass3"] = {a: _pass3(e, name) for a, e in row[view]["evidence"]["pass_k"].items()}
         if metric_sources is not None:
-            metric_sources[key] = {view: {family: tuple(dict.fromkeys(t.trajectory_path for t in ts)) for family, ts in families.items()}
+            metric_sources[key] = {view: {family: tuple(dict.fromkeys(map(path, ts))) for family, ts in families.items()}
                                    for view, families in trials[key].items() if row[view]}
         for j in runs:
             if kept(j) and all(at(j)) and j.job_id not in projected["runs"]:
