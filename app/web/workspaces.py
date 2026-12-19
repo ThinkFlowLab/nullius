@@ -47,7 +47,7 @@ def _root(path, launched, memo) -> dict:
             why = "Not while its launch is going"
         else:
             try:
-                execution.deletable([name])
+                execution.deletable([name], folders=runs_web._folders())
                 why = ""
             except json.JSONDecodeError:
                 why = "Cannot read its run record"
