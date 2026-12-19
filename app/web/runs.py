@@ -714,10 +714,10 @@ def _holding(path: str) -> list:
 
 
 def _folders() -> dict:
-    """``execution.by_folder``, once per request: a page asks it of every launch it lists."""
+    """``execution.executions_by_folder``, once per request: a page asks it of every launch it lists."""
     memo = shared.request_memo("folders")
     if "folders" not in memo:
-        memo["folders"] = execution.by_folder()
+        memo["folders"] = execution.executions_by_folder()
     return memo["folders"]
 
 

@@ -2079,7 +2079,11 @@ class LaunchesPage(unittest.TestCase):
         offered = lambda key: "launch-delete-btn" in self.rows()[key]
         self.rows()
         rec = self.record("r3")
-        key = f"run:{rec.id}"
+        key, go = f"run:{rec.id}", threading.Event()
+        rec._copying = threading.Thread(target=go.wait, args=(60,)); rec._copying.start()      # known only from the execution, not from its state
+        self.addCleanup(go.set)
+        self.assertFalse(offered(key))
+        go.set(); rec._copying.join(10)
         self.assertTrue(offered(key))
         rec.state = "running"
         self.assertFalse(offered(key))

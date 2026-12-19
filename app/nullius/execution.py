@@ -2803,7 +2803,7 @@ def run_size(ex: "Execution") -> int:
     return size
 
 
-def by_folder() -> Dict[str, list]:
+def executions_by_folder() -> Dict[str, list]:
     """The executions here by their folder, its links resolved."""
     found: Dict[str, list] = {}
     for ex in list(EXECUTIONS.values()):
@@ -2816,7 +2816,7 @@ def _live(name: str, path: str, here: List["Execution"]) -> str:
     process holds, never from a record a process that ended left. Its execution here going
     (not one stopping on a host that has not answered the Stop, ``unanswered``) or copying
     its job back, or a rerun of one of its jobs holding that job's lock (``rerun.running``).
-    ``here``: the executions of that folder (``by_folder``)."""
+    ``here``: the executions of that folder (``executions_by_folder``)."""
     from nullius.standard.runner import rerun
     for ex in here:
         if ex.state in ALIVE and not ex.unanswered:
@@ -2836,11 +2836,11 @@ def _live(name: str, path: str, here: List["Execution"]) -> str:
 def _deletable(name: str, root: Optional[str], folders: Optional[Dict[str, list]] = None) -> tuple:
     """A run's folder, record and execution here, when it is not live (``_live``);
     ValueError (live, or not a run) or OSError (its record unreadable) otherwise.
-    ``folders``: ``by_folder``, when the caller has it already."""
+    ``folders``: ``executions_by_folder``, when the caller has it already."""
     path = run_folder(name, root)
     with open(os.path.join(path, RECORD), encoding="utf-8") as fh:
         rec = json.load(fh)
-    here = (by_folder() if folders is None else folders).get(path, [])
+    here = (executions_by_folder() if folders is None else folders).get(path, [])
     ex = next((e for e in here if e.plan.name == name), None)
     why = _live(name, path, here)
     if why:
