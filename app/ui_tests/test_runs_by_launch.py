@@ -72,6 +72,13 @@ class RunsByLaunch(unittest.TestCase):
         self.assertEqual(response.status_code, 200, path)
         return response.get_data(as_text=True)
 
+    def test_the_page_computes_a_value_once_for_a_run_both_views_show(self):
+        """Each goes over every trial of the run: asked again per cell, they were half of the page's rendering."""
+        real, asked = parse.Job.total_cost_usd.fget, []
+        with patch.object(parse.Job, "total_cost_usd", property(lambda job: asked.append(job.job_id) or real(job))):
+            self.get("/runs")
+        self.assertEqual(sorted(asked), sorted(j.job_id for j in self.jobs))
+
     def test_a_merge_replaces_only_its_sources_in_counts_and_launches(self):
         with tempfile.TemporaryDirectory() as root:
             jobs = []

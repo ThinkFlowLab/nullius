@@ -31,6 +31,19 @@ from .core import app
 from . import shared
 
 
+class _ReadOnce:
+    """A job for one render: each value the template asks for is computed the first time only, as many of ``Job``'s go
+    over every trial. Never kept past the request: the job itself is shared by them."""
+
+    def __init__(self, job):
+        self._job = job
+
+    def __getattr__(self, name):                     # only for what is not set yet
+        value = getattr(self._job, name)
+        setattr(self, name, value)
+        return value
+
+
 @app.route("/")
 def home():
     """Open the application on Runs, with its current workspace or first steps."""
@@ -84,8 +97,14 @@ def index():
     # as Workspaces counts them: the launch heads' runs, those that wrote no job too, and a second folder of one id,
     # which only All runs lists
     counted = workspace_runs.counts(here)
+    once = {id(j): _ReadOnce(j) for j in jobs}        # both views list a job: one reading for the two
+    for g in groups:
+        for r in g["controls"] + g["agents"]:
+            for row in [r, *r.get("shards", ())]:
+                if row["job"] is not None:
+                    row["job"] = once.get(id(row["job"])) or _ReadOnce(row["job"])
     return render_template(
-        "runs/index.html", jobs=jobs, totals=totals, n_trials=n_trials,
+        "runs/index.html", jobs=[once[id(j)] for j in jobs], totals=totals, n_trials=n_trials,
         n_agent_runs=counted["runs"], controls=controls, verdicts=verdicts, ended=ended,
         choices=choices, pulse=_roots_pulse(), preparing=preparing,
         launches=groups, view=view,
