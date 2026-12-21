@@ -314,6 +314,14 @@ class Changes(ReplayCase):
         self.assertEqual(prep.endpoint, "https://openrouter.ai/api/alpha")
         self.assertIn("--max-output", prep.unbounded())
         self.assertEqual(replay.prepare(src, endpoint=self.base, env=self.env).endpoint, self.base)
+        with self.assertRaisesRegex(replay.Refused, "no endpoint set"):
+            replay.prepare(src, [replay.provider("custom")], env={})
+        self.env.update(MODEL_API_URL=self.base, MODEL_API_KEY=KEY,
+                        NULLIUS_MODEL_ENDPOINTS=json.dumps({"decisions": "/evaluate"}))
+        custom = replay.prepare(src, [replay.provider("custom")], env=self.env,
+                                prices={"m": {"input": 1, "output": 1, "max_output": 10}})
+        self.send(custom, times=1)
+        self.assertEqual(Upstream.seen[-1][0], "/v1/evaluate")
 
     def test_responses_text_and_system_inputs_accept_prompt_changes(self):
         self.record_trial("text__u0002", 1, path="/responses", req={"model": "m", "input": "Open settings."})

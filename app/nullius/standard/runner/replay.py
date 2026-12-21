@@ -668,16 +668,17 @@ class Prepared:
     estimate_usd: float                          # one call, as a run's ledger would book it
     most_usd: Optional[float] = None             # what a send is booked at: the most it can cost; None, unbounded
     most_output: Optional[int] = None            # the output tokens that bound it
+    route_paths: Optional[dict] = None
 
     def unbounded(self, change: str = "--param {}=N") -> str:
         """Why the most a send can cost is unknown, and what bounds it: ``change``, the request's own limit set
         (``{}`` its field), or the model's output limit in the price list."""
         proto = protocol(self.source.path)
+        why = f"nothing bounds the length of an answer to {self.model}, so the most a send can cost is unknown: "
+        price = f"nullius prices set {self.model} INPUT OUTPUT --max-output N"
         if proto == "decisions":
-            return f"set the model output limit with nullius prices set {self.model} INPUT OUTPUT --max-output N"
-        return (f"nothing bounds the length of an answer to {self.model}, so the most a send can cost is unknown: "
-                f"{change.format(LIMIT_FIELD[proto])} bounds it, or the model's output limit in the "
-                f"price list (nullius prices set {self.model} INPUT OUTPUT --max-output N)")
+            return why + f"set the model output limit with {price}"
+        return why + f"{change.format(LIMIT_FIELD[proto])} bounds it, or the model's output limit in the price list ({price})"
 
     def per_call_usd(self) -> float:
         """One call's estimate, no upper bound: as a run's ledger would book it and, for a request sent unchanged,
@@ -785,10 +786,11 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     if chosen != src.provider and providers.serves(rec, proto) is False:
         raise Refused(f"{rec['name']} does not serve {providers.PROTOCOLS[proto]['label']}, the protocol of the recorded call")
     base = endpoint or rec["base"]
-    if proto == "decisions" and not endpoint:
-        base = relay.decisions_base(providers.url(rec, proto), Refused)
     if not base:
         raise Refused(f"{rec['name']} has no endpoint set (Settings)")
+    route_paths = {}
+    if proto == "decisions" and not endpoint:
+        base = relay.route_base(providers.url(rec, proto), route_paths)
     problem = settings.endpoint_url_problem(base)
     if problem:
         raise Refused(f"endpoint: {problem}")
@@ -811,7 +813,7 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     return Prepared(source=src, request=req, raw=raw, sha256=_sha(raw), changes=done, model=name, provider=chosen,
                     endpoint=base, key_setting=rec["key"], key_header=providers.PROTOCOLS[proto]["auth"],
                     serving=serving, price=row, estimate_usd=ledgers.bound(req, raw, row, src.path, seen),
-                    most_usd=cost, most_output=tokens)
+                    most_usd=cost, most_output=tokens, route_paths=route_paths)
 
 
 # -- sending -------------------------------------------------------------------------------------------------
@@ -912,6 +914,7 @@ def send(prep: Prepared, times: int, max_usd: float, out: str, *, rule: Optional
     led = ledgers.Ledger.create(os.path.join(out, "ledger", "ledger.json"), cap)
     rl = relay.Relay(prep.endpoint, key, os.path.join(out, "relay"), prices={prep.model: prep.price}, model=prep.model,
                      key_header=prep.key_header, ledger=led.path, serving=prep.serving or None, exchanges="whole",
+                     route_paths=prep.route_paths,
                      booking=lambda raw: prep.most_usd if _sha(raw) == prep.sha256 else None).start()
     width = max(3, len(str(times)))
     stop, why, lock = threading.Event(), [], threading.Lock()

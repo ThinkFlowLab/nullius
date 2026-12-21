@@ -133,11 +133,14 @@ _CONTEXT = re.compile(r"context[ _-]?(length|window|limit)|prompt is too long|to
                       r"|input length .{0,40}exceeds", re.I)          # the last: vLLM's, DeepInfra's
 
 
-def decisions_base(url: str, refused) -> str:
-    """Runs and replays append /decisions to the relay base."""
-    if not url.endswith("/decisions"):
-        raise refused("a decisions endpoint must end in /decisions")
-    return url.removesuffix("/decisions")
+def route_base(url: str, paths: dict, role: str = "agent") -> str:
+    """Split a resolved URL for the relay. Keep a custom path separate so recorded calls retain their protocol."""
+    suffix = "/decisions" if role == "agent" else "/chat/completions"
+    if url.endswith(suffix):
+        return url.removesuffix(suffix)
+    parsed = urllib.parse.urlsplit(url)
+    paths[role] = urllib.parse.urlunsplit(("", "", parsed.path or "/", parsed.query, ""))
+    return urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
 
 
 def _cut(text, n=4000):
@@ -1267,7 +1270,7 @@ class Relay:
                  exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
                  reasoning: Optional[Dict[str, str]] = None, routed: Optional[bool] = None,
                  booking: Optional[Callable[[bytes], Optional[float]]] = None,
-                 upstreams: Optional[Dict[str, tuple]] = None):
+                 upstreams: Optional[Dict[str, tuple]] = None, route_paths=None):
         """``base``: the provider's endpoint (``https://api.openai.com/v1``).
         ``model``: when given, every call is sent as this model, whatever the
         caller named - the run's model is the recipe's, not the agent's. A
@@ -1308,6 +1311,7 @@ class Relay:
         if exchanges not in exchange_store.MODES:
             raise ValueError(f"exchanges {exchanges!r}: one of {', '.join(exchange_store.MODES)}")
         self.upstream = _Upstream(base, key, timeout, routed, facts)
+        self.route_paths = route_paths or {}
         self.upstreams = {role: _Upstream(b, k, timeout) for role, (b, k) in (upstreams or {}).items()}
         bad = [r for r in self.upstreams if r not in ROLES]
         if bad:
@@ -1570,7 +1574,11 @@ class Relay:
             # a Responses reply names its provider in the routing facts alone; a Messages reply names it of itself
             facts = bool(pinned) and up.facts and rest.split("?")[0].endswith(("/chat/completions", "/responses"))
             sent_headers = self._headers(h.headers, tag, facts, bool(gemini))
-            conn, r = pool.send(h.command, rest, raw if h.command == "POST" else None, sent_headers)
+            path = rest
+            role = role_of(tag) if up is not self.upstream else "agent"
+            if role in self.route_paths and rest.partition("?")[0] == ("/decisions" if role == "agent" else "/chat/completions"):
+                path = self.route_paths[role]
+            conn, r = pool.send(h.command, path, raw if h.command == "POST" else None, sent_headers)
             headers_at = time.time()
             status, kind, back = r.status, r.getheader("Content-Type") or "application/json", returned(r.headers)
         except Exception as e:
@@ -2091,6 +2099,7 @@ def serve(argv=None) -> int:
                          "the pictures' bytes (text), or not (off, the default)")
     ap.add_argument("--exchanges-max-mb", type=int, default=exchange_store.MAX_MB, metavar="N",
                     help=f"the most MB a unit's exchanges take: past it a call's line says cut (default {exchange_store.MAX_MB})")
+    ap.add_argument("--route-paths", type=json.loads, help="custom protocol paths by role")
     ap.add_argument("--upstream", action="append", default=[], metavar="ROLE=URL",
                     help=f"the provider a role's routes call instead of --base: ROLE one of {', '.join(ROLES)}")
     ap.add_argument("--upstream-key-file", action="append", default=[], metavar="ROLE=PATH",
@@ -2145,7 +2154,7 @@ def serve(argv=None) -> int:
     r = Relay(a.base, key, a.record, prices=json.loads(a.prices) if a.prices else None, model=a.model,
               side_models=a.side_model, key_header=a.key_header, ledger=a.ledger, serving=serving, reasoning=reasoning,
               routed=True if a.routing else None, timeout=a.timeout, max_calls=a.max_calls, exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
-              upstreams=upstreams)
+              upstreams=upstreams, route_paths=a.route_paths)
     for route in a.route:
         tag, _, model = route.partition("=")
         if not _TAG.match(tag) or not model:

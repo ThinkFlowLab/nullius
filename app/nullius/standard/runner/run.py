@@ -179,7 +179,7 @@ def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tupl
     return sent, limits.get("setup_seconds") or DRIVER_SECONDS
 
 
-def provider_endpoint(provider: str, env=os.environ, apis=()) -> tuple:
+def provider_endpoint(provider: str, env=os.environ, apis=(), *, route_paths=None) -> tuple:
     """(base, key) of a run provider (``providers.PROVIDERS``), from its record: ``custom`` is the one at
     MODEL_API_URL, which a run's launcher fills from the run's own provider (``cli.run_env``); ``custom:ID``
     a named one, a role's (MODEL_<ID>_API_URL)."""
@@ -188,8 +188,10 @@ def provider_endpoint(provider: str, env=os.environ, apis=()) -> tuple:
         raise Refused(f"provider {provider!r} is not one of {list(providers.PROVIDERS)}")
     rec = providers.record(provider, env)
     base = rec["base"]
+    if not base:
+        raise Refused(f"{providers.endpoint_vars(endpoint)[0]} is not set in Settings")
     if "decisions" in apis and providers.serves(rec, "decisions") is not False:
-        base = relay.decisions_base(providers.url(rec, "decisions"), Refused)
+        base = relay.route_base(providers.url(rec, "decisions"), route_paths if route_paths is not None else {})
         # The relay appends each protocol's usual path to the same base, even for side models.
         for api in apis:
             if api == "decisions" or providers.serves(rec, api) is False:
@@ -199,8 +201,6 @@ def provider_endpoint(provider: str, env=os.environ, apis=()) -> tuple:
             if providers.url(rec, api) != providers.join(base, providers.PROTOCOLS[api]["path"]):
                 raise Refused("a participant mixing Decisions and other APIs needs a provider serving them on one base URL")
     key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if kind == "custom" else "")
-    if not base:
-        raise Refused(f"{providers.endpoint_vars(endpoint)[0]} is not set in Settings")
     if not key:
         raise Refused(f"{rec['key']} is not set in Settings")
     if not key.isprintable() or any(ord(c) > 255 for c in key) or key != key.strip():
@@ -1163,7 +1163,8 @@ class Run:
         self.bench_relay = None
         keyless = other.get("_kind") == "control" and not self.judge_model and not self.embed_model and not self.rerank_model
         apis = (other.get("model") or {}).get("apis") or ()
-        self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env, apis)
+        self.route_paths = {}
+        self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env, apis, route_paths=self.route_paths)
         self.provider_env = env                  # where the provider's model list is asked (``known_models``)
         self.key_header = "authorization" if keyless else key_header(provider, other, env)
         # Google's header is Gemini's own API, whose calls go as the agent sent them (relay.think): a level would be kept, never sent
@@ -2584,7 +2585,7 @@ class Run:
                                       identity=[self.bench, self.other, self.bench_options, self.options],
                                       serving=self.serving, reasoning=self.reasoning, prices=self.prices,
                                       ledger=self.ledger_file(), timeout=min(self.call_seconds, 60),
-                                      upstreams=getattr(self, "upstreams", {}))
+                                      upstreams=getattr(self, "upstreams", {}), route_paths=getattr(self, "route_paths", None))
         except preflight.Rejected as e:
             raise Refused(str(e)) from e
         for role, model in models.items():
@@ -2666,6 +2667,7 @@ class Run:
         record = os.path.join(trial, ".work", "relay")
         # whether the relay keeps its agent's calls whole, and its bound: the class's defaults for a stand-in of a run
         keep = {"exchanges": getattr(self, "exchanges", Run.exchanges),
+                "route_paths": getattr(self, "route_paths", None),
                 "exchanges_max_mb": getattr(self, "exchanges_max_mb", Run.exchanges_max_mb),
                 "reasoning": getattr(self, "reasoning", None)}
         side = tuple((self.other.get("model") or {}).get("side_models") or ())

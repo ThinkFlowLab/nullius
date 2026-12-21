@@ -43,7 +43,7 @@ def response_matches(path, body, streamed, questions=None):
 
 
 def check(requests, models, *, base, key, key_header, folder, identity, serving=None,
-          reasoning=None, prices=None, ledger=None, timeout=60, upstreams=None):
+          reasoning=None, prices=None, ledger=None, timeout=60, upstreams=None, route_paths=None):
     """Return each role's checked/cached status. Calls are recorded and budgeted;
     missing roles are reported by the caller, never inferred compatible. A role in
     ``upstreams`` ({role: (base, key)}, ``relay.Relay``'s) is asked on its own provider."""
@@ -66,6 +66,8 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             on_base, on_key = (upstreams or {}).get(role, (base, key))
             fingerprint = json.dumps([identity, on_base, hashlib.sha256(on_key.encode()).hexdigest(), key_header,
                                       serving, reasoning, model, spec["path"], spec["body"], headers], sort_keys=True)
+            if route_paths and role in route_paths:
+                fingerprint += route_paths[role]
             path = os.path.join(cache, hashlib.sha256(fingerprint.encode()).hexdigest() + ".json")
             try:
                 with open(path) as f:
@@ -79,7 +81,7 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             if r is None:
                 r = relay.Relay(base, key, folder, model=models.get("agent"), key_header=key_header, serving=serving,
                                 reasoning=reasoning, prices=prices, ledger=ledger, unit_caps=False,
-                                timeout=timeout, upstreams=upstreams or None).start()
+                                timeout=timeout, upstreams=upstreams or None, route_paths=route_paths).start()
             # the agent's route as the run's, unpinned: its key goes as key_header says, not as a bearer
             url = r.url("preflight-" + role, model=None if role == "agent" else model).removesuffix("/v1") + spec["path"]
             body = json.dumps(spec["body"]).encode()

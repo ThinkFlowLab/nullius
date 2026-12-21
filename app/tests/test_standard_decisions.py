@@ -62,7 +62,20 @@ class Decisions(unittest.TestCase):
         self.assertEqual(raised.exception.code, 402)
         self.assertEqual(len(seen), 1)
 
+        base = f'http://127.0.0.1:{server.server_port}/v1'
+        env = {'MODEL_TEAM': json.dumps({'base': base, 'endpoints': {'decisions': '/evaluate'}})}
+        paths = {}
+        url, key = provider_endpoint('custom:TEAM', env, ['decisions'], route_paths=paths)
+        custom = relay.Relay(url, key, folder.name, route_paths=paths).start()
+        self.addCleanup(custom.stop)
+        with urllib.request.urlopen(custom.url('custom') + '/decisions', json.dumps(body).encode()) as reply:
+            self.assertEqual(json.load(reply), response)
+        self.assertEqual(seen[-1][0], '/v1/evaluate')
+        self.assertEqual(custom.calls('custom')[0]['path'], '/decisions')
+
     def test_provider_uses_decisions_endpoint_only_for_decisions(self):
+        with self.assertRaisesRegex(Refused, 'MODEL_API_URL is not set'):
+            provider_endpoint('custom', {}, ['decisions'])
         env = {'OPENROUTER_API_KEY': 'placeholder'}
         self.assertEqual(provider_endpoint('openrouter', env, ['decisions'])[0],
                          'https://openrouter.ai/api/alpha')
