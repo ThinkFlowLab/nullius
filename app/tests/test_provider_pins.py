@@ -29,12 +29,12 @@ class RegistryPins(unittest.TestCase):
         env = {"OPENROUTER_API_KEY": "fixture-key"}
         options = dict(model="m", provider="openrouter", served_by={"m": ["prov-a"]},
                        env=env, unsandboxed=True, jobs_root=self.tmp)
+        gemini = dict(self.agent, model={"apis": ["gemini"]})
         with self.assertRaisesRegex(run.Refused, "does not serve"):
-            run.Run(self.bench, self.agent, **options)
-        env["OPENROUTER"] = json.dumps({"endpoints": {"messages": "/messages"}})
+            run.Run(self.bench, gemini, **options)
+        env["OPENROUTER"] = json.dumps({"endpoints": {"gemini": "/models"}})
         with self.assertRaisesRegex(run.Refused, "does not serve"):
-            run.Run(self.bench, self.agent, **options)
-        self.agent["model"]["apis"] = ["chat"]
+            run.Run(self.bench, gemini, **options)
         started = run.Run(self.bench, self.agent, **options)
         self.assertEqual((started.base, started.key_header, started.serving),
                          (providers.PRESETS["openrouter"]["base"], "authorization", {"m": ["prov-a"]}))
@@ -49,6 +49,7 @@ class RegistryPins(unittest.TestCase):
             env = {"MODEL_GATEWAY": json.dumps({"base": base, "endpoints": {"messages": "/messages"}}),
                    "MODEL_GATEWAY_API_KEY": "fixture-key"}
             self.assertEqual(providers.protocol_for("custom:GATEWAY", ["chat", "messages"], env), "messages")
+            self.assertEqual(run.key_header("custom:GATEWAY", self.agent, env), "x-api-key")
             handed = cli.run_env("custom", {"OPENAI_BASE_URL": providers.base_of("MODEL_GATEWAY_API_URL", env),
                                             "OPENAI_API_KEY": env["MODEL_GATEWAY_API_KEY"]})
             with self.subTest(base=base), self.assertRaisesRegex(run.Refused, "no serving providers"):

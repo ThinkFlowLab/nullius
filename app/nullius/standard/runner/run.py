@@ -196,7 +196,7 @@ def provider_endpoint(provider: str, env=os.environ, apis=(), *, route_paths=Non
         for api in apis:
             if api == "decisions" or providers.serves(rec, api) is False:
                 continue
-            if providers.PROTOCOLS[api]["auth"] != providers.PROTOCOLS["decisions"]["auth"]:
+            if providers.key_header(provider, api) != providers.key_header(provider, "decisions"):
                 raise Refused("a participant mixing Decisions and other APIs needs one authentication scheme")
             if providers.url(rec, api) != providers.join(base, providers.PROTOCOLS[api]["path"]):
                 raise Refused("a participant mixing Decisions and other APIs needs a provider serving them on one base URL")
@@ -262,7 +262,7 @@ def key_header(provider: str, other: dict, env=os.environ) -> str:
     if providers.split(provider)[0] not in providers.offered(apis, env):
         raise Refused(f"{providers.label(provider, env)} does not serve what {other.get('agent') or other.get('key') or 'the agent'} speaks "
                       f"({', '.join(apis)}): choose another provider")
-    return providers.PROTOCOLS[providers.protocol_for(provider, apis, env)]["auth"]
+    return providers.key_header(provider, providers.protocol_for(provider, apis, env))
 
 
 def reasoning(given, model: str) -> Dict[str, str]:
@@ -1048,6 +1048,8 @@ class Run:
             j = None
         self.judge_model = ((judge_model or providers.official_as(j, asked.get("judge", provider))) if j
                             else judge_model or None if (bench.get("score") or {}).get("experiment_judge") else None)
+        # what each role's code speaks (``apis``, default chat): its provider is checked, and its key sent, by it
+        role_apis = {"judge": (j or {}).get("apis") or ["chat"], "simulator": (sim or {}).get("apis") or ["chat"]}
         for role, p in asked.items():
             if not getattr(self, role + "_model"):
                 raise Refused(f"--{role}-provider: {bench['label']} has no {'judge' if role == 'judge' else 'user simulator'}")
@@ -1166,31 +1168,34 @@ class Run:
         self.route_paths = {}
         self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env, apis, route_paths=self.route_paths)
         self.provider_env = env                  # where the provider's model list is asked (``known_models``)
-        self.key_header = "authorization" if keyless else key_header(provider, other, env)
+        # a control's provider serves only its judge: checked as the judge, below
+        self.key_header = "authorization" if keyless or other.get("_kind") == "control" else key_header(provider, other, env)
         # Google's header is Gemini's own API, whose calls go as the agent sent them (relay.think): a level would be kept, never sent
         spoken = [m for m in self.reasoning if m in ledgers.models(other, self.model, None, None, None)] if self.key_header == "x-goog-api-key" else []
         if spoken:
             raise Refused(f"--reasoning {', '.join(spoken)}: called in Gemini's own API, whose calls go as the agent sends them; "
                           "leave its reasoning to the agent")
         # by role, its own provider: (base, key) its relay routes call (``relay.Relay``'s upstreams), and where it is read
-        self.role_providers, self.role_env, self.upstreams = {}, {}, {}
         self.bench_base = providers.record(provider, env)["base"].rstrip("/") if not keyless and "decisions" in apis else self.base
-        routed = dict(asked)
-        if self.base != self.bench_base:
-            # Default chat roles share the participant's key. Only explicit overrides need their own key on retry.
-            for role in relay.ROLES:
-                if getattr(self, role + "_model"):
-                    routed.setdefault(role, provider)
-        for role, p in routed.items():
-            if role == "simulator" and other.get("_kind") == "control":
+        self.role_providers, self.role_env, self.upstreams, self.role_headers = {}, {}, {}, {}
+        for role in ("judge", "simulator"):
+            if not getattr(self, role + "_model") or role == "simulator" and other.get("_kind") == "control":
                 continue                         # a control plays no user: its provider is never called
-            e = role_env.get(role, env)
-            self.upstreams[role] = provider_endpoint(p, e)
-            key_header(p, {"key": "the judge" if role == "judge" else "the user simulator", "model": {"apis": ["chat"]}}, e)
+            p, e = asked.get(role, provider), role_env.get(role, env)
+            try:
+                self.role_headers[role] = key_header(p, {"key": f"{bench['label']}'s {'judge' if role == 'judge' else 'user simulator'}",
+                                                         "model": {"apis": role_apis[role]}}, e)
+            except Refused as refused:            # left on an agent's provider: its own flag moves it (prove, a control's, has none)
+                raise Refused(str(refused) + ("" if role in asked or other.get("_kind") == "control"
+                                              else f", or give it one with --{role}-provider")) from None
+            if role in asked or self.bench_base != self.base:
+                self.upstreams[role] = provider_endpoint(p, e)
             if role in asked:
                 self.role_providers[role], self.role_env[role] = p, e
+        if other.get("_kind") == "control" and not keyless:
+            self.key_header = self.role_headers.get("judge") or key_header(provider, other, env)
         if (self.network or {}).get("tier") == "offline":
-            routes = [(provider, self.base)] + [(routed[r], b) for r, (b, _) in self.upstreams.items()]
+            routes = [(provider, self.base)] + [(self.role_providers.get(r, provider), b) for r, (b, _) in self.upstreams.items()]
             if self.embed_model or self.rerank_model:
                 routes.append((provider, self.bench_base))
             for who, base in routes:
@@ -2566,7 +2571,7 @@ class Run:
         claim of protocol, native-tool or image support."""
         from ..calls import preflight
         models = {role: model for role, model in (("agent", self.model if self.other["_kind"] != "control" else None),
-                  ("judge", self.judge_model), ("simulator", self.simulator_model),
+                  ("judge", self.judge_model), ("simulator", self.simulator_model if self.other["_kind"] != "control" else None),
                   ("embeddings", self.embed_model), ("reranker", self.rerank_model)) if model}
         for model in self.models_called():
             if model not in models.values():
@@ -2585,7 +2590,7 @@ class Run:
                                       identity=[self.bench, self.other, self.bench_options, self.options],
                                       serving=self.serving, reasoning=self.reasoning, prices=self.prices,
                                       ledger=self.ledger_file(), timeout=min(self.call_seconds, 60),
-                                      upstreams=getattr(self, "upstreams", {}), route_paths=getattr(self, "route_paths", None))
+                                      upstreams=getattr(self, "upstreams", {}), route_paths=getattr(self, "route_paths", None), role_headers=getattr(self, "role_headers", None))
         except preflight.Rejected as e:
             raise Refused(str(e)) from e
         for role, model in models.items():
@@ -2676,7 +2681,8 @@ class Run:
         if self.backend in ("local", "boat") and not getattr(self, "relay_container", False):     # boat: the agent reaches it through its VM's tunnel
             rl = relay.Relay(self.base, self.key, record, prices=getattr(self, "prices", None), model=self.model, side_models=side,
                              key_header=key_header, ledger=self.ledger_file(), serving=getattr(self, "serving", None),
-                             timeout=self.call_seconds, max_calls=self.max_calls, upstreams=upstreams, **keep).start()
+                             timeout=self.call_seconds, max_calls=self.max_calls, upstreams=upstreams,
+                             role_headers=getattr(self, "role_headers", None), **keep).start()
             rl.unit_url = rl.url(tag)
             return rl
         routes = {tag + "-judge": self.judge_model} if self.judge_model else {}
@@ -2694,7 +2700,7 @@ class Run:
                                 prices=price_list.given(self.models_called(), getattr(self, "prices", None)),
                                 hosts={**(door.hosts if door else {}), **role_hosts} or None, ledger=self.ledger_file(),
                                 serving=self.serving, max_calls=self.max_calls, timeout=self.call_seconds,
-                                upstreams=upstreams, **keep).start()
+                                upstreams=upstreams, role_headers=getattr(self, "role_headers", None), **keep).start()
             rl.unit_url = rl.url(tag)  # driver and agent run on this host, outside the relay container
             return rl
         doors, listeners = [], []
@@ -2722,6 +2728,7 @@ class Run:
                             prices=price_list.given(self.models_called(), getattr(self, "prices", None)),   # a sidecar's argv: its models' rows
                             servers=self.agent_servers(env_def) if network_requirements.keeps_licences(tier) else [], doors=doors, hosts={**(door.hosts if door else {}), **role_hosts} or None,
                             ledger=self.ledger_file(), serving=getattr(self, "serving", None), max_calls=self.max_calls, upstreams=upstreams,
+                            role_headers=getattr(self, "role_headers", None),
                             **keep, timeout=self.call_seconds if self.call_seconds != relay.TIMEOUT else None,
                             network_probe=probe, probe_now=bool(probe) and not tier and self.first_probe())
         rl.mcp_listeners = listeners

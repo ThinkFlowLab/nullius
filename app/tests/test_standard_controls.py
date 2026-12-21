@@ -57,6 +57,33 @@ class Schema(unittest.TestCase):
         self.assertIn("units.redistribute: false when the data may not be redistributed",
                       definitions.problems(dict(self.b, units=dict(units, redistribute="no")), "benchmark"))
 
+    def test_each_version_of_data_whose_changes_may_not_be_shared_says_its_origin(self):
+        up = {"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"}
+        b = dict(self.b, units=dict(self.b["units"], share_changes=False))
+        check = lambda **u: definitions.problems(dict(b, upstream=dict(up, **u)), "benchmark")
+        said = "upstream.origin: official or experiment, said by each version, since units.share_changes is false"
+        refused = "upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change"
+        self.assertIn(said, check())
+        self.assertIn(said, check(fixes=["a fix"]))                                      # nothing inferred
+        self.assertEqual(check(origin="official"), [])
+        self.assertIn(refused, check(origin="experiment"))
+        self.assertEqual(check(origin="experiment", data_unchanged=True), [])
+        self.assertTrue(any(p.startswith("upstream.origin: one of") for p in check(origin="oficial")))
+        self.assertTrue(any(p.startswith("upstream.data_unchanged: true when") for p in check(origin="experiment", data_unchanged="yes")))
+        self.assertIn("units.share_changes: false when a changed copy of the data may not be shared",
+                      definitions.problems(dict(b, upstream=dict(up, origin="official"), units=dict(b["units"], share_changes="no")), "benchmark"))
+        fork = {"repository": "https://example.org/fork", "tested": "b" * 40}
+        versioned = dict(b, upstream=up, default="1", versions={"1": {"upstream": {"origin": "official"}}, "2": {"upstream": fork}})
+        self.assertIn(f"versions.2: {said}", definitions.problems(versioned, "benchmark"))  # a fork is not inferred either
+        versioned["versions"]["2"]["upstream"] = dict(fork, origin="experiment", data_unchanged=True)
+        self.assertEqual(definitions.problems(versioned, "benchmark"), [])
+        shared = definitions.problems(dict(versioned, upstream=dict(up, origin="official", data_unchanged=True)), "benchmark")
+        self.assertIn("upstream.origin: goes in each version, under versions", shared)
+        self.assertIn("upstream.data_unchanged: goes in each version, under versions", shared)
+        plain = dict(self.b, upstream=dict(up, fixes=["a fix"]))                          # no flag: inferred as before
+        self.assertEqual(definitions.problems(plain, "benchmark"), [])
+        self.assertEqual(definitions.origin_of(plain), "experiment")
+
     def test_public_ids_name_a_path_of_a_repository_whose_data_may_not_be_redistributed(self):
         b = dict(self.b, upstream={"repository": "https://example.org/up", "tested": "a" * 40, "license": "MIT"})
         named = lambda **u: definitions.problems(dict(b, units=dict(self.b["units"], **u)), "benchmark")

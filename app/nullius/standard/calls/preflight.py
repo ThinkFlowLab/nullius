@@ -43,10 +43,11 @@ def response_matches(path, body, streamed, questions=None):
 
 
 def check(requests, models, *, base, key, key_header, folder, identity, serving=None,
-          reasoning=None, prices=None, ledger=None, timeout=60, upstreams=None, route_paths=None):
+          reasoning=None, prices=None, ledger=None, timeout=60, upstreams=None, role_headers=None, route_paths=None):
     """Return each role's checked/cached status. Calls are recorded and budgeted;
     missing roles are reported by the caller, never inferred compatible. A role in
-    ``upstreams`` ({role: (base, key)}, ``relay.Relay``'s) is asked on its own provider."""
+    ``upstreams`` ({role: (base, key)}, ``relay.Relay``'s) is asked on its own provider, its key sent
+    as ``role_headers`` says."""
     if not isinstance(requests, list):
         raise Rejected("preflight requests must be a list")
     cache = os.path.join(paths.cache_dir(), "standard", "preflight")
@@ -64,7 +65,8 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             headers = {k.lower(): v for k, v in (spec.get("headers") or {}).items()
                        if k.lower() in ("anthropic-beta", "anthropic-version")}
             on_base, on_key = (upstreams or {}).get(role, (base, key))
-            fingerprint = json.dumps([identity, on_base, hashlib.sha256(on_key.encode()).hexdigest(), key_header,
+            fingerprint = json.dumps([identity, on_base, hashlib.sha256(on_key.encode()).hexdigest(),
+                                      (role_headers or {}).get(role, key_header),
                                       serving, reasoning, model, spec["path"], spec["body"], headers], sort_keys=True)
             if route_paths and role in route_paths:
                 fingerprint += route_paths[role]
@@ -81,7 +83,7 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             if r is None:
                 r = relay.Relay(base, key, folder, model=models.get("agent"), key_header=key_header, serving=serving,
                                 reasoning=reasoning, prices=prices, ledger=ledger, unit_caps=False,
-                                timeout=timeout, upstreams=upstreams or None, route_paths=route_paths).start()
+                                timeout=timeout, upstreams=upstreams or None, route_paths=route_paths, role_headers=role_headers).start()
             # the agent's route as the run's, unpinned: its key goes as key_header says, not as a bearer
             url = r.url("preflight-" + role, model=None if role == "agent" else model).removesuffix("/v1") + spec["path"]
             body = json.dumps(spec["body"]).encode()

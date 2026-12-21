@@ -120,7 +120,7 @@
             {% endfor %}
       {%- endmacro %}
       {#- One version's proofs: its pin, each dataset's checks, and the form that runs them on it. -#}
-      {% macro proofs(s) -%}
+      {% macro proofs(s, choices) -%}
         {% if s.upstream.repository %}<p class="mono bench-runner-repo" title="The upstream it runs: the release tag or the branch, and the commit it was checked at">{{ s.upstream.repository|replace('https://github.com/', '') }} @ {% if s.upstream.tag %}{{ s.upstream.tag }} · {% elif s.upstream.branch %}{{ s.upstream.branch }} · {% endif %}{{ s.upstream.tested[:7] }}</p>{% endif %}
 
         {#- a list cut from another (subset_of) is checked over units the whole already holds, so it waits under its whole,
@@ -157,12 +157,14 @@
               <label>Units file on this machine<input name="units_file" placeholder="all units" autocomplete="off"></label>
               <label>{{ s.units.nouns|capitalize }}<input name="limit" type="number" min="1" placeholder="all" autocomplete="off"></label>
               {% if s.judged %}
-              {% if providers %}<label>Judge's provider<select name="provider">{% for p, label in providers %}<option value="{{ p }}">{{ label }}</option>{% endfor %}</select></label>{% endif %}
-              <label>Judge model<input name="judge_model" data-model-picker="[name=provider]" placeholder="its own" autocomplete="off" spellcheck="false"></label>
+              {% for c in choices if c.providers %}{% set later = c.dataset != choices[0].dataset %}<label data-judge-for="{{ c.dataset }}"{% if later %} hidden{% endif %}>Judge's provider<select name="provider" required{% if later %} disabled{% endif %}>{% for p, label in c.providers %}<option value="{{ p }}">{{ label }}</option>{% endfor %}</select></label>{% endfor %}
+              <label>Judge model<input name="judge_model" data-model-picker="[name=provider]:enabled" placeholder="its own" autocomplete="off" spellcheck="false"></label>
               {% endif %}
             </div>
-            {% if s.judged and not providers %}<p>The judge needs a key for {{ fit[:-1]|join(', ') }}{{ ' or ' if fit|length > 1 else '' }}{{ fit|last }} first: set one in <a href="{{ url_for('settings_page') }}">Settings</a>.</p>
-            {% else %}<button class="btn" type="submit">Run checks</button>{% endif %}
+            {% for c in choices %}{% set fit = c.fit %}<div data-judge-for="{{ c.dataset }}"{% if not loop.first %} hidden{% endif %}>
+            {% if s.judged and not c.providers %}<p>The judge needs a key for {{ fit[:-1]|join(', ') }}{{ ' or ' if fit|length > 1 else '' }}{{ fit|last }} first: set one in <a href="{{ url_for('settings_page') }}">Settings</a>.</p>
+            {% else %}<button class="btn" type="submit"{% if not loop.first %} disabled{% endif %}>Run checks</button>{% endif %}
+            </div>{% endfor %}
           </form>
         </details>
         {% endif %}
@@ -171,7 +173,7 @@
         <h2 id="standard-title" title="Null and reference controls check each task’s environment and scorer; stability and leak checks check the tasks.">Proofs</h2>
         {% for x in views %}
         <div{{ vattr(x) }}>
-        {{ proofs(x.std) }}
+        {{ proofs(x.std, x.judge_choices) }}
         </div>
         {% endfor %}
       </section>

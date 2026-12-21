@@ -253,9 +253,12 @@ class ArgvTest(unittest.TestCase):
         self.assertEqual(a[a.index("--label") + 1], "nullius.job=j")
         self.assertNotIn("--ledger", a)
         self.assertNotIn("--upstream", a)
+        self.assertNotIn("--role-key-header", a)
         # a role's own provider: its key a file of its own, mounted beside the agent's
         a = container.relay_argv("img", name="r", job="j", app="/app", record="/rec", key_file="/k/key", base="b", model="m",
-                                 routes={}, upstreams={"judge": ("https://judge.example/v1", "/k/key-judge")})
+                                 routes={}, upstreams={"judge": ("https://judge.example/v1", "/k/key-judge")},
+                                 role_headers={"simulator": "authorization", "judge": "x-api-key"})
+        self.assertEqual([a[i + 1] for i, w in enumerate(a) if w == "--role-key-header"], ["judge=x-api-key", "simulator=authorization"])
         self.assertIn("type=bind,source=/k/key-judge,target=/opt/nullius/relay-key-judge,readonly", a)
         self.assertEqual(a[a.index("--upstream") + 1:a.index("--upstream") + 4],
                          ["judge=https://judge.example/v1", "--upstream-key-file", "judge=/opt/nullius/relay-key-judge"])

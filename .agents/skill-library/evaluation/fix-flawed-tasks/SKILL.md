@@ -1,6 +1,6 @@
 ---
 name: fix-flawed-tasks
-description: Repair the flawed and ambiguous tasks of a benchmark into a new, versioned copy of the dataset, then measure the effect with a fixed-versus-original rerun. Use it after /find-flawed-tasks, when the user wants accepted task flags turned into fixes, a corrected benchmark version, or to know how much of an agent's score was lost to broken tasks.
+description: Repair the flawed and ambiguous tasks of a benchmark into a new, versioned copy of the dataset, then measure the effect with a fixed-versus-original rerun. Use it after /find-flawed-tasks, to turn accepted task flags into fixes or a corrected version, or to learn how much of a score broken tasks cost.
 ---
 
 # Fix tasks
@@ -34,6 +34,10 @@ ones out) or a list of tasks the user names. Find the dataset the runs used and 
 exists: it says where the task, the expected outcome, the grader and the material live. Optional: mix in a few
 unflagged tasks and a few known-flawed ones, unlabelled, to count how often the fixer changes a sound task and how
 often it misses a broken one.
+
+Run `/check-terms` on the benchmark and stop on `differs`. The fixed copy is never shared under
+`units.redistribute: false`, and never shared nor a catalogue version under `units.share_changes: false`: say so in
+the report.
 
 You build `WORK/material/`: the benchmark's documents a fixer may quote, such as its rules, policies and the task
 texts. Copy, do not link. Every quote names its file by a path relative to this folder, as in /find-flawed-tasks step 4. It

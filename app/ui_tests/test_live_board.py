@@ -922,7 +922,7 @@ class ARunAndItsJob(unittest.TestCase):
         links offer, its pulse)."""
         web.shared.open_workspace(ws)
         html = self.client.get("/runs?view=launch").get_data(as_text=True)
-        return (re.findall(r'<section class="launch" data-launch="([^"]+)"', html), re.findall(r'action="(/launch/[^"]+/delete)"', html),
+        return (re.findall(r'<section class="launch" data-launch="([^"]+)"', html), [u + "/delete" for u in re.findall(r'data-ask="(/launch/[^"]+)/ask\?back=runs"', html)],
                 re.findall(r'class="la-state ([^"]+)"', html), [t for t in ("continue or stop", "Recipe") if ">" + t + "</a>" in html],
                 self.client.get("/runs/pulse").get_json()["signature"])
 
@@ -964,7 +964,7 @@ class ARunAndItsJob(unittest.TestCase):
             with patch.object(web.shared, "_require_csrf"), patch.object(web.shared, "_local_client", return_value=True):
                 self.assertEqual(self.listed(self.a)[:2], ([f"run:{self.ex.id}"], [f"/launch/run:{self.ex.id}/delete"]))
                 page = self.client.get("/runs?view=launch").get_data(as_text=True)
-                asked = visible(" ".join(re.findall(r'<template class="launch-ask">(.*?)</template>', page, re.S)))
+                asked = visible(" ".join(self.client.get(u.replace("&amp;", "&")).get_data(as_text=True) for u in re.findall(r'data-ask="([^"]+)"', page)))
                 self.assertIn("workspace A", asked); self.assertNotIn("workspace N", asked)
                 self.assertEqual(self.client.post(f"/launch/run:{self.ex.id}/delete").status_code, 302)
                 self.assertEqual((os.path.isdir(self.ex.dir), os.path.isdir(newer.dir)), (False, True))

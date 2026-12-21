@@ -16,15 +16,16 @@ rather than once per page.
 A name is a slug the user typed, or two words picked at random.
 
 The cache is keyed by a *signature* of the job directory (every result.json,
-and each trial's trajectory.json, trace.json, gateway.log, verifier/score.json
-and verifier/parts.json, with size and mtime), never by time: a run
+the job's lock.json, each trial's trajectory.json, trace.json, gateway.log,
+verifier/score.json, verifier/parts.json and verifier reports, and each retry's result.json, with
+size and mtime), never by time: a run
 still going changes its files, the signature moves, the job is parsed again.
 A cached job that was parsed by an older version of ``parse`` is refreshed
-too — the signature carries ``parse.SCHEMA`` and the Job and Trial field names, so a
-change of either invalidates.
+too — the signature carries ``parse.SCHEMA``, the Job and Trial field names and
+the catalogue's report blocks, so a change of any invalidates.
 
-A job that has ended (``_ended``) is checked by its *head* alone: its own result.json and
-config.json, and its folder, whose mtime moves when a trial folder comes or
+A job that has ended (``_ended``) is checked by its *head* alone: its own result.json,
+config.json and lock.json, and its folder, whose mtime moves when a trial folder comes or
 goes. A Harbor resume rewrites result.json, so it is caught; a file changed
 inside a trial of an ended job and nothing else is not. The workspace's
 Refresh (``clear_cache``) reads every job again. A job a run of this
@@ -733,7 +734,7 @@ def _schema() -> str:
     """The cached shape: both SCHEMAs and the Job and Trial field names, so a cache written
     with another field set is never current, even when two changes bumped SCHEMA alike."""
     shape = hashlib.sha256(" ".join(_JOB_FIELDS + ("/",) + _TRIAL_FIELDS).encode()).hexdigest()[:12]
-    return f"schema={SCHEMA}/{parse.SCHEMA}/{shape}"
+    return f"schema={SCHEMA}/{parse.SCHEMA}/{shape}/{verifier.digest()}"
 
 
 def signature(job_dir: str) -> str:
@@ -758,12 +759,20 @@ def _signatures(job_dir: str) -> tuple:
             st = os.stat(path)
         except OSError:
             return None
-        return f"{os.path.relpath(path, job_dir)}:{st.st_size}:{st.st_mtime_ns}"
+        return f"{path[len(job_dir):].lstrip(os.sep)}:{st.st_size}:{st.st_mtime_ns}"     # relpath's name, without its cost
 
-    for top in ("result.json", "config.json"):
+    tries = {}                                   # retried/<trial>.try-N/result.json, by trial folder
+    with contextlib.suppress(OSError):
+        for t in sorted(os.listdir(os.path.join(job_dir, "retried"))):
+            s = stat(os.path.join(job_dir, "retried", t, "result.json"))
+            if s:
+                tries.setdefault(t.rpartition(".try-")[0], []).append(s)
+    reports = verifier.files()
+    for top in ("result.json", "config.json", "lock.json"):
         s = stat(os.path.join(job_dir, top))
         if s:
             parts.append(s)
+    parts += [s for found in tries.values() for s in found]      # read also when no trial folder matches (``kept_agent_version``)
     for n in names:
         sub = os.path.join(job_dir, n)
         if not os.path.isdir(sub):
@@ -771,7 +780,7 @@ def _signatures(job_dir: str) -> tuple:
         own = [s for s in (stat(os.path.join(sub, rel)) for rel in
                            ("result.json", os.path.join("agent", "trajectory.json"), os.path.join("agent", "trace.json"),
                             os.path.join("agent", "gateway.log"), os.path.join("verifier", "score.json"),
-                            os.path.join("verifier", "parts.json"))) if s]
+                            os.path.join("verifier", "parts.json")) + reports) if s] + tries.get(n, [])
         parts += own
         trials[sub] = "\n".join(own)
     return hashlib.sha256("\n".join(parts).encode()).hexdigest(), trials
@@ -779,9 +788,9 @@ def _signatures(job_dir: str) -> tuple:
 
 def _head(job_dir: str) -> str:
     """What an ended job's parse can change by without a trial changing in place:
-    its own records, and its folder's mtime (a trial folder added or removed)."""
+    its own records (lock.json too), and its folder's mtime (a trial folder added or removed)."""
     parts = [_schema()]
-    for path in (job_dir, os.path.join(job_dir, "result.json"), os.path.join(job_dir, "config.json")):
+    for path in (job_dir, os.path.join(job_dir, "result.json"), os.path.join(job_dir, "config.json"), os.path.join(job_dir, "lock.json")):
         try:
             st = os.stat(path)
         except OSError:
@@ -799,13 +808,14 @@ def heads(roots) -> tuple:
     the first one of a job without events.jsonl) or a link retargeted is not
     seen; key on ``signature`` of each job if those must show."""
     out = []
-    for root in roots:
-        try:
-            names = sorted(os.listdir(root))
-        except OSError:
-            out.append((root, None))
-            continue
-        out.append((root, _head(root), tuple((n, _head(os.path.join(root, n))) for n in names)))
+    with verifier.held():                        # the report blocks looked up once, not per head
+        for root in roots:
+            try:
+                names = sorted(os.listdir(root))
+            except OSError:
+                out.append((root, None))
+                continue
+            out.append((root, _head(root), tuple((n, _head(os.path.join(root, n))) for n in names)))
     return tuple(out)
 
 
@@ -1132,15 +1142,16 @@ def load_job(ws: Workspace, job_dir: str, index: dict | None = None, runs: Calla
     -> the end of the run of this application that writes that very folder
     (``execution.run_ends``), None while that run goes on, "" when none does.
     ``keep``: False writes nothing, a parse or the index."""
-    if index is not None:
-        return _load_job(ws, job_dir, index, runs, keep)
-    index = job_index(ws)
-    entry = lambda: {job_dir: index[job_dir]} if job_dir in index else {}
-    before = entry()
-    found = _load_job(ws, job_dir, index, runs, keep)
-    if keep and entry() != before:
-        _update_index(ws, lambda now: _merge_index(ws, now, before, entry()))
-    return found
+    with verifier.held():                        # one table of report blocks for head, signature and parse alike
+        if index is not None:
+            return _load_job(ws, job_dir, index, runs, keep)
+        index = job_index(ws)
+        entry = lambda: {job_dir: index[job_dir]} if job_dir in index else {}
+        before = entry()
+        found = _load_job(ws, job_dir, index, runs, keep)
+        if keep and entry() != before:
+            _update_index(ws, lambda now: _merge_index(ws, now, before, entry()))
+        return found
 
 
 def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None, keep: bool = True) -> tuple:
@@ -1175,7 +1186,8 @@ def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None, k
             _note_in_index(job_dir, cached[2], index, sig, head)     # read by its head from the next process on
             return cached[2], True
     reuse = None
-    if known is not None and known[1].dir == job_dir:
+    # a trial parsed under other report blocks or another schema is not the same: the head's first line says
+    if known is not None and known[1].dir == job_dir and known[3].split("\n", 1)[0] == head.split("\n", 1)[0]:
         before = {t.dir: t for t in known[1].trials}
         old_sigs = known[2]
         # a trial whose own files are as they were parses the same: kept, not read again
