@@ -1,0 +1,51 @@
+[
+ {
+  "entry": "MiniF2F/Test",
+  "setting": "test split",
+  "values": "244 statements, one file each",
+  "default": "",
+  "nullius": "dataset:minif2f"
+ },
+ {
+  "entry": "MiniF2F/Valid",
+  "setting": "validation split",
+  "values": "244 statements, one file each",
+  "default": "",
+  "nullius": "not offered - Stevin's benchmark, which this entry ports, runs the test split alone"
+ },
+ {
+  "entry": "lean-toolchain, lakefile.lean",
+  "setting": "Lean and Mathlib versions",
+  "values": "leanprover/lean4:v4.24.0 and the Mathlib its manifest pins",
+  "default": "",
+  "nullius": "fixed:the certifying Stevin kernel's Lean and Mathlib - a statement is checked where the proof is certified, not on the upstream's pin; said in the limitations"
+ },
+ {
+  "entry": "MiniF2F/Test/*.lean",
+  "setting": "set_option maxHeartbeats 0",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:dropped from the statement, as Stevin's scripts/bench.py does - it is the proof's limit, not the statement's; an answer may set it"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "statement form",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:as Stevin's scripts/bench.py states it (its wrap) - `namespace Page` after the imports and the theorem's `sorry` written `by sorry`, the form its kernel certifies"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "order of the statements",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:the names sorted, then shuffled with random.Random(0) - the order of Stevin's scripts/bench.py, so the first N statements are the same there and here"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "prompt",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:Nullius's wording - the upstream gives statements and no prompt, so the agent is told to return the whole file with its proof in one lean block, which the scorer reads; said in the good-to-know notes"
+ }
+]

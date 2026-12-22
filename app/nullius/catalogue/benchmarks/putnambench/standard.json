@@ -1,0 +1,48 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "putnambench",
+  "label": "PutnamBench",
+  "summary": "Each statement is a Putnam Competition problem formalised in Lean 4 with Mathlib, given in the prompt with `sorry` for its proof and its answer, where it has one, filled in; the agent's last message holds the file with a proof, which a Stevin kernel certifies against the statement.",
+  "family": "agent",
+  "needs": [
+    "agent.task/v1"
+  ],
+  "upstream": {
+    "repository": "https://github.com/trishullab/PutnamBench",
+    "tested": "5fb50bbcdc24954889e571005dee91c199384360",
+    "tested_date": "2026-12-08",
+    "license": "Apache-2.0"
+  },
+  "driver": {
+    "describe": true,
+    "command": [
+      "python3",
+      "{here}/driver.py"
+    ]
+  },
+  "datasets": [
+    {
+      "id": "putnambench",
+      "label": "PutnamBench Lean 4",
+      "summary": "The 672 statements of lean4/src, in the fixed order of Stevin's scripts/bench.py (sorted, then shuffled with seed 0).",
+      "units": 672
+    }
+  ],
+  "units": {
+    "noun": "statement",
+    "nouns": "statements"
+  },
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Nullius: no agent runs; the answer is empty, and an empty answer scores 0 without a kernel."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "a Stevin kernel accepts the certificate: the answer's Lean file proves the statement as given, with no `sorry` and no axiom beyond the permitted ones"
+  },
+  "limits": {
+    "turn_seconds": 720
+  }
+}
