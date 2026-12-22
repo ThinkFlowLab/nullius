@@ -1,0 +1,52 @@
+{
+  "key": "putnambench",
+  "title": "PutnamBench",
+  "category": "Math",
+  "domain": "Problems of the William Lowell Putnam Mathematical Competition formalised in Lean 4 with Mathlib: each statement is a theorem to prove formally.",
+  "scoring": "Solve rate (certified proof)",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "limitations": [
+    "Scoring needs a running Stevin installation: its kernel certifies each proof. Without one, only empty answers are scored.",
+    "The upstream gives statements without proofs, so there is no oracle control.",
+    "Where a problem asks for an answer, the statement is given with the upstream's answer filled in, as Stevin's benchmark does: the task is the proof, not finding the answer.",
+    "The statements are checked with the kernel's Lean and Mathlib, not the toolchain the upstream pins (v4.33.1)."
+  ],
+  "datasets": [
+    {
+      "key": "putnambench",
+      "title": "PutnamBench Lean 4",
+      "tasks": 672,
+      "official": "https://github.com/trishullab/PutnamBench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "A Stevin kernel's certificate check of the answer's Lean file against the statement.",
+      "notes": "672 statements, one file each in lean4/src. Apache License 2.0."
+    }
+  ],
+  "task_count": 672,
+  "citation": "@article{tsoukalas2024putnambench,\n  title={PutnamBench: Evaluating Neural Theorem-Provers on the Putnam Mathematical Competition},\n  author={Tsoukalas, George and Lee, Jasper and Jennings, John and Xin, Jimmy and Ding, Michelle and Jennings, Michael and Thakur, Amitayush and Chaudhuri, Swarat},\n  journal={arXiv preprint arXiv:2407.11214},\n  year={2024}\n}",
+  "citation_source": "https://github.com/trishullab/PutnamBench",
+  "good_to_know": [
+    "The statements come in the fixed order of Stevin's scripts/bench.py, so the first N statements here are the first N there.",
+    "The answer is the complete Lean file in one ```lean block; the statement must stay exactly as given.",
+    "Set STEVIN_HOME to the Stevin checkout whose kernel should certify the proofs."
+  ],
+  "evidence": [
+    {
+      "label": "Accepted",
+      "path": "accepted"
+    },
+    {
+      "label": "Kernel log",
+      "path": "log"
+    },
+    {
+      "label": "Answer",
+      "path": "answer"
+    }
+  ]
+}
