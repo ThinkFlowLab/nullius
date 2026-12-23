@@ -6,7 +6,8 @@ import time
 
 folder, command = sys.argv[1], sys.argv[2:]
 with open(os.path.join(folder, "server.err"), "ab") as errors:
-    server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors, cwd=folder)
+    server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                              cwd=os.path.expanduser("~"))
 
 
 def read():

@@ -73,7 +73,8 @@ for line in sys.stdin:
 DRIVER = """
 import json, os, sys, time
 log = open(sys.argv[1], "a", buffering=1)
-log.write(json.dumps({"args": sys.argv[2:], "prestart": os.environ.get("COMPUTER_USE_PRESTART_WORKER")}) + "\\n")
+log.write(json.dumps({"args": sys.argv[2:], "prestart": os.environ.get("COMPUTER_USE_PRESTART_WORKER"),
+                      "cwd": os.getcwd()}) + "\\n")
 for line in sys.stdin:
     m = json.loads(line)
     log.write(json.dumps(m.get("params", {}).get("name") or m["method"]) + "\\n")
@@ -234,7 +235,8 @@ class AgentTests(unittest.TestCase):
                          (True, True, "done", None))
         self.assertEqual((result["product"], result["model"]["name"]),
                          ({"commit": "c0", "driver": {"id": "d0"}}, "openrouter/m"))
-        self.assertEqual(self.driver(), [{"args": ["--allow-global-input"], "prestart": "1"}, "initialize",
+        self.assertEqual(self.driver(), [{"args": ["--allow-global-input"], "prestart": "1",
+                                          "cwd": os.path.realpath(self.root / "home")}, "initialize",
                                          "notifications/initialized", "tools/list", "computer_use", "computer_use",
                                          "computer_use_reset"])
         self.assertFalse((self.root / "desk/fail").exists())
