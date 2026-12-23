@@ -12,6 +12,9 @@ from port import PortError
 
 WAIT_SECONDS = 16.0
 WINDOW_SECONDS = 100.0
+LOST_MOST = 3
+UNKNOWN = ("The desktop did not answer this call: it is not known whether it ran, and its input may have been sent. "
+           "Look at the screen before acting again.")
 LOOKS = {"Check the app": "check", "List the apps": "listing", "List the app's windows": "listing",
          "Look at the app": "look", "Look at the window": "look"}
 
@@ -36,10 +39,10 @@ with open({answer!r}, 'w') as _f:
     _j.dump({{'started': True}}, _f)
 """
 
-EXCHANGE = """import json as _j, os as _o, time as _t
-_d, _sent, _at, _id = {folder!r}, {sent!r}, {at!r}, {ident!r}
-if _sent:
-    with open(_d + '/part', 'w') as _f:
+EXCHANGE = """import base64 as _b, json as _j, os as _o, time as _t
+_d, _sent, _at, _id = {folder!r}, _b.b64decode({sent!r}), {at!r}, {ident!r}
+if _sent and not _o.path.exists(_d + '/in-%d' % {number!r}):
+    with open(_d + '/part', 'wb') as _f:
         _f.write(_sent)
     _o.replace(_d + '/part', _d + '/in-%d' % {number!r})
 _end, _lines, _found, _over = _t.monotonic() + {seconds!r}, [], False, False
@@ -66,13 +69,17 @@ with open({answer!r}, 'w') as _f:
 """
 
 
+class Lost(PortError):
+    pass
+
+
 class Desk:
     def __init__(self, port, root, note):
         self.port, self.root, self.note = port, root, note
         self.folder = port.about["folder"]
         self.given, self.ready = threading.Event(), threading.Event()
         self.failed, self.left = None, port.about.get("steps_left")
-        self.steps, self.kinds, self.slowest = 0, {}, 0.0
+        self.steps, self.kinds, self.slowest, self.in_flight = 0, {}, 0.0, None
         self.rooms = self.answers = 0
         self.lock = threading.Lock()
         self.variables = {"DISPLAY": ":0"}
@@ -88,7 +95,11 @@ class Desk:
                 except PortError as error:
                     if "the task has been given" not in str(error):
                         raise
-            said = self.port.call("step", {"actions": [code], "files": [path]})
+            self.in_flight = kind
+            try:
+                said = self.port.call("step", {"actions": [code], "files": [path]})
+            finally:
+                self.in_flight = None
             self.steps += 1
             self.kinds[kind] = self.kinds.get(kind, 0) + 1
             self.left, took = said.get("steps_left", self.left), round(time.monotonic() - began, 2)
@@ -100,8 +111,17 @@ class Desk:
     def _file(said, path):
         data = (said.get("files") or {}).get(path)
         if not isinstance(data, str):
-            raise PortError(f"the desktop gave no answer: {str(data)[:200]}")
+            raise Lost(f"the desktop gave no answer: {str(data)[:200]}")
         return json.loads(base64.b64decode(data))
+
+    def exchange(self, kind, sent, **fields):
+        fields["sent"] = base64.b64encode(sent.encode()).decode()
+        for attempt in range(LOST_MOST):
+            try:
+                return self.act(EXCHANGE, kind if attempt == 0 else "wait", **fields)
+            except Lost as error:
+                self.note("lost", kind=kind, why=str(error)[:200])
+        raise Lost(f"the desktop gave no answer {LOST_MOST} times")
 
     def run(self, command, variables=None, seconds=110, kind="run"):
         return self.act(RUN, kind, command=command, seconds=seconds, variables={**self.variables, **(variables or {})})
@@ -164,9 +184,8 @@ class Desk:
             if "method" not in message or "id" not in message:
                 if message.get("method") == "notifications/initialized" and not self.given.is_set():
                     number += 1
-                    said = self.act(EXCHANGE, "protocol", folder=folder,
-                                    sent="".join(waiting) + json.dumps(TOOLS) + "\n",
-                                    at=at, ident=TOOLS["id"], number=number, seconds=WINDOW_SECONDS)
+                    said = self.exchange("protocol", "".join(waiting) + json.dumps(TOOLS) + "\n", folder=folder,
+                                         at=at, ident=TOOLS["id"], number=number, seconds=WINDOW_SECONDS)
                     waiting.clear()
                     at, tools = said["at"], next((m["result"] for m in map(json.loads, said["lines"])
                                                   if m.get("id") == TOOLS["id"] and "result" in m), None)
@@ -184,9 +203,15 @@ class Desk:
             waiting.clear()
             while True:
                 number += bool(sent)
-                said = self.act(EXCHANGE, step_kind, folder=folder, sent=sent, at=at, ident=message["id"],
-                                number=number,
-                                seconds=WAIT_SECONDS if self.given.is_set() else WINDOW_SECONDS)
+                try:
+                    said = self.exchange(step_kind, sent, folder=folder, at=at, ident=message["id"], number=number,
+                                         seconds=WAIT_SECONDS if self.given.is_set() else WINDOW_SECONDS)
+                except Lost:
+                    if kind == "protocol":
+                        raise
+                    result = {"content": [{"type": "text", "text": UNKNOWN}], "isError": True}
+                    line = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": result}) + "\n"
+                    said = {"lines": [line], "at": at, "found": True, "over": False}
                 sent, at, step_kind = "", said["at"], "wait"
                 connection.sendall("".join(said["lines"]).encode())
                 if said["over"] and not said["found"]:

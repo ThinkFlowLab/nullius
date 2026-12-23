@@ -23,12 +23,14 @@ import agent  # noqa: E402
 
 PORT = """
 import base64, json, os, subprocess, sys, time
-root, steps, pause, lost = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
+root, steps, pause, lost = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), json.loads(sys.argv[4])
+unsaid = json.loads(sys.argv[5])
 folder, given, used = root + "/agent", root + "/given", 0
 os.makedirs(folder)
 
 def run(a):
     for code in a["actions"]:
+        print(code, file=open(root + "/codes", "a"))
         done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
         if done.returncode:
             raise ValueError(done.stderr[-500:])
@@ -54,7 +56,8 @@ def call(tool, a):
     if tool == "fail":
         open(root + "/fail", "w").write(a["reason"])
         return {"steps_left": steps - used}
-    answer = run({**a, "actions": []} if used == lost else a)
+    answer = run({**a, "actions": []} if used in lost else a)
+    answer = {n: None for n in answer} if used in unsaid else answer
     time.sleep(pause)
     return {"steps_left": steps - used, "files": answer}
 
@@ -133,7 +136,8 @@ if words == "use":
     say("step", n=1, title="Click it", dry=False)
     say("keys", active=True)
     assert json.loads(sys.stdin.readline())["type"] == "keys_ready"
-    said = use("click", title="Click it")["said"]
+    said = use("click", title="Click it")
+    said = said.get("said") or said["content"][0]["text"]
     ask("tools/call", name="computer_use_reset", arguments={})
     say("done", summary="It said " + said, steps=1)
 elif words == "ask":
@@ -146,6 +150,15 @@ elif words == "wait":
         pass
     say("stopped", steps=1)
     ask("tools/call", name="computer_use_reset", arguments={})
+elif words == "deaf":
+    use("click", title="Click it")
+    say("confirm", id="c1", question="Send it?", allow="Send")
+    say("step", n=1, title="Click it", dry=False)
+    import time
+    time.sleep(60)
+elif words == "dies":
+    say("keys", active=True)
+    os._exit(1)
 elif words == "cut":
     use("sleep 1.6", wait=False)
     import time
@@ -221,13 +234,13 @@ class AgentTests(unittest.TestCase):
 
     grant = True
 
-    pause, lost = 0, 0
+    pause, lost, unsaid = 0, [], []
 
     def session(self, client, steps=20):
         return client.new_session(str(self.root / "work"), [
             {"name": "computer", "command": sys.executable,
              "args": [str(self.root / "port.py"), str(self.root / "desk"), str(steps), str(self.pause),
-                      str(self.lost)]}])
+                      json.dumps(self.lost), json.dumps(self.unsaid)]}])
 
     def run_task(self, words, steps=20, **changed):
         client = self.client(**changed)
@@ -340,6 +353,42 @@ class AgentTests(unittest.TestCase):
         self.assertGreaterEqual(result["desktop"]["by_kind"]["agent"], 1)
         self.assertEqual(result["permissions"], {"asked": 1, "allowed": 0})
 
+    def test_a_bridge_deaf_to_the_stop_still_leaves_what_was_done(self):
+        client = self.client()
+        session = self.session(client)
+        (self.root / "desk/given").touch()
+        with self.assertRaises(acp.Timeout):
+            client.prompt(session, "deaf", timeout=3)
+        result = self.result()
+        self.assertEqual((result["cancelled"], result["ended"], result.get("end")), (True, False, None))
+        self.assertEqual((result["desktop"]["steps"], result["permissions"]), (1, {"asked": 1, "allowed": 1}))
+
+    def test_a_client_that_just_leaves_is_not_a_failure_of_the_product(self):
+        client = self.client(grant=False)
+        session = self.session(client)
+        (self.root / "desk/given").touch()
+        turn = threading.Thread(target=lambda: self.quietly(client, session), daemon=True)
+        turn.start()
+        time.sleep(2)
+        client.close()
+        turn.join(10)
+        result = self.result()
+        self.assertEqual((result["cancelled"], result["ended"]), (True, False))
+        self.assertIn(result.get("end"), (None, "cancelled"))
+        self.assertNotIn("bridge ended", result.get("words") or "")
+
+    @staticmethod
+    def quietly(client, session):
+        try:
+            client.prompt(session, "wait", timeout=60)
+        except Exception:
+            pass
+
+    def test_a_bridge_that_dies_as_it_is_answered_is_recorded(self):
+        turn, result = self.run_task("dies")
+        self.assertEqual((turn.text, result["ended"], result["cancelled"]),
+                         ("the bridge ended during the task", False, False))
+
     def test_a_question_nobody_answers_is_in_the_record(self):
         client = self.client()
         client._serve = lambda method, params: threading.Event().wait()
@@ -348,11 +397,35 @@ class AgentTests(unittest.TestCase):
         events = (self.root / "work/openskydive/events.jsonl").read_text()
         self.assertEqual((events.count('"event": "question"'), events.count('"event": "permission"')), (1, 0))
 
-    def test_a_step_that_did_not_run_is_not_answered_with_an_older_answer(self):
-        self.lost = 2
+    def test_a_step_that_did_not_run_is_asked_for_again(self):
+        self.lost = [2]
         turn, result = self.run_task("use")
-        self.assertEqual((turn.text, result["ended"]), ("the bridge ended during the task", False))
-        self.assertIn("the desktop gave no answer", (self.root / "work/openskydive/events.jsonl").read_text())
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]),
+                         ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1}))
+        self.assertEqual(self.driver().count("computer_use"), 2)
+
+    def test_an_action_whose_answer_was_lost_is_not_done_again(self):
+        self.unsaid = [2]
+        turn, result = self.run_task("use")
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]),
+                         ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1}))
+        self.assertEqual(self.driver().count("computer_use"), 2)
+
+    def test_a_call_that_may_have_run_says_so_and_the_next_one_runs(self):
+        for name, ran in (("lost", 1), ("unsaid", 2)):
+            with self.subTest(name=name):
+                self.setUp()
+                self.lost, self.unsaid = [], []
+                setattr(self, name, [2, 3, 4])
+                turn, result = self.run_task("use")
+                self.assertIn("not known whether it ran", turn.text)
+                self.assertEqual((result["end"], result["desktop"]["by_kind"]),
+                                 ("done", {"listing": 1, "agent": 1, "wait": 2, "reset": 1}))
+                self.assertEqual((self.driver().count("computer_use"), self.driver()[-1]), (ran, "computer_use_reset"))
+
+    def test_no_word_of_the_agents_is_on_a_command_line_in_the_desktop(self):
+        self.run_task("use")
+        self.assertNotIn("click", (self.root / "desk/codes").read_text())
 
     def test_a_slow_start_ends_in_time_and_names_its_stage(self):
         text = (self.root / "entry/agent.py").read_text()

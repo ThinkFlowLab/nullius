@@ -111,7 +111,7 @@ class Trial:
         self.out = os.path.join(cwd, "openskydive")
         os.makedirs(self.out, exist_ok=True)
         self.lock, self.saving = threading.Lock(), threading.Lock()
-        self.stage = "reading the installed runtime"
+        self.stage, self.closing = "reading the installed runtime", False
         self.bridge = self.port = self.desk = None
         self.events = queue.Queue()
         self.questions = 0
@@ -126,19 +126,19 @@ class Trial:
             self._open(self.servers)
         except Exception as error:
             why = f"{self.stage}: {type(error).__name__}: {error}"[:2000]
-            self.record["why"] = why
-            self.save()
+            self.save(why=why)
             raise NotStarted(why) from error
 
     def note(self, event, **fields):
         with self.lock, open(os.path.join(self.out, "events.jsonl"), "a", encoding="utf-8") as log:
             log.write(json.dumps({"t": round(time.time(), 3), "event": event, **fields}, ensure_ascii=False) + "\n")
 
-    def save(self):
+    def save(self, **fields):
         with self.saving:
+            self.record.update(fields)
             if self.desk is not None:
                 self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left,
-                                          "by_kind": dict(self.desk.kinds),
+                                          "by_kind": dict(self.desk.kinds), "in_flight": self.desk.in_flight,
                                           "slowest_step_seconds": self.desk.slowest}
             self.record["permissions"] = {"asked": len(self.asked), "allowed": sum(a["allowed"] for a in self.asked)}
             path = os.path.join(self.out, "result.json")
@@ -174,9 +174,7 @@ class Trial:
         self.stage = "starting the bridge and its driver"
         self._bridge(install, variables)
         self.port.until = None
-        self.record["started"] = True
-        self.record["start_seconds"] = round(time.monotonic() - self.began, 1)
-        self.save()
+        self.save(started=True, start_seconds=round(time.monotonic() - self.began, 1))
 
     def _desktop(self, install, built, root):
         packed = built["desktop"]
@@ -273,14 +271,15 @@ class Trial:
     def run(self, text):
         self.desk.given.set()
         self.note("task")
-        self.record["model"] = None
+        self.save(model=None)
         self.tell_or_note("start", text=text, mode="act")
         shown, last = 0, None
         while last is None:
             event = self.events.get()
             kind = event["type"]
             if kind == "gone":
-                last = {"type": "failed", "reason": "the bridge ended during the task", "gone": True}
+                last = ({"type": "cancelled", "gone": True} if self.closing or self.record["cancelled"] else
+                        {"type": "failed", "reason": "the bridge ended during the task", "gone": True})
             elif event.get("task") != TASK:
                 continue
             elif kind in ENDS:
@@ -292,7 +291,7 @@ class Trial:
             elif kind == "hands" and event.get("state") == "busy":
                 self.tell_or_note("hands_ready", agreement=event["agreement"], ok=True)
             elif kind == "task_model":
-                self.record["model"] = {"name": event.get("model"), "live": event.get("brain")}
+                self.save(model={"name": event.get("model"), "live": event.get("brain")})
             elif kind == "step":
                 shown += 1
                 self.agent.update({"sessionUpdate": "tool_call", "toolCallId": f"step-{shown}", "title": event["title"],
@@ -317,13 +316,11 @@ class Trial:
     def _ended(self, last, shown):
         impossible = last["type"] == "failed" and last.get("impossible") is True
         words = last.get("summary") if last["type"] == "done" else last.get("reason") or ""
-        self.record.update(ended=not last.get("gone"), end=last["type"], words=words,
-                           shown_steps=last.get("steps", shown), impossible=impossible,
-                           seconds=round(time.monotonic() - self.began, 1))
         out_of_calls = last["type"] == "failed" and ITERATIONS.search(words)
-        self.record["limit_reached"] = ("desktop_steps" if self.desk.left == 0 else
-                                        "agent_iterations" if out_of_calls else None)
-        self.save()
+        self.save(ended=not last.get("gone"), end=last["type"], words=words, shown_steps=last.get("steps", shown),
+                  impossible=impossible, seconds=round(time.monotonic() - self.began, 1),
+                  limit_reached=("desktop_steps" if self.desk.left == 0 else
+                                 "agent_iterations" if out_of_calls else None))
         return impossible, words
 
     def _settle(self):
@@ -334,8 +331,7 @@ class Trial:
                 seen, since = self.desk.steps, time.monotonic()
 
     def stop(self):
-        self.record["cancelled"] = True
-        self.save()
+        self.save(cancelled=True)
         if self.bridge is not None and self.bridge.poll() is None:
             try:
                 self.tell("stop", task=TASK)
@@ -343,6 +339,9 @@ class Trial:
                 pass
 
     def close(self):
+        if self.record["started"] and "end" not in self.record and not self.closing:
+            self.closing = True
+            self.save(cancelled=True)
         if self.bridge is not None:
             try:
                 self.bridge.stdin.close()

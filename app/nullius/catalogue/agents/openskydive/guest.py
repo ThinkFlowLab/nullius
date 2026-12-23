@@ -34,6 +34,7 @@ number = 1
 while server.poll() is None:
     path = os.path.join(folder, f"in-{number}")
     if not os.path.exists(path):
+        number += os.path.exists(os.path.join(folder, f"in-{number + 1}")) and not os.path.exists(path)
         time.sleep(0.01)
         continue
     with open(path, "rb") as source:
