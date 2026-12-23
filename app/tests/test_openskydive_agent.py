@@ -119,6 +119,8 @@ ask("initialize")
 print(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}), file=driver.stdin, flush=True)
 start = json.loads(sys.stdin.readline())
 words = start["text"].split("\\n")[0]
+logged = ["INFO llm: " + "e" * 400000, "ERROR llm: " + "f" * 5000, "INFO session: ready"]
+print(*logged, sep="\\n", file=sys.stderr, flush=True)
 say("task_model", model="openrouter/m", brain=False)
 if words == "use":
     assert ask("tools/list") == {"tools": ["listed"]}
@@ -251,6 +253,15 @@ class AgentTests(unittest.TestCase):
         self.run_task("use", HTTP_PROXY="http://proxy:1", NO_PROXY="relay")
         given = json.loads((self.root / "home/bridge.json").read_text())
         self.assertEqual((given["NO_PROXY"], given["no_proxy"]), ("relay,127.0.0.1,localhost", "127.0.0.1,localhost"))
+
+    def test_the_log_leaves_out_the_bodies_of_model_events_alone(self):
+        self.run_task("use")
+        lines = (self.root / "work/openskydive/bridge.log").read_text().splitlines()
+        event = next(line for line in lines if line.startswith("INFO llm: "))
+        self.assertLess(len(event), 400)
+        self.assertIn("bytes left out", event)
+        self.assertIn("ERROR llm: " + "f" * 5000, lines)
+        self.assertIn("INFO session: ready", lines)
 
     def test_a_question_is_put_to_the_client_and_its_answer_is_recorded(self):
         for self.grant in (True, False):

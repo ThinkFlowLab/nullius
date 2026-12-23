@@ -21,6 +21,7 @@ from port import Port, PortError  # noqa: E402
 
 START_SECONDS = 170.0
 QUIET_SECONDS = 20.0
+MODEL_EVENT, MODEL_EVENT_KEPT = b"INFO llm: ", 300
 TASK = "t1"
 ENDS = ("done", "failed", "stopped")
 READY = {"keys": "keys_ready", "pointer": "pointer_ready"}
@@ -190,9 +191,11 @@ class Trial:
             kept[name] = ",".join(filter(None, (kept.get(name), "127.0.0.1", "localhost")))
         self.bridge = subprocess.Popen(
             [f"{install}/.venv/bin/python", "-m", "openskydive_bridge"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=self.log, cwd=self.private,
+            stderr=subprocess.PIPE, cwd=self.private,
             env={**kept, **variables, "OPENSKYDIVE_DRIVER_PYTHON": python,
                  "OPENSKYDIVE_RUN_LOGS": os.path.join(self.out, "runs")})
+        self.logging = threading.Thread(target=self._keep_log, args=(self.bridge.stderr,), daemon=True)
+        self.logging.start()
         threading.Thread(target=self._read, daemon=True).start()
         while not self.desk.ready.wait(0.2):
             if self.bridge.poll() is not None:
@@ -201,6 +204,16 @@ class Trial:
                 raise NotStarted(self.desk.failed)
             if time.monotonic() - self.began > START_SECONDS:
                 raise NotStarted(f"the agent was not ready in {START_SECONDS:g} s")
+
+    def _keep_log(self, lines):
+        for line in lines:
+            if line.startswith(MODEL_EVENT) and len(line) > MODEL_EVENT_KEPT:
+                left = len(line) - MODEL_EVENT_KEPT
+                line = line[:MODEL_EVENT_KEPT] + b" ... %d bytes left out: the run keeps each exchange\n" % left
+            try:
+                os.write(self.log.fileno(), line)
+            except OSError:
+                pass
 
     def _read(self):
         for line in self.bridge.stdout:
@@ -306,6 +319,7 @@ class Trial:
                 self.bridge.wait(timeout=8)
             except (OSError, subprocess.TimeoutExpired):
                 self.bridge.kill()
+            self.logging.join(timeout=5)
         if self.port is not None:
             self.port.close()
         shutil.rmtree(self.private, ignore_errors=True)
