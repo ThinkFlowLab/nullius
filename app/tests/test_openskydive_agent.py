@@ -1,0 +1,317 @@
+import hashlib
+import json
+import os
+import shutil
+import socket
+import sys
+import tarfile
+import tempfile
+import textwrap
+import threading
+import unittest
+import urllib.parse
+from pathlib import Path
+
+from nullius.standard.protocols import acp
+
+ENTRY = Path(__file__).resolve().parents[1] / "nullius/catalogue/agents/openskydive"
+sys.path.insert(0, str(ENTRY))
+
+import agent  # noqa: E402
+
+PORT = """
+import base64, json, os, subprocess, sys
+root, steps = sys.argv[1], int(sys.argv[2])
+folder, given, used = root + "/agent", root + "/given", 0
+os.makedirs(folder)
+
+def run(a):
+    for code in a["actions"]:
+        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        if done.returncode:
+            raise ValueError(done.stderr[-500:])
+    return {n: base64.b64encode(open(n, "rb").read()).decode() if os.path.exists(n) else None for n in a["files"]}
+
+def call(tool, a):
+    global used
+    if tool == "info":
+        return {"steps": steps, "steps_left": steps - used, "pause": 0.0, "folder": folder}
+    if tool in ("upload", "prepare") and os.path.exists(given):
+        raise ValueError("the task has been given: " + tool)
+    if tool == "upload":
+        if "data" not in a:
+            raise ValueError("not held")
+        with open(folder + "/" + a["path"], "ab" if a.get("append") else "wb") as f:
+            f.write(base64.b64decode(a["data"]))
+        return {"size": os.path.getsize(folder + "/" + a["path"])}
+    if tool == "prepare":
+        return {"files": run(a)}
+    if used >= steps:
+        raise ValueError("the steps are used up")
+    used += 1
+    if tool == "fail":
+        open(root + "/fail", "w").write(a["reason"])
+        return {"steps_left": steps - used}
+    return {"steps_left": steps - used, "files": run(a)}
+
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    result = {}
+    if m["method"] == "tools/call":
+        try:
+            result = {"content": [{"type": "text", "text": json.dumps(call(m["params"]["name"], m["params"]["arguments"]))}]}
+        except Exception as e:
+            result = {"content": [{"type": "text", "text": str(e)}], "isError": True}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
+"""
+
+DRIVER = """
+import json, os, sys, time
+log = open(sys.argv[1], "a", buffering=1)
+log.write(json.dumps({"args": sys.argv[2:], "prestart": os.environ.get("COMPUTER_USE_PRESTART_WORKER")}) + "\\n")
+for line in sys.stdin:
+    m = json.loads(line)
+    log.write(json.dumps(m.get("params", {}).get("name") or m["method"]) + "\\n")
+    if "id" not in m:
+        continue
+    code = str(m.get("params", {}).get("arguments", {}).get("code"))
+    if code == "die":
+        sys.exit(3)
+    time.sleep(float(code[6:]) if code.startswith("sleep ") else 0)
+    result = {"tools": ["listed"]} if m["method"] == "tools/list" else {"said": code}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
+"""
+
+BRIDGE = """
+import json, os, subprocess, sys
+assert sys.argv[1:] == ["-m", "openskydive_bridge"], sys.argv
+state = {k: v for k, v in os.environ.items() if k.startswith(("OPEN", "OSD_", "GEMINI", "DISPLAY"))}
+json.dump(state, open(os.environ["HOME"] + "/bridge.json", "w"))
+if os.environ["OPENSKYDIVE_MODEL"] == "broken":
+    sys.exit(4)
+python = os.environ["OPENSKYDIVE_DRIVER_PYTHON"]
+assert subprocess.run([python, "-c", "print(6 * 7)"], capture_output=True, text=True).stdout == "42\\n"
+assert subprocess.run([python, "-c", "raise SystemExit(5)"]).returncode == 5
+driver = subprocess.Popen([python, "-m", "computer_use_mcp", "--allow-global-input"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, env={**os.environ, "COMPUTER_USE_PRESTART_WORKER": "1"})
+number = 0
+
+def ask(method, wait=True, **params):
+    global number
+    number += 1
+    print(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}), file=driver.stdin, flush=True)
+    return json.loads(driver.stdout.readline())["result"] if wait else None
+
+def use(code, wait=True, **more):
+    return ask("tools/call", wait, name="computer_use", arguments={"code": code, **more})
+
+def say(kind, **fields):
+    print(json.dumps({"dir": "event", "type": kind, "task": "t1", **fields}), flush=True)
+
+ask("initialize")
+print(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}), file=driver.stdin, flush=True)
+start = json.loads(sys.stdin.readline())
+words = start["text"].split("\\n")[0]
+say("task_model", model="openrouter/m", brain=False)
+if words == "use":
+    assert ask("tools/list") == {"tools": ["listed"]}
+    use("apps", title="List the apps")
+    say("step", n=1, title="Click it", dry=False)
+    say("keys", active=True)
+    assert json.loads(sys.stdin.readline())["type"] == "keys_ready"
+    said = use("click", title="Click it")["said"]
+    ask("tools/call", name="computer_use_reset", arguments={})
+    say("done", summary="It said " + said, steps=1)
+elif words == "ask":
+    say("confirm", id="c1", question="Send it?", allow="Send")
+    say("done", summary=json.dumps(json.loads(sys.stdin.readline())["allow"]), steps=0)
+elif words == "cut":
+    use("sleep 1.6", wait=False)
+    import time
+    time.sleep(0.6)
+    ask("tools/call", False, name="computer_use_reset", arguments={})
+    driver.stdout.readline()
+    driver.stdout.readline()
+    say("done", summary="cut", steps=1)
+elif words == "impossible":
+    say("failed", reason="No such device", detail="nothing changed", impossible=True)
+elif words == "iterations":
+    say("failed", reason="Max iterations reached without completion", detail="nothing changed")
+elif words == "gone":
+    sys.exit(0)
+elif words == "driver":
+    use("die", wait=False)
+    say("failed", reason="driver: " + repr(driver.stdout.readline()), detail="nothing changed")
+sys.stdin.read()
+"""
+
+IDENTITY = """
+def check(install, theirs):
+    if theirs != {"driver": "same"}:
+        raise ValueError("the desktop's driver differs")
+"""
+
+
+class AgentTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
+        for name in ("home", "work", "desk", "entry/runtime", "install/runtime", "install/.venv/bin", "runtime"):
+            (self.root / name).mkdir(parents=True)
+        for name in ("agent.py", "desk.py", "driver.py", "guest.py", "port.py"):
+            shutil.copy(ENTRY / name, self.root / "entry" / name)
+        for name, text in {"port.py": PORT, "driver.py": DRIVER, "bridge.py": BRIDGE, "entry/runtime/identity.py": IDENTITY}.items():
+            (self.root / name).write_text(textwrap.dedent(text))
+        self.program("install/.venv/bin/python", f'exec {sys.executable} "{self.root}/bridge.py" "$@"')
+        self.program("runtime/python", f'exec {sys.executable} "$@"')
+        self.program("runtime/computer-use-mcp", f'exec {sys.executable} "{self.root}/driver.py" "{self.root}/driver.jsonl" "$@"')
+        self.program("runtime/setup", "true")
+        self.pack({"driver": "same"})
+
+    def program(self, name, text):
+        (self.root / name).write_text(f"#!/bin/sh\n{text}\n")
+        (self.root / name).chmod(0o755)
+
+    def pack(self, runtime):
+        (self.root / "runtime/runtime.json").write_text(json.dumps(runtime))
+        packed = self.root / "install/runtime/desktop.tar.gz"
+        with tarfile.open(packed, "w:gz") as archive:
+            for path in (self.root / "runtime").iterdir():
+                archive.add(path, path.name)
+        digest = hashlib.sha256(packed.read_bytes()).hexdigest()
+        (self.root / "install/runtime/manifest.json").write_text(json.dumps({
+            "openskydive": {"commit": "c0"}, "driver": {"id": "d0"}, "desktop": {"file": packed.name, "sha256": digest}}))
+
+    def client(self, **changed):
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.root / "home"), "DISPLAY": ":99", "PYTHONDONTWRITEBYTECODE": "1",
+               "OSD_INSTALL": str(self.root / "install"), "OSD_STREAMING": "cascaded", "OSD_AGENT": "jiuwen",
+               "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1", "OSD_KEY": "k", **changed}
+        client = acp.Client([sys.executable, str(self.root / "entry/agent.py")], env, str(self.root / "agent.log"),
+                            cwd=str(self.root / "work"), grant=self.grant).start()
+        self.addCleanup(client.close)
+        return client
+
+    grant = True
+
+    def session(self, client, steps=20):
+        return client.new_session(str(self.root / "work"), [
+            {"name": "computer", "command": sys.executable, "args": [str(self.root / "port.py"), str(self.root / "desk"), str(steps)]}])
+
+    def run_task(self, words, steps=20, **changed):
+        client = self.client(**changed)
+        session = self.session(client, steps)
+        (self.root / "desk/given").touch()
+        turn = client.prompt(session, words + "\n\nThe password is x.", timeout=60)
+        return turn, self.result()
+
+    def result(self):
+        return json.loads((self.root / "work/openskydive/result.json").read_text())
+
+    def driver(self):
+        return [json.loads(line) for line in (self.root / "driver.jsonl").read_text().splitlines()]
+
+    def test_the_product_bridge_works_on_the_desktop_through_counted_steps(self):
+        turn, result = self.run_task("use")
+        self.assertEqual((turn.text, turn.stop), ("It said click", "end_turn"))
+        self.assertEqual(result["desktop"]["by_kind"], {"listing": 1, "agent": 1, "reset": 1})
+        self.assertEqual((result["desktop"]["steps"], result["desktop"]["steps_left"]), (3, 17))
+        self.assertEqual((result["started"], result["ended"], result["end"], result["limit_reached"]), (True, True, "done", None))
+        self.assertEqual((result["product"], result["model"]["name"]), ({"commit": "c0", "driver": {"id": "d0"}}, "openrouter/m"))
+        self.assertEqual(self.driver(), [{"args": ["--allow-global-input"], "prestart": "1"}, "initialize",
+                                         "notifications/initialized", "tools/list", "computer_use", "computer_use",
+                                         "computer_use_reset"])
+        self.assertFalse((self.root / "desk/fail").exists())
+
+    def test_the_bridge_gets_the_products_settings_and_none_of_this_machines_desktop(self):
+        self.run_task("use")
+        given = json.loads((self.root / "home/bridge.json").read_text())
+        self.assertEqual({k: v for k, v in given.items() if k not in ("OPENSKYDIVE_DRIVER_PYTHON", "OPENSKYDIVE_RUN_LOGS")}, {
+            "OPENSKYDIVE_AGENT": "jiuwen", "OPENSKYDIVE_PROVIDER": "openrouter", "OPENSKYDIVE_MODEL": "m",
+            "OPENSKYDIVE_GATEWAY_URL": "http://127.0.0.1:9/u/v1", "OPENROUTER_API_KEY": "k"})
+
+    def test_a_question_is_put_to_the_client_and_its_answer_is_recorded(self):
+        for self.grant in (True, False):
+            with self.subTest(grant=self.grant):
+                self.setUp()
+                turn, result = self.run_task("ask")
+                self.assertEqual(turn.text, "true" if self.grant else "false")
+                self.assertEqual(result["permissions"], {"asked": 1, "allowed": int(self.grant)})
+                self.assertIn("Send it?", [e["update"].get("toolCall", {}).get("title") for e in turn.events])
+
+    def test_only_the_products_own_sign_reports_a_task_as_infeasible(self):
+        turn, result = self.run_task("impossible")
+        self.assertEqual((self.root / "desk/fail").read_text(), "No such device")
+        self.assertEqual((turn.text, result["impossible"], result["end"]), ("No such device", True, "failed"))
+        self.setUp()
+        turn, result = self.run_task("iterations")
+        self.assertFalse((self.root / "desk/fail").exists())
+        self.assertEqual((result["impossible"], result["limit_reached"]), (False, "agent_iterations"))
+
+    def test_used_up_steps_are_told_apart(self):
+        turn, result = self.run_task("driver", steps=1)
+        self.assertEqual((result["limit_reached"], result["end"]), ("desktop_steps", "failed"))
+
+    def test_a_driver_that_ends_is_seen_by_the_bridge(self):
+        turn, result = self.run_task("driver")
+        self.assertEqual((turn.text, result["ended"]), ("driver: ''", True))
+
+    def test_a_bridge_that_ends_during_the_task_is_recorded(self):
+        turn, result = self.run_task("gone")
+        self.assertEqual((result["started"], result["ended"], result["end"]), (True, False, "failed"))
+
+    def test_a_call_the_product_gave_up_is_not_waited_for(self):
+        text = (self.root / "entry/desk.py").read_text()
+        (self.root / "entry/desk.py").write_text(text.replace("WAIT_SECONDS = 16.0", "WAIT_SECONDS = 1.0"))
+        turn, result = self.run_task("cut")
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]), ("cut", {"agent": 1, "reset": 1}))
+        events = [json.loads(line) for line in (self.root / "work/openskydive/events.jsonl").read_text().splitlines()]
+        self.assertEqual([e["cut"] for e in events if e["event"] == "exchange"], [False, True, False])
+
+    def test_what_fails_before_the_task_opens_no_session_and_says_why(self):
+        for changed, runtime, why in (({"OSD_MODEL": "broken"}, "same", "the bridge ended with 4"),
+                                      ({}, "other", "the desktop's driver differs"),
+                                      ({"OSD_STREAMING": "end-to-end"}, "same", "no live route")):
+            with self.subTest(why=why):
+                self.setUp()
+                self.pack({"driver": runtime})
+                with self.assertRaisesRegex(acp.AgentFailed, why):
+                    self.session(self.client(**changed))
+                self.assertEqual((self.result()["started"], why in self.result()["why"]), (False, True))
+
+    def test_a_relay_elsewhere_is_reached_through_loopback(self):
+        server = socket.create_server(("127.0.0.1", 0))
+        name = socket.gethostname()
+        try:
+            socket.getaddrinfo(name, 1)
+        except OSError:
+            self.skipTest("this machine's own name has no address")
+        url = agent.through_loopback(f"http://{name}:{server.getsockname()[1]}/u/v1")
+        self.assertRegex(url, r"^http://127\.0\.0\.1:\d+/u/v1$")
+        for kept in ("http://127.0.0.1:1/v1", "https://relay.example/v1", "ws://localhost:3/u"):
+            self.assertEqual(agent.through_loopback(kept), kept)
+
+    def test_the_way_through_loopback_passes_both_directions(self):
+        server = socket.create_server(("127.0.0.1", 0))
+
+        def echo():
+            near, _ = server.accept()
+            with near:
+                near.sendall(near.recv(100).upper())
+
+        threading.Thread(target=echo, daemon=True).start()
+        parts = urllib.parse.urlsplit(agent.through_loopback(f"http://127.1:{server.getsockname()[1]}/v1"))
+        with socket.create_connection((parts.hostname, parts.port), timeout=10) as client:
+            client.sendall(b"hello")
+            self.assertEqual(client.recv(100), b"HELLO")
+
+    def test_the_entry_offers_the_computer_port_alone(self):
+        entry = json.loads((ENTRY / "agent.json").read_text())
+        version = entry["versions"][entry["default"]]
+        self.assertRegex(version["upstream"]["tested"], r"^[0-9a-f]{40}$")
+        self.assertNotIn("agent.computer/v1", version["lacks"]["acp"])
+
+
+if __name__ == "__main__":
+    unittest.main()

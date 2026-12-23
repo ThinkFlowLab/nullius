@@ -1,0 +1,97 @@
+{
+  "schema": "nullius.agent/v1",
+  "key": "openskydive",
+  "label": "openSkydive",
+  "company": "ThinkFlowLab",
+  "summary": "openSkydive's desktop agent, started by its own bridge on a written task.",
+  "start": {
+    "acp": [
+      "{install}/.venv/bin/python",
+      "{here}/agent.py"
+    ]
+  },
+  "env": {
+    "OSD_INSTALL": "{install}",
+    "PYTHONDONTWRITEBYTECODE": "1"
+  },
+  "model": {
+    "apis": [
+      "chat"
+    ],
+    "env": {
+      "OSD_BASE_URL": "{base_url}",
+      "OSD_KEY": "{key}",
+      "OSD_MODEL": "{model}",
+      "OSD_STREAMING": "{opt_streaming}",
+      "OSD_AGENT": "{opt_agent}",
+      "OSD_PROVIDER": "{opt_model_settings}"
+    }
+  },
+  "options": {
+    "streaming": {
+      "label": "Streaming",
+      "summary": "How the product joins speech and desktop control: `cascaded` gives the task to a separate task model.",
+      "values": [
+        "cascaded"
+      ],
+      "default": "cascaded",
+      "names": {
+        "cascaded": "Cascaded"
+      }
+    },
+    "agent": {
+      "label": "Agent",
+      "summary": "Which of the product's agents runs: `jiuwen`, its default, or `classic`.",
+      "values": [
+        "jiuwen",
+        "classic"
+      ],
+      "default": "jiuwen",
+      "names": {
+        "jiuwen": "Jiuwen",
+        "classic": "Classic"
+      }
+    },
+    "model_settings": {
+      "label": "Model settings",
+      "summary": "The product's settings for the model's server: `openrouter`, its default provider, or `custom` for another OpenAI-compatible server.",
+      "values": [
+        "openrouter",
+        "custom"
+      ],
+      "default": "openrouter",
+      "names": {
+        "openrouter": "OpenRouter",
+        "custom": "Custom server"
+      }
+    }
+  },
+  "default": "d44f596",
+  "versions": {
+    "d44f596": {
+      "lacks": {
+        "acp": [
+          "agent.task/v1",
+          "agent.workspace/v1",
+          "agent.tools/v1",
+          "agent.conversation/v1",
+          "agent.search/v1",
+          "agent.browser/v1"
+        ]
+      },
+      "upstream": {
+        "repository": "https://github.com/ThinkFlowLab/openSkydive",
+        "tested": "d44f5964fb3669ac573689de38ac2d5336d720ea",
+        "tested_date": "2026-12-23",
+        "license": "Apache-2.0"
+      },
+      "install": {
+        "python": "3.12",
+        "project": "bridge",
+        "extras": [
+          "live"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,348 @@
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.parse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, "runtime")]
+
+from desk import Desk  # noqa: E402
+from port import Port, PortError  # noqa: E402
+
+START_SECONDS = 170.0
+QUIET_SECONDS = 20.0
+TASK = "t1"
+ENDS = ("done", "failed", "stopped")
+READY = {"keys": "keys_ready", "pointer": "pointer_ready"}
+ITERATIONS = re.compile(r"\bmax(?:imum)?[ _]iterations\b", re.I)
+UNPACK = ("import os, sys, tarfile\n"
+          "t = tarfile.open(sys.argv[1])\n"
+          "t.extractall(sys.argv[2], **({'filter': 'fully_trusted'} if hasattr(tarfile, 'fully_trusted_filter') else {}))\n"
+          "t.close()\nos.remove(sys.argv[1])")
+
+
+class NotStarted(Exception):
+    pass
+
+
+def through_loopback(url):
+    parts = urllib.parse.urlsplit(url)
+    if parts.hostname in ("127.0.0.1", "localhost", "::1") or parts.scheme in ("https", "wss"):
+        return url
+    target = (parts.hostname, parts.port or 80)
+    listener = socket.create_server(("127.0.0.1", 0))
+
+    def copy(source, sink):
+        try:
+            while data := source.recv(65536):
+                sink.sendall(data)
+        except OSError:
+            pass
+        for end in (source, sink):
+            try:
+                end.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def serve():
+        while True:
+            near, _ = listener.accept()
+            try:
+                far = socket.create_connection(target, timeout=30)
+                far.settimeout(None)
+            except OSError:
+                near.close()
+                continue
+            for pair in ((near, far), (far, near)):
+                threading.Thread(target=copy, args=pair, daemon=True).start()
+
+    threading.Thread(target=serve, daemon=True).start()
+    return urllib.parse.urlunsplit(parts._replace(netloc=f"127.0.0.1:{listener.getsockname()[1]}"))
+
+
+def settings(given):
+    streaming, name, model = given["OSD_STREAMING"], given["OSD_AGENT"], given["OSD_MODEL"]
+    chosen = {"OPENSKYDIVE_AGENT": name}
+    if streaming == "end-to-end":
+        if name != "jiuwen":
+            raise NotStarted("the shared live session runs with the jiuwen agent only")
+        if not given.get("OSD_LIVE_URL"):
+            raise NotStarted("this Nullius has no live route for the model")
+        return {**chosen, "OPENSKYDIVE_BRAIN": "gemini-live", "OPENSKYDIVE_LIVE_MODEL": model,
+                "OPENSKYDIVE_GEMINI_URL": through_loopback(given["OSD_LIVE_URL"]), "GEMINI_API_KEY": given["OSD_KEY"]}
+    base = through_loopback(given["OSD_BASE_URL"])
+    if given["OSD_PROVIDER"] == "custom":
+        return {**chosen, "OPENSKYDIVE_PROVIDER": "custom", "OPENSKYDIVE_MODEL": model, "OPENSKYDIVE_API_BASE": base,
+                "OPENSKYDIVE_API_KEY": given["OSD_KEY"]}
+    return {**chosen, "OPENSKYDIVE_PROVIDER": "openrouter", "OPENSKYDIVE_MODEL": model, "OPENSKYDIVE_GATEWAY_URL": base,
+            "OPENROUTER_API_KEY": given["OSD_KEY"]}
+
+
+class Trial:
+    def __init__(self, agent, cwd, servers):
+        self.agent, self.began = agent, time.monotonic()
+        self.out = os.path.join(cwd, "openskydive")
+        os.makedirs(self.out, exist_ok=True)
+        self.lock = threading.Lock()
+        self.bridge = self.port = self.desk = None
+        self.events = queue.Queue()
+        self.questions = 0
+        self.asked = []
+        self.record = {"schema": "nullius.openskydive/v1", "started": False, "ended": False, "adjustments": []}
+        self.private = tempfile.mkdtemp(prefix="osd-")
+        try:
+            self._open(servers)
+        except Exception as error:
+            self.record["why"] = f"{type(error).__name__}: {error}"[:2000]
+            self.save()
+            self.close()
+            raise
+
+    def note(self, event, **fields):
+        with self.lock, open(os.path.join(self.out, "events.jsonl"), "a", encoding="utf-8") as log:
+            log.write(json.dumps({"t": round(time.time(), 3), "event": event, **fields}, ensure_ascii=False) + "\n")
+
+    def save(self):
+        if self.desk is not None:
+            self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left, "by_kind": self.desk.kinds,
+                                      "slowest_step_seconds": self.desk.slowest}
+        self.record["permissions"] = {"asked": len(self.asked), "allowed": sum(a["allowed"] for a in self.asked)}
+        path = os.path.join(self.out, "result.json")
+        with open(path + ".part", "w", encoding="utf-8") as result:
+            json.dump(self.record, result, ensure_ascii=False, indent=1)
+        os.replace(path + ".part", path)
+
+    def _open(self, servers):
+        given = os.environ
+        install = given["OSD_INSTALL"]
+        server = next((s for s in servers if s.get("name") == "computer"), None)
+        if server is None:
+            raise NotStarted("the session has no computer port")
+        variables = settings(given)
+        with open(os.path.join(install, "runtime", "manifest.json"), encoding="utf-8") as manifest:
+            built = json.load(manifest)
+        self.log = open(os.path.join(self.out, "bridge.log"), "ab")
+        self.port = Port(server, self.log)
+        root = f"{self.port.about['folder']}/runtime"
+        self.desk = Desk(self.port, root, self.note)
+        self.record["product"] = {"commit": built["openskydive"]["commit"], "driver": built["driver"]}
+        self.record["asked"] = {"streaming": given["OSD_STREAMING"], "agent": given["OSD_AGENT"],
+                                "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"]}
+        self.record["limits"] = {"desktop_steps": self.port.about.get("steps"), "pause_seconds": self.port.about.get("pause")}
+        self._desktop(install, built, root)
+        self._bridge(install, variables)
+        self.record["started"] = True
+        self.record["start_seconds"] = round(time.monotonic() - self.began, 1)
+        self.save()
+
+    def _desktop(self, install, built, root):
+        packed = built["desktop"]
+        self.port.upload(os.path.join(HERE, "guest.py"), "guest.py")
+        self.port.upload(os.path.join(install, "runtime", packed["file"]), "runtime.tar", packed["sha256"])
+        self.note("uploaded", seconds=round(time.monotonic() - self.began, 1))
+        for command in (["python3", "-c", UNPACK, f"{self.port.about['folder']}/runtime.tar", root], [f"{root}/setup"]):
+            said = self.desk.run(command)
+            if said["code"] != 0:
+                raise NotStarted(f"{command[0]} failed in the desktop: {(said['err'] or said['out'])[-600:]}")
+        said = self.desk.run(["cat", f"{root}/runtime.json"])
+        from identity import check
+
+        check(install, json.loads(said["out"]))
+        self.note("desktop_ready", seconds=round(time.monotonic() - self.began, 1))
+
+    def _bridge(self, install, variables):
+        door = os.path.join(self.private, "driver")
+        self.listener = self.desk.listen(door)
+        python = os.path.join(self.private, "python")
+        with open(python, "w", encoding="utf-8") as script:
+            script.write(f'#!/bin/sh\nexec "{sys.executable}" -I "{HERE}/driver.py" "{door}" "$@"\n')
+        os.chmod(python, 0o700)
+        kept = {k: v for k, v in os.environ.items() if not k.startswith("OSD_") and k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+        self.bridge = subprocess.Popen(
+            [f"{install}/.venv/bin/python", "-m", "openskydive_bridge"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=self.log, cwd=self.private,
+            env={**kept, **variables, "OPENSKYDIVE_DRIVER_PYTHON": python,
+                 "OPENSKYDIVE_RUN_LOGS": os.path.join(self.out, "runs")})
+        threading.Thread(target=self._read, daemon=True).start()
+        while not self.desk.ready.wait(0.2):
+            if self.bridge.poll() is not None:
+                raise NotStarted(f"the bridge ended with {self.bridge.returncode} before the task")
+            if self.desk.failed:
+                raise NotStarted(self.desk.failed)
+            if time.monotonic() - self.began > START_SECONDS:
+                raise NotStarted(f"the agent was not ready in {START_SECONDS:g} s")
+
+    def _read(self):
+        for line in self.bridge.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("dir") == "event":
+                self.events.put(event)
+        self.events.put({"type": "gone"})
+
+    def tell(self, kind, **fields):
+        self.bridge.stdin.write((json.dumps({"dir": "command", "type": kind, **fields}, ensure_ascii=False) + "\n").encode())
+        self.bridge.stdin.flush()
+
+    def ask(self, event):
+        self.questions += 1
+        call = {"toolCallId": f"question-{self.questions}", "title": event.get("question") or "", "status": "pending"}
+        options = [{"optionId": "yes", "name": event.get("allow") or "Allow", "kind": "allow_once"},
+                   {"optionId": "no", "name": "Skip", "kind": "reject_once"}]
+        outcome = (self.agent.request("session/request_permission", {
+            "sessionId": self.agent.session, "toolCall": call, "options": options}) or {}).get("outcome") or {}
+        allowed = outcome.get("outcome") == "selected" and outcome.get("optionId") == "yes"
+        self.asked.append({"allowed": allowed})
+        self.note("permission", question=event.get("question"), allowed=allowed)
+        self.tell("answer", task=TASK, id=event["id"], allow=allowed)
+
+    def run(self, text):
+        self.desk.given.set()
+        self.note("task")
+        self.record["model"] = None
+        self.tell("start", task=TASK, text=text, mode="act")
+        shown, last = 0, None
+        while last is None:
+            event = self.events.get()
+            kind = event["type"]
+            if kind == "gone":
+                last = {"type": "failed", "reason": "the bridge ended during the task", "gone": True}
+            elif event.get("task") != TASK:
+                continue
+            elif kind in ENDS:
+                last = event
+            elif kind == "confirm":
+                threading.Thread(target=self.ask, args=(event,), daemon=True).start()
+            elif kind in READY and event.get("active"):
+                self.tell(READY[kind], task=TASK)
+            elif kind == "hands" and event.get("state") == "busy":
+                self.tell("hands_ready", task=TASK, agreement=event["agreement"], ok=True)
+            elif kind == "task_model":
+                self.record["model"] = {"name": event.get("model"), "live": event.get("brain")}
+            elif kind == "step":
+                shown += 1
+                self.agent.update({"sessionUpdate": "tool_call", "toolCallId": f"step-{shown}", "title": event["title"],
+                                   "kind": "execute", "status": "completed"})
+            elif kind == "paused":
+                self.note("paused", reason=event.get("reason"))
+        self._settle()
+        impossible = last["type"] == "failed" and last.get("impossible") is True
+        words = last.get("summary") if last["type"] == "done" else last.get("reason") or ""
+        self.record.update(ended=not last.get("gone"), end=last["type"], words=words, shown_steps=last.get("steps", shown),
+                           impossible=impossible, seconds=round(time.monotonic() - self.began, 1))
+        self.record["limit_reached"] = ("desktop_steps" if self.desk.left == 0 else
+                                        "agent_iterations" if last["type"] == "failed" and ITERATIONS.search(words) else None)
+        self.save()
+        if impossible:
+            try:
+                self.port.call("fail", {"reason": words[:2000]})
+                self.note("fail_sent")
+            except PortError as error:
+                self.note("fail_refused", why=str(error)[:300])
+        if words:
+            self.agent.update({"sessionUpdate": "agent_message_chunk", "messageId": "last",
+                               "content": {"type": "text", "text": words}})
+        return "end_turn"
+
+    def _settle(self):
+        until, seen, since = time.monotonic() + QUIET_SECONDS, self.desk.steps, time.monotonic()
+        while time.monotonic() < until and time.monotonic() - since < 1.0:
+            time.sleep(0.1)
+            if self.desk.lock.locked() or self.desk.steps != seen:
+                seen, since = self.desk.steps, time.monotonic()
+
+    def stop(self):
+        if self.bridge is not None and self.bridge.poll() is None:
+            try:
+                self.tell("stop", task=TASK)
+            except OSError:
+                pass
+
+    def close(self):
+        if self.bridge is not None:
+            try:
+                self.bridge.stdin.close()
+                self.bridge.wait(timeout=8)
+            except (OSError, subprocess.TimeoutExpired):
+                self.bridge.kill()
+        if self.port is not None:
+            self.port.close()
+        shutil.rmtree(self.private, ignore_errors=True)
+
+
+class Agent:
+    def __init__(self):
+        self.out = os.fdopen(os.dup(1), "w", encoding="utf-8")
+        os.dup2(2, 1)
+        self.sending, self.waiting, self.number = threading.Lock(), {}, 0
+        self.trial, self.session = None, "openskydive"
+
+    def send(self, message):
+        with self.sending:
+            self.out.write(json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False) + "\n")
+            self.out.flush()
+
+    def update(self, update):
+        self.send({"method": "session/update", "params": {"sessionId": self.session, "update": update}})
+
+    def request(self, method, params):
+        self.number += 1
+        number, answer = f"osd-{self.number}", queue.Queue()
+        self.waiting[number] = answer
+        self.send({"id": number, "method": method, "params": params})
+        return answer.get()
+
+    def handle(self, message):
+        method, params = message["method"], message.get("params") or {}
+        try:
+            if method == "initialize":
+                result = {"protocolVersion": 1, "agentCapabilities": {"loadSession": False},
+                          "agentInfo": {"name": "openSkydive", "version": os.environ.get("OSD_VERSION", "")}}
+            elif method == "session/new":
+                if self.trial is not None:
+                    raise NotStarted("one session a process")
+                self.trial = Trial(self, params["cwd"], params.get("mcpServers") or [])
+                result = {"sessionId": self.session}
+            elif method == "session/prompt":
+                result = {"stopReason": self.trial.run("".join(block.get("text", "") for block in params["prompt"]))}
+            else:
+                self.send({"id": message["id"], "error": {"code": -32601, "message": f"no {method}"}})
+                return
+            self.send({"id": message["id"], "result": result})
+        except Exception as error:
+            sys.stderr.write(f"openskydive: {type(error).__name__}: {error}\n")
+            self.send({"id": message["id"], "error": {"code": -32603, "message": f"{type(error).__name__}: {error}"[:1000]}})
+
+    def serve(self):
+        for line in sys.stdin:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if "method" not in message:
+                answer = self.waiting.pop(message.get("id"), None)
+                if answer is not None:
+                    answer.put(message.get("result"))
+            elif message["method"] == "session/cancel":
+                if self.trial is not None:
+                    self.trial.stop()
+            elif "id" in message:
+                threading.Thread(target=self.handle, args=(message,), daemon=True).start()
+        if self.trial is not None:
+            self.trial.close()
+
+
+if __name__ == "__main__":
+    Agent().serve()
