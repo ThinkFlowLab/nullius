@@ -4,10 +4,22 @@ import sys
 import threading
 import time
 
+
+def environment():
+    here = dict(os.environ)
+    try:
+        said = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=10,
+                              check=True, env={"XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}", **here}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return here
+    session = dict(line.split("=", 1) for line in said.splitlines() if "=" in line and "=$'" not in line)
+    return {**session, **{k: v for k, v in here.items() if k.startswith("COMPUTER_USE_")}} if session else here
+
+
 folder, command = sys.argv[1], sys.argv[2:]
 with open(os.path.join(folder, "server.err"), "ab") as errors:
     server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
-                              cwd=os.path.expanduser("~"))
+                              cwd=os.path.expanduser("~"), env=environment())
 
 
 def read():

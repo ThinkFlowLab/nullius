@@ -74,7 +74,8 @@ DRIVER = """
 import json, os, sys, time
 log = open(sys.argv[1], "a", buffering=1)
 log.write(json.dumps({"args": sys.argv[2:], "prestart": os.environ.get("COMPUTER_USE_PRESTART_WORKER"),
-                      "cwd": os.getcwd()}) + "\\n")
+                      "cwd": os.getcwd(), "session": os.environ.get("SESSION"),
+                      "server": os.environ.get("SERVER_ONLY")}) + "\\n")
 for line in sys.stdin:
     m = json.loads(line)
     log.write(json.dumps(m.get("params", {}).get("name") or m["method"]) + "\\n")
@@ -166,7 +167,7 @@ class AgentTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
-        for name in ("home", "work", "desk", "entry/runtime", "install/runtime", "install/.venv/bin", "runtime"):
+        for name in ("home", "work", "desk", "entry/runtime", "install/runtime", "install/.venv/bin", "runtime", "bin"):
             (self.root / name).mkdir(parents=True)
         for name in ("agent.py", "desk.py", "driver.py", "guest.py", "port.py"):
             shutil.copy(ENTRY / name, self.root / "entry" / name)
@@ -178,6 +179,7 @@ class AgentTests(unittest.TestCase):
         self.program("runtime/computer-use-mcp",
                      f'exec {sys.executable} "{self.root}/driver.py" "{self.root}/driver.jsonl" "$@"')
         self.program("runtime/setup", "true")
+        self.program("bin/systemctl", 'echo "SESSION=the desk\'s"; echo "PATH=$PATH"')
         self.pack({"driver": "same"})
 
     def program(self, name, text):
@@ -196,7 +198,7 @@ class AgentTests(unittest.TestCase):
             "desktop": {"file": packed.name, "sha256": digest}}))
 
     def client(self, **changed):
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.root / "home"), "DISPLAY": ":99",
+        env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "SERVER_ONLY": "1", "HOME": str(self.root / "home"), "DISPLAY": ":99",
                "PYTHONDONTWRITEBYTECODE": "1",
                "OSD_INSTALL": str(self.root / "install"), "OSD_STREAMING": "cascaded", "OSD_AGENT": "jiuwen",
                "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1",
@@ -236,12 +238,18 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((result["product"], result["model"]["name"]),
                          ({"commit": "c0", "driver": {"id": "d0"}}, "openrouter/m"))
         self.assertEqual(self.driver(), [{"args": ["--allow-global-input"], "prestart": "1",
-                                          "cwd": os.path.realpath(self.root / "home")}, "initialize",
+                                          "cwd": os.path.realpath(self.root / "home"), "session": "the desk's",
+                                          "server": None}, "initialize",
                                          "notifications/initialized", "tools/list", "computer_use", "computer_use",
                                          "computer_use_reset"])
         self.assertFalse((self.root / "desk/fail").exists())
         self.assertTrue(all(set(a) == {"what", "product", "here", "why"} for a in result["adjustments"]))
         self.assertIn("driver", [a["what"] for a in result["adjustments"]])
+
+    def test_a_desktop_without_a_session_manager_keeps_the_environment_it_has(self):
+        self.program("bin/systemctl", "exit 1")
+        self.run_task("use")
+        self.assertEqual((self.driver()[0]["session"], self.driver()[0]["server"]), (None, "1"))
 
     def test_the_bridge_gets_the_products_settings_and_none_of_this_machines_desktop(self):
         self.run_task("use")
