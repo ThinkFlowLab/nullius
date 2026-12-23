@@ -198,7 +198,8 @@ class AgentTests(unittest.TestCase):
             "desktop": {"file": packed.name, "sha256": digest}}))
 
     def client(self, **changed):
-        env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "SERVER_ONLY": "1", "HOME": str(self.root / "home"), "DISPLAY": ":99",
+        env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "SERVER_ONLY": "1",
+               "HOME": str(self.root / "home"), "DISPLAY": ":99",
                "PYTHONDONTWRITEBYTECODE": "1",
                "OSD_INSTALL": str(self.root / "install"), "OSD_STREAMING": "cascaded", "OSD_AGENT": "jiuwen",
                "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1",
