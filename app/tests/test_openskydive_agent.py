@@ -2,8 +2,8 @@ import hashlib
 import json
 import os
 import shutil
+import signal
 import socket
-import subprocess
 import sys
 import tarfile
 import tempfile
@@ -22,8 +22,8 @@ sys.path.insert(0, str(ENTRY))
 import agent  # noqa: E402
 
 PORT = """
-import base64, json, os, subprocess, sys
-root, steps = sys.argv[1], int(sys.argv[2])
+import base64, json, os, subprocess, sys, time
+root, steps, pause, lost = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), int(sys.argv[4])
 folder, given, used = root + "/agent", root + "/given", 0
 os.makedirs(folder)
 
@@ -37,7 +37,7 @@ def run(a):
 def call(tool, a):
     global used
     if tool == "info":
-        return {"steps": steps, "steps_left": steps - used, "pause": 0.0, "folder": folder}
+        return {"steps": steps, "steps_left": steps - used, "pause": pause, "folder": folder}
     if tool in ("upload", "prepare") and os.path.exists(given):
         raise ValueError("the task has been given: " + tool)
     if tool == "upload":
@@ -54,7 +54,9 @@ def call(tool, a):
     if tool == "fail":
         open(root + "/fail", "w").write(a["reason"])
         return {"steps_left": steps - used}
-    return {"steps_left": steps - used, "files": run(a)}
+    answer = run({**a, "actions": []} if used == lost else a)
+    time.sleep(pause)
+    return {"steps_left": steps - used, "files": answer}
 
 for line in sys.stdin:
     m = json.loads(line)
@@ -94,6 +96,7 @@ import json, os, subprocess, sys
 assert sys.argv[1:] == ["-m", "openskydive_bridge"], sys.argv
 state = {k: v for k, v in os.environ.items() if k.startswith(("OPEN", "OSD_", "GEMINI", "DISPLAY", "NO_", "no_"))}
 json.dump(state, open(os.environ["HOME"] + "/bridge.json", "w"))
+print(os.getpid(), file=open(os.environ["HOME"] + "/bridge.pid", "w"))
 if os.environ["OPENSKYDIVE_MODEL"] == "broken":
     sys.exit(4)
 python = os.environ["OPENSKYDIVE_DRIVER_PYTHON"]
@@ -136,6 +139,13 @@ if words == "use":
 elif words == "ask":
     say("confirm", id="c1", question="Send it?", allow="Send")
     say("done", summary=json.dumps(json.loads(sys.stdin.readline())["allow"]), steps=0)
+elif words == "wait":
+    use("click", title="Click it")
+    say("confirm", id="c1", question="Send it?", allow="Send")
+    while json.loads(sys.stdin.readline())["type"] != "stop":
+        pass
+    say("stopped", steps=1)
+    ask("tools/call", name="computer_use_reset", arguments={})
 elif words == "cut":
     use("sleep 1.6", wait=False)
     import time
@@ -179,7 +189,7 @@ class AgentTests(unittest.TestCase):
         self.program("runtime/computer-use-mcp",
                      f'exec {sys.executable} "{self.root}/driver.py" "{self.root}/driver.jsonl" "$@"')
         self.program("runtime/setup", "true")
-        self.program("bin/systemctl", 'echo "SESSION=the desk\'s"; echo "PATH=$PATH"')
+        self.program("bin/systemctl", 'echo "SESSION=desk"; echo "PATH=$PATH"')
         self.pack({"driver": "same"})
 
     def program(self, name, text):
@@ -197,7 +207,7 @@ class AgentTests(unittest.TestCase):
             "openskydive": {"commit": "c0"}, "driver": {"id": "d0"},
             "desktop": {"file": packed.name, "sha256": digest}}))
 
-    def client(self, **changed):
+    def client(self, grant=None, **changed):
         env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "SERVER_ONLY": "1",
                "HOME": str(self.root / "home"), "DISPLAY": ":99",
                "PYTHONDONTWRITEBYTECODE": "1",
@@ -205,16 +215,19 @@ class AgentTests(unittest.TestCase):
                "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1",
                "OSD_KEY": "k", **changed}
         client = acp.Client([sys.executable, str(self.root / "entry/agent.py")], env, str(self.root / "agent.log"),
-                            cwd=str(self.root / "work"), grant=self.grant).start()
+                            cwd=str(self.root / "work"), grant=self.grant if grant is None else grant).start()
         self.addCleanup(client.close)
         return client
 
     grant = True
 
+    pause, lost = 0, 0
+
     def session(self, client, steps=20):
         return client.new_session(str(self.root / "work"), [
             {"name": "computer", "command": sys.executable,
-             "args": [str(self.root / "port.py"), str(self.root / "desk"), str(steps)]}])
+             "args": [str(self.root / "port.py"), str(self.root / "desk"), str(steps), str(self.pause),
+                      str(self.lost)]}])
 
     def run_task(self, words, steps=20, **changed):
         client = self.client(**changed)
@@ -239,7 +252,7 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((result["product"], result["model"]["name"]),
                          ({"commit": "c0", "driver": {"id": "d0"}}, "openrouter/m"))
         self.assertEqual(self.driver(), [{"args": ["--allow-global-input"], "prestart": "1",
-                                          "cwd": os.path.realpath(self.root / "home"), "session": "the desk's",
+                                          "cwd": os.path.realpath(self.root / "home"), "session": "desk",
                                           "server": None}, "initialize",
                                          "notifications/initialized", "tools/list", "computer_use", "computer_use",
                                          "computer_use_reset"])
@@ -307,11 +320,58 @@ class AgentTests(unittest.TestCase):
     def test_a_bridge_that_ends_before_the_task_is_given_is_recorded(self):
         client = self.client()
         session = self.session(client)
-        subprocess.run(["pkill", "-f", str(self.root / "bridge.py")], check=True)
+        os.kill(int((self.root / "home/bridge.pid").read_text()), signal.SIGKILL)
         time.sleep(1)
         turn = client.prompt(session, "use", timeout=30)
         self.assertEqual(turn.text, "the bridge ended during the task")
         self.assertEqual((self.result()["ended"], self.result()["end"]), (False, "failed"))
+
+    def cut_off(self, client):
+        session = self.session(client)
+        (self.root / "desk/given").touch()
+        with self.assertRaises(acp.Timeout):
+            client.prompt(session, "wait", timeout=6)
+        return self.result()
+
+    def test_a_turn_the_client_cuts_off_leaves_its_true_record(self):
+        self.pause = 3
+        result = self.cut_off(self.client(grant=False))
+        self.assertEqual((result["cancelled"], result["ended"], result["end"]), (True, True, "stopped"))
+        self.assertGreaterEqual(result["desktop"]["by_kind"]["agent"], 1)
+        self.assertEqual(result["permissions"], {"asked": 1, "allowed": 0})
+
+    def test_a_question_nobody_answers_is_in_the_record(self):
+        client = self.client()
+        client._serve = lambda method, params: threading.Event().wait()
+        result = self.cut_off(client)
+        self.assertEqual((result["cancelled"], result["permissions"]), (True, {"asked": 1, "allowed": 0}))
+        events = (self.root / "work/openskydive/events.jsonl").read_text()
+        self.assertEqual((events.count('"event": "question"'), events.count('"event": "permission"')), (1, 0))
+
+    def test_a_step_that_did_not_run_is_not_answered_with_an_older_answer(self):
+        self.lost = 2
+        turn, result = self.run_task("use")
+        self.assertEqual((turn.text, result["ended"]), ("the bridge ended during the task", False))
+        self.assertIn("the desktop gave no answer", (self.root / "work/openskydive/events.jsonl").read_text())
+
+    def test_a_slow_start_ends_in_time_and_names_its_stage(self):
+        text = (self.root / "entry/agent.py").read_text()
+        (self.root / "entry/agent.py").write_text(text.replace("START_SECONDS = 170.0", "START_SECONDS = 4.0"))
+        self.program("runtime/setup", "sleep 20")
+        self.pack({"driver": "same"})
+        began = time.monotonic()
+        with self.assertRaisesRegex(acp.AgentFailed, "setting up the desktop"):
+            self.session(self.client())
+        self.assertLess(time.monotonic() - began, 8)
+        self.assertEqual(self.result()["started"], False)
+        self.assertIn("setting up the desktop", self.result()["why"])
+
+    def test_the_ports_pause_is_one_of_the_differences(self):
+        for self.pause, said in ((0, False), (0.5, True)):
+            with self.subTest(pause=self.pause):
+                self.setUp()
+                result = self.run_task("ask")[1]
+                self.assertEqual("the time of one driver call" in [a["what"] for a in result["adjustments"]], said)
 
     def test_a_driver_that_lists_no_tools_opens_no_session(self):
         text = (self.root / "driver.py").read_text()

@@ -110,36 +110,41 @@ class Trial:
         self.agent, self.began = agent, time.monotonic()
         self.out = os.path.join(cwd, "openskydive")
         os.makedirs(self.out, exist_ok=True)
-        self.lock = threading.Lock()
+        self.lock, self.saving = threading.Lock(), threading.Lock()
+        self.stage = "reading the installed runtime"
         self.bridge = self.port = self.desk = None
         self.events = queue.Queue()
         self.questions = 0
         self.asked = []
-        self.record = {"schema": "nullius.openskydive/v1", "started": False, "ended": False,
+        self.record = {"schema": "nullius.openskydive/v1", "started": False, "ended": False, "cancelled": False,
                        "adjustments": [MODEL_ADDRESS, *ADJUSTMENTS]}
         self.private = tempfile.mkdtemp(prefix="osd-")
+        self.servers = servers
+
+    def open(self):
         try:
-            self._open(servers)
+            self._open(self.servers)
         except Exception as error:
-            self.record["why"] = f"{type(error).__name__}: {error}"[:2000]
+            why = f"{self.stage}: {type(error).__name__}: {error}"[:2000]
+            self.record["why"] = why
             self.save()
-            self.close()
-            raise
+            raise NotStarted(why) from error
 
     def note(self, event, **fields):
         with self.lock, open(os.path.join(self.out, "events.jsonl"), "a", encoding="utf-8") as log:
             log.write(json.dumps({"t": round(time.time(), 3), "event": event, **fields}, ensure_ascii=False) + "\n")
 
     def save(self):
-        if self.desk is not None:
-            self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left,
-                                      "by_kind": self.desk.kinds,
-                                      "slowest_step_seconds": self.desk.slowest}
-        self.record["permissions"] = {"asked": len(self.asked), "allowed": sum(a["allowed"] for a in self.asked)}
-        path = os.path.join(self.out, "result.json")
-        with open(path + ".part", "w", encoding="utf-8") as result:
-            json.dump(self.record, result, ensure_ascii=False, indent=1)
-        os.replace(path + ".part", path)
+        with self.saving:
+            if self.desk is not None:
+                self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left,
+                                          "by_kind": dict(self.desk.kinds),
+                                          "slowest_step_seconds": self.desk.slowest}
+            self.record["permissions"] = {"asked": len(self.asked), "allowed": sum(a["allowed"] for a in self.asked)}
+            path = os.path.join(self.out, "result.json")
+            with open(path + ".part", "w", encoding="utf-8") as result:
+                json.dump(self.record, result, ensure_ascii=False, indent=1)
+            os.replace(path + ".part", path)
 
     def _open(self, servers):
         given = os.environ
@@ -151,7 +156,8 @@ class Trial:
         with open(os.path.join(install, "runtime", "manifest.json"), encoding="utf-8") as manifest:
             built = json.load(manifest)
         self.log = open(os.path.join(self.out, "bridge.log"), "ab")
-        self.port = Port(server, self.log)
+        self.stage = "opening the computer port"
+        self.port = Port(server, self.log, self.began + START_SECONDS)
         root = f"{self.port.about['folder']}/runtime"
         self.desk = Desk(self.port, root, self.note)
         self.record["product"] = {"commit": built["openskydive"]["commit"], "driver": built["driver"]}
@@ -159,17 +165,26 @@ class Trial:
                                 "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"]}
         self.record["limits"] = {"desktop_steps": self.port.about.get("steps"),
                                  "pause_seconds": self.port.about.get("pause")}
+        if self.port.about.get("pause"):
+            self.record["adjustments"].append({
+                "what": "the time of one driver call", "product": "15 seconds to send input, 5 to confirm a reset",
+                "here": f"{self.port.about['pause']:g} seconds of each go to the pause after a step",
+                "why": "the benchmark pauses after every step"})
         self._desktop(install, built, root)
+        self.stage = "starting the bridge and its driver"
         self._bridge(install, variables)
+        self.port.until = None
         self.record["started"] = True
         self.record["start_seconds"] = round(time.monotonic() - self.began, 1)
         self.save()
 
     def _desktop(self, install, built, root):
         packed = built["desktop"]
+        self.stage = "sending the runtime to the desktop"
         self.port.upload(os.path.join(HERE, "guest.py"), "guest.py")
         self.port.upload(os.path.join(install, "runtime", packed["file"]), "runtime.tar", packed["sha256"])
         self.note("uploaded", seconds=round(time.monotonic() - self.began, 1))
+        self.stage = "setting up the desktop"
         for command in (["python3", "-c", UNPACK, f"{self.port.about['folder']}/runtime.tar", root], [f"{root}/setup"]):
             said = self.desk.run(command)
             if said["code"] != 0:
@@ -232,6 +247,12 @@ class Trial:
         self.bridge.stdin.write((line + "\n").encode())
         self.bridge.stdin.flush()
 
+    def tell_or_note(self, kind, **fields):
+        try:
+            self.tell(kind, task=TASK, **fields)
+        except OSError:
+            self.note("bridge_gone", told=kind)
+
     def ask(self, event):
         self.questions += 1
         call = {"toolCallId": f"question-{self.questions}", "title": event.get("question") or "", "status": "pending"}
@@ -240,21 +261,20 @@ class Trial:
         asked = {"allowed": False}
         self.asked.append(asked)
         self.note("question", question=event.get("question"))
+        self.save()
         outcome = (self.agent.request("session/request_permission", {
             "sessionId": self.agent.session, "toolCall": call, "options": options}) or {}).get("outcome") or {}
         allowed = outcome.get("outcome") == "selected" and outcome.get("optionId") == "yes"
         asked["allowed"] = allowed
         self.note("permission", question=event.get("question"), allowed=allowed)
+        self.save()
         self.tell("answer", task=TASK, id=event["id"], allow=allowed)
 
     def run(self, text):
         self.desk.given.set()
         self.note("task")
         self.record["model"] = None
-        try:
-            self.tell("start", task=TASK, text=text, mode="act")
-        except OSError:
-            self.note("bridge_gone")
+        self.tell_or_note("start", text=text, mode="act")
         shown, last = 0, None
         while last is None:
             event = self.events.get()
@@ -268,27 +288,21 @@ class Trial:
             elif kind == "confirm":
                 threading.Thread(target=self.ask, args=(event,), daemon=True).start()
             elif kind in READY and event.get("active"):
-                self.tell(READY[kind], task=TASK)
+                self.tell_or_note(READY[kind])
             elif kind == "hands" and event.get("state") == "busy":
-                self.tell("hands_ready", task=TASK, agreement=event["agreement"], ok=True)
+                self.tell_or_note("hands_ready", agreement=event["agreement"], ok=True)
             elif kind == "task_model":
                 self.record["model"] = {"name": event.get("model"), "live": event.get("brain")}
             elif kind == "step":
                 shown += 1
                 self.agent.update({"sessionUpdate": "tool_call", "toolCallId": f"step-{shown}", "title": event["title"],
                                    "kind": "execute", "status": "completed"})
+                self.save()
             elif kind == "paused":
                 self.note("paused", reason=event.get("reason"))
+        self._ended(last, shown)
         self._settle()
-        impossible = last["type"] == "failed" and last.get("impossible") is True
-        words = last.get("summary") if last["type"] == "done" else last.get("reason") or ""
-        self.record.update(ended=not last.get("gone"), end=last["type"], words=words,
-                           shown_steps=last.get("steps", shown), impossible=impossible,
-                           seconds=round(time.monotonic() - self.began, 1))
-        out_of_calls = last["type"] == "failed" and ITERATIONS.search(words)
-        self.record["limit_reached"] = ("desktop_steps" if self.desk.left == 0 else
-                                        "agent_iterations" if out_of_calls else None)
-        self.save()
+        impossible, words = self._ended(last, shown)
         if impossible:
             try:
                 self.port.call("fail", {"reason": words[:2000]})
@@ -300,6 +314,18 @@ class Trial:
                                "content": {"type": "text", "text": words}})
         return "end_turn"
 
+    def _ended(self, last, shown):
+        impossible = last["type"] == "failed" and last.get("impossible") is True
+        words = last.get("summary") if last["type"] == "done" else last.get("reason") or ""
+        self.record.update(ended=not last.get("gone"), end=last["type"], words=words,
+                           shown_steps=last.get("steps", shown), impossible=impossible,
+                           seconds=round(time.monotonic() - self.began, 1))
+        out_of_calls = last["type"] == "failed" and ITERATIONS.search(words)
+        self.record["limit_reached"] = ("desktop_steps" if self.desk.left == 0 else
+                                        "agent_iterations" if out_of_calls else None)
+        self.save()
+        return impossible, words
+
     def _settle(self):
         until, seen, since = time.monotonic() + QUIET_SECONDS, self.desk.steps, time.monotonic()
         while time.monotonic() < until and time.monotonic() - since < 1.0:
@@ -308,6 +334,8 @@ class Trial:
                 seen, since = self.desk.steps, time.monotonic()
 
     def stop(self):
+        self.record["cancelled"] = True
+        self.save()
         if self.bridge is not None and self.bridge.poll() is None:
             try:
                 self.tell("stop", task=TASK)
@@ -359,6 +387,7 @@ class Agent:
                 if self.trial is not None:
                     raise NotStarted("one session a process")
                 self.trial = Trial(self, params["cwd"], params.get("mcpServers") or [])
+                self.trial.open()
                 result = {"sessionId": self.session}
             elif method == "session/prompt":
                 result = {"stopReason": self.trial.run("".join(block.get("text", "") for block in params["prompt"]))}
@@ -370,6 +399,8 @@ class Agent:
             sys.stderr.write(f"openskydive: {type(error).__name__}: {error}\n")
             words = f"{type(error).__name__}: {error}"[:1000]
             self.send({"id": message["id"], "error": {"code": -32603, "message": words}})
+            if method == "session/new" and self.trial is not None and not self.trial.record["started"]:
+                self.trial.close()
 
     def serve(self):
         for line in sys.stdin:

@@ -16,7 +16,8 @@ class PortError(Exception):
 
 
 class Port:
-    def __init__(self, server: dict, log):
+    def __init__(self, server: dict, log, until=None):
+        self.until = until
         env = {item["name"]: item["value"] for item in server.get("env") or []}
         self.process = subprocess.Popen([server["command"], *(server.get("args") or [])], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=log, env={**os.environ, **env})
@@ -54,6 +55,8 @@ class Port:
         with self.arrived:
             self.number += 1
             number = self.number
+        if self.until is not None:
+            seconds = min(seconds, max(0.0, self.until - time.monotonic()))
         self._send({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
         until = time.monotonic() + seconds
         with self.arrived:
@@ -61,7 +64,7 @@ class Port:
                 left = until - time.monotonic()
                 if self.gone or left <= 0:
                     raise PortError("the computer port has closed" if self.gone else
-                                    f"the computer port gave no answer in {seconds:g} s")
+                                    f"the computer port gave no answer in {seconds:.0f} s")
                 self.arrived.wait(left)
             answer = self.answers.pop(number)
         if "error" in answer:

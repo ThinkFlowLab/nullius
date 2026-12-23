@@ -80,7 +80,7 @@ class Desk:
     def act(self, code, kind, **fields):
         with self.lock:
             self.answers += 1
-            path = f"{self.folder}/answer-{self.answers % 4}.json"
+            path = f"{self.folder}/answer-{self.answers}.json"
             code, began = code.format(answer=path, **fields), time.monotonic()
             if not self.given.is_set():
                 try:
