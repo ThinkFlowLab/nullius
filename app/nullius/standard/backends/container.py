@@ -730,12 +730,15 @@ def install_argv(image: str, where: str, cmd: List[str], env: Optional[dict] = N
     container mounts the folder. ``env``: the step's own variables. This
     machine's proxy and package indexes (``INSTALL_KEEP``) are passed by name.
     It has the network - it downloads the packages - and nothing of a run: no
-    key, no unit."""
+    key, no unit. The folder the entry's installs share (``install.builds``)
+    is mounted too, once an install made it."""
+    shared = install.builds(where)
     home, npm, uv = (f"{where}/{s}" for s in install.SCRATCH)
     env = {"HOME": home, "npm_config_cache": npm, "UV_CACHE_DIR": uv,
            "UV_PYTHON_INSTALL_DIR": f"{where}/.python", "UV_PYTHON_DOWNLOADS": "automatic", **(env or {})}
     return [DOCKER, "run", "--rm", "--label", "nullius.install=1", *_userns(), "--user", _user(), "--cap-drop", "ALL",
-            *_security_opt(), *capped(), "-v", f"{where}:{where}:rw", "-w", where,
+            *_security_opt(), *capped(), "-v", f"{where}:{where}:rw",
+            *(["-v", f"{shared}:{shared}:rw"] if os.path.isdir(shared) else []), "-w", where,
             *[w for k, v in env.items() for w in ("-e", f"{k}={v}")],
             *[w for k in INSTALL_KEEP if k in os.environ for w in ("-e", k)], image] + list(cmd)
 
