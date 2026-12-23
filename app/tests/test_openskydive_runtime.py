@@ -203,8 +203,22 @@ class RuntimeTest(unittest.TestCase):
 
     def test_a_desktop_packed_in_part_is_refused(self):
         self.whole = False
-        self.assertNotEqual(self.run_build(), 0)
+        self.assertEqual(self.run_build(), 1)
         self.assertFalse((self.root / "install/runtime/manifest.json").exists())
+        self.assertEqual([p.name for p in (self.cache / "desktop").iterdir() if p.suffix != ".lock"], [])
+        self.whole = True
+        self.assertEqual(self.run_build(), 0)
+
+    def test_a_desktop_kept_in_part_by_an_earlier_version_is_built_again(self):
+        with mock.patch.object(build, "DESKTOP_BUILD", 1):
+            self.assertEqual(self.run_build(), 0)
+        archive, = (self.cache / "desktop").glob("*/desktop.tar.gz")
+        (self.root / "empty").mkdir()
+        build.pack(self.root / "empty", archive)
+        record = build.read_json(archive.with_name("record.json"))
+        build.write_json(archive.with_name("record.json"), dict(record, sha256=build.sha256(archive)))
+        self.assertEqual(self.run_build("other"), 0)
+        self.assertEqual(self.made, ["desktop", "participant"])
 
     def test_the_locks_pin_every_package(self):
         for path in build.LOCKS.glob("*.conda"):

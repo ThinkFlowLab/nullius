@@ -260,6 +260,7 @@ def desktop(cache, driver_dir, driver_record):
         say(f"desktop environment: {'building' if work else 'ready'}")
         if work is not None:
             build_desktop(work, driver_dir, driver_record, key)
+            check_archive(work / "out/desktop.tar.gz")
     record = read_json(target / "record.json")
     made_of(target, record, {"key": key, "driver": driver_record["id"]})
     if sha256(target / record["file"]) != record["sha256"]:
@@ -290,7 +291,6 @@ def build_desktop(work, driver_dir, driver_record, key):
                                         "versions": {item["name"]: item["version"] for item in versions}})
     archive = work / "out" / "desktop.tar.gz"
     pack(stage, archive)
-    check_archive(archive)
     if archive.stat().st_size > DESKTOP_LIMIT:
         raise BuildFailed("the desktop archive is over 256 MiB")
     write_json(work / "out" / "record.json", {
