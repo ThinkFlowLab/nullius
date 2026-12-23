@@ -27,11 +27,13 @@ READY = {"keys": "keys_ready", "pointer": "pointer_ready"}
 ITERATIONS = re.compile(r"\bmax(?:imum)?[ _]iterations\b", re.I)
 UNPACK = ("import os, sys, tarfile\n"
           "t = tarfile.open(sys.argv[1])\n"
-          "t.extractall(sys.argv[2], **({'filter': 'fully_trusted'} if hasattr(tarfile, 'fully_trusted_filter') else {}))\n"
+          "t.extractall(sys.argv[2], **({'filter': 'fully_trusted'} "
+          "if hasattr(tarfile, 'fully_trusted_filter') else {}))\n"
           "t.close()\nos.remove(sys.argv[1])")
 ADJUSTMENTS = (
     {"what": "driver", "product": "a child process on the bridge's own computer",
-     "here": "in the desktop, each of its calls carried by a counted step", "why": "the port is the desktop's only door"},
+     "here": "in the desktop, each of its calls carried by a counted step",
+     "why": "the port is the desktop's only door"},
     {"what": "a driver call over 16 seconds", "product": "one call",
      "here": "one more counted step for each further 16 seconds", "why": "the port answers nothing else during a step"},
     {"what": "the driver's Python", "product": "the bridge's own", "here": "named by OPENSKYDIVE_DRIVER_PYTHON",
@@ -127,7 +129,8 @@ class Trial:
 
     def save(self):
         if self.desk is not None:
-            self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left, "by_kind": self.desk.kinds,
+            self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left,
+                                      "by_kind": self.desk.kinds,
                                       "slowest_step_seconds": self.desk.slowest}
         self.record["permissions"] = {"asked": len(self.asked), "allowed": sum(a["allowed"] for a in self.asked)}
         path = os.path.join(self.out, "result.json")
@@ -151,7 +154,8 @@ class Trial:
         self.record["product"] = {"commit": built["openskydive"]["commit"], "driver": built["driver"]}
         self.record["asked"] = {"streaming": given["OSD_STREAMING"], "agent": given["OSD_AGENT"],
                                 "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"]}
-        self.record["limits"] = {"desktop_steps": self.port.about.get("steps"), "pause_seconds": self.port.about.get("pause")}
+        self.record["limits"] = {"desktop_steps": self.port.about.get("steps"),
+                                 "pause_seconds": self.port.about.get("pause")}
         self._desktop(install, built, root)
         self._bridge(install, variables)
         self.record["started"] = True
@@ -180,7 +184,8 @@ class Trial:
         with open(python, "w", encoding="utf-8") as script:
             script.write(f'#!/bin/sh\nexec "{sys.executable}" -I "{HERE}/driver.py" "{door}" "$@"\n')
         os.chmod(python, 0o700)
-        kept = {k: v for k, v in os.environ.items() if not k.startswith("OSD_") and k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+        kept = {k: v for k, v in os.environ.items()
+                if not k.startswith("OSD_") and k not in ("DISPLAY", "WAYLAND_DISPLAY")}
         for name in ("NO_PROXY", "no_proxy"):
             kept[name] = ",".join(filter(None, (kept.get(name), "127.0.0.1", "localhost")))
         self.bridge = subprocess.Popen(
@@ -208,7 +213,8 @@ class Trial:
         self.events.put({"type": "gone"})
 
     def tell(self, kind, **fields):
-        self.bridge.stdin.write((json.dumps({"dir": "command", "type": kind, **fields}, ensure_ascii=False) + "\n").encode())
+        line = json.dumps({"dir": "command", "type": kind, **fields}, ensure_ascii=False)
+        self.bridge.stdin.write((line + "\n").encode())
         self.bridge.stdin.flush()
 
     def ask(self, event):
@@ -261,10 +267,12 @@ class Trial:
         self._settle()
         impossible = last["type"] == "failed" and last.get("impossible") is True
         words = last.get("summary") if last["type"] == "done" else last.get("reason") or ""
-        self.record.update(ended=not last.get("gone"), end=last["type"], words=words, shown_steps=last.get("steps", shown),
-                           impossible=impossible, seconds=round(time.monotonic() - self.began, 1))
+        self.record.update(ended=not last.get("gone"), end=last["type"], words=words,
+                           shown_steps=last.get("steps", shown), impossible=impossible,
+                           seconds=round(time.monotonic() - self.began, 1))
+        out_of_calls = last["type"] == "failed" and ITERATIONS.search(words)
         self.record["limit_reached"] = ("desktop_steps" if self.desk.left == 0 else
-                                        "agent_iterations" if last["type"] == "failed" and ITERATIONS.search(words) else None)
+                                        "agent_iterations" if out_of_calls else None)
         self.save()
         if impossible:
             try:
@@ -344,7 +352,8 @@ class Agent:
             self.send({"id": message["id"], "result": result})
         except Exception as error:
             sys.stderr.write(f"openskydive: {type(error).__name__}: {error}\n")
-            self.send({"id": message["id"], "error": {"code": -32603, "message": f"{type(error).__name__}: {error}"[:1000]}})
+            words = f"{type(error).__name__}: {error}"[:1000]
+            self.send({"id": message["id"], "error": {"code": -32603, "message": words}})
 
     def serve(self):
         for line in sys.stdin:

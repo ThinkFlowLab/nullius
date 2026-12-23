@@ -63,7 +63,8 @@ for line in sys.stdin:
     result = {}
     if m["method"] == "tools/call":
         try:
-            result = {"content": [{"type": "text", "text": json.dumps(call(m["params"]["name"], m["params"]["arguments"]))}]}
+            said = json.dumps(call(m["params"]["name"], m["params"]["arguments"]))
+            result = {"content": [{"type": "text", "text": said}]}
         except Exception as e:
             result = {"content": [{"type": "text", "text": str(e)}], "isError": True}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
@@ -96,14 +97,16 @@ if os.environ["OPENSKYDIVE_MODEL"] == "broken":
 python = os.environ["OPENSKYDIVE_DRIVER_PYTHON"]
 assert subprocess.run([python, "-c", "print(6 * 7)"], capture_output=True, text=True).stdout == "42\\n"
 assert subprocess.run([python, "-c", "raise SystemExit(5)"]).returncode == 5
-driver = subprocess.Popen([python, "-m", "computer_use_mcp", "--allow-global-input"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True, env={**os.environ, "COMPUTER_USE_PRESTART_WORKER": "1"})
+driver = subprocess.Popen([python, "-m", "computer_use_mcp", "--allow-global-input"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                          env={**os.environ, "COMPUTER_USE_PRESTART_WORKER": "1"})
 number = 0
 
 def ask(method, wait=True, **params):
     global number
     number += 1
-    print(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}), file=driver.stdin, flush=True)
+    line = json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params})
+    print(line, file=driver.stdin, flush=True)
     return json.loads(driver.stdout.readline())["result"] if wait else None
 
 def use(code, wait=True, **more):
@@ -164,11 +167,13 @@ class AgentTests(unittest.TestCase):
             (self.root / name).mkdir(parents=True)
         for name in ("agent.py", "desk.py", "driver.py", "guest.py", "port.py"):
             shutil.copy(ENTRY / name, self.root / "entry" / name)
-        for name, text in {"port.py": PORT, "driver.py": DRIVER, "bridge.py": BRIDGE, "entry/runtime/identity.py": IDENTITY}.items():
+        for name, text in {"port.py": PORT, "driver.py": DRIVER, "bridge.py": BRIDGE,
+                           "entry/runtime/identity.py": IDENTITY}.items():
             (self.root / name).write_text(textwrap.dedent(text))
         self.program("install/.venv/bin/python", f'exec {sys.executable} "{self.root}/bridge.py" "$@"')
         self.program("runtime/python", f'exec {sys.executable} "$@"')
-        self.program("runtime/computer-use-mcp", f'exec {sys.executable} "{self.root}/driver.py" "{self.root}/driver.jsonl" "$@"')
+        self.program("runtime/computer-use-mcp",
+                     f'exec {sys.executable} "{self.root}/driver.py" "{self.root}/driver.jsonl" "$@"')
         self.program("runtime/setup", "true")
         self.pack({"driver": "same"})
 
@@ -184,12 +189,15 @@ class AgentTests(unittest.TestCase):
                 archive.add(path, path.name)
         digest = hashlib.sha256(packed.read_bytes()).hexdigest()
         (self.root / "install/runtime/manifest.json").write_text(json.dumps({
-            "openskydive": {"commit": "c0"}, "driver": {"id": "d0"}, "desktop": {"file": packed.name, "sha256": digest}}))
+            "openskydive": {"commit": "c0"}, "driver": {"id": "d0"},
+            "desktop": {"file": packed.name, "sha256": digest}}))
 
     def client(self, **changed):
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.root / "home"), "DISPLAY": ":99", "PYTHONDONTWRITEBYTECODE": "1",
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.root / "home"), "DISPLAY": ":99",
+               "PYTHONDONTWRITEBYTECODE": "1",
                "OSD_INSTALL": str(self.root / "install"), "OSD_STREAMING": "cascaded", "OSD_AGENT": "jiuwen",
-               "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1", "OSD_KEY": "k", **changed}
+               "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1",
+               "OSD_KEY": "k", **changed}
         client = acp.Client([sys.executable, str(self.root / "entry/agent.py")], env, str(self.root / "agent.log"),
                             cwd=str(self.root / "work"), grant=self.grant).start()
         self.addCleanup(client.close)
@@ -199,7 +207,8 @@ class AgentTests(unittest.TestCase):
 
     def session(self, client, steps=20):
         return client.new_session(str(self.root / "work"), [
-            {"name": "computer", "command": sys.executable, "args": [str(self.root / "port.py"), str(self.root / "desk"), str(steps)]}])
+            {"name": "computer", "command": sys.executable,
+             "args": [str(self.root / "port.py"), str(self.root / "desk"), str(steps)]}])
 
     def run_task(self, words, steps=20, **changed):
         client = self.client(**changed)
@@ -219,8 +228,10 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((turn.text, turn.stop), ("It said click", "end_turn"))
         self.assertEqual(result["desktop"]["by_kind"], {"listing": 1, "agent": 1, "reset": 1})
         self.assertEqual((result["desktop"]["steps"], result["desktop"]["steps_left"]), (3, 17))
-        self.assertEqual((result["started"], result["ended"], result["end"], result["limit_reached"]), (True, True, "done", None))
-        self.assertEqual((result["product"], result["model"]["name"]), ({"commit": "c0", "driver": {"id": "d0"}}, "openrouter/m"))
+        self.assertEqual((result["started"], result["ended"], result["end"], result["limit_reached"]),
+                         (True, True, "done", None))
+        self.assertEqual((result["product"], result["model"]["name"]),
+                         ({"commit": "c0", "driver": {"id": "d0"}}, "openrouter/m"))
         self.assertEqual(self.driver(), [{"args": ["--allow-global-input"], "prestart": "1"}, "initialize",
                                          "notifications/initialized", "tools/list", "computer_use", "computer_use",
                                          "computer_use_reset"])
@@ -231,7 +242,8 @@ class AgentTests(unittest.TestCase):
     def test_the_bridge_gets_the_products_settings_and_none_of_this_machines_desktop(self):
         self.run_task("use")
         given = json.loads((self.root / "home/bridge.json").read_text())
-        self.assertEqual({k: v for k, v in given.items() if not k.startswith(("NO_", "no_", "OPENSKYDIVE_DRIVER_PYTHON", "OPENSKYDIVE_RUN_LOGS"))}, {
+        others = ("NO_", "no_", "OPENSKYDIVE_DRIVER_PYTHON", "OPENSKYDIVE_RUN_LOGS")
+        self.assertEqual({k: v for k, v in given.items() if not k.startswith(others)}, {
             "OPENSKYDIVE_AGENT": "jiuwen", "OPENSKYDIVE_PROVIDER": "openrouter", "OPENSKYDIVE_MODEL": "m",
             "OPENSKYDIVE_GATEWAY_URL": "http://127.0.0.1:9/u/v1", "OPENROUTER_API_KEY": "k"})
 

@@ -19,7 +19,8 @@ TOOLS = {"jsonrpc": "2.0", "id": "tools-before-the-task", "method": "tools/list"
 
 RUN = """import json as _j, os as _o, subprocess as _s
 try:
-    _r = _s.run({command!r}, stdin=_s.DEVNULL, capture_output=True, text=True, timeout={seconds!r}, env={{**_o.environ, **{variables!r}}})
+    _r = _s.run({command!r}, stdin=_s.DEVNULL, capture_output=True, text=True, timeout={seconds!r},
+                env={{**_o.environ, **{variables!r}}})
     _v = {{'code': _r.returncode, 'out': _r.stdout, 'err': _r.stderr}}
 except Exception as _e:
     _v = {{'code': 1, 'out': '', 'err': type(_e).__name__ + ': ' + str(_e)}}
@@ -29,7 +30,8 @@ with open({answer!r}, 'w') as _f:
 
 START = """import json as _j, os as _o, subprocess as _s
 _o.makedirs({folder!r}, exist_ok=True)
-_s.Popen({command!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, start_new_session=True, env={{**_o.environ, **{variables!r}}})
+_s.Popen({command!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, start_new_session=True,
+         env={{**_o.environ, **{variables!r}}})
 with open({answer!r}, 'w') as _f:
     _j.dump({{'started': True}}, _f)
 """
@@ -162,7 +164,8 @@ class Desk:
             if "method" not in message or "id" not in message:
                 if message.get("method") == "notifications/initialized" and not self.given.is_set():
                     number += 1
-                    said = self.act(EXCHANGE, "protocol", folder=folder, sent="".join(waiting) + json.dumps(TOOLS) + "\n",
+                    said = self.act(EXCHANGE, "protocol", folder=folder,
+                                    sent="".join(waiting) + json.dumps(TOOLS) + "\n",
                                     at=at, ident=TOOLS["id"], number=number, seconds=WINDOW_SECONDS)
                     waiting.clear()
                     at, tools = said["at"], next((m["result"] for m in map(json.loads, said["lines"])
@@ -173,14 +176,16 @@ class Desk:
                 continue
             if message["method"] == "tools/list" and tools is not None:
                 waiting.pop()
-                connection.sendall(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": tools}).encode() + b"\n")
+                answer = json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": tools})
+                connection.sendall(answer.encode() + b"\n")
                 continue
             kind, began, sent = self._kind(message), time.monotonic(), "".join(waiting)
             step_kind = kind
             waiting.clear()
             while True:
                 number += bool(sent)
-                said = self.act(EXCHANGE, step_kind, folder=folder, sent=sent, at=at, ident=message["id"], number=number,
+                said = self.act(EXCHANGE, step_kind, folder=folder, sent=sent, at=at, ident=message["id"],
+                                number=number,
                                 seconds=WAIT_SECONDS if self.given.is_set() else WINDOW_SECONDS)
                 sent, at, step_kind = "", said["at"], "wait"
                 connection.sendall("".join(said["lines"]).encode())
