@@ -21,6 +21,8 @@ HERE = Path(__file__).resolve().parent
 LOCKS = HERE / "locks"
 SCHEMA = "openskydive.runtime/v1"
 BUILD = 1
+DESKTOP_BUILD = 2
+UNPACK = "env/bin/conda-unpack"
 PYTHON = "3.12"
 PLATFORM = "linux-x86_64"
 EXTRAS = ("live",)
@@ -252,8 +254,8 @@ def check_wheel(path):
 
 
 def desktop(cache, driver_dir, driver_record):
-    key = key_of({"build": BUILD, "driver": driver_record["id"], "locks": locks_of(DESKTOP_LOCKS), "unused": UNUSED,
-                  "files": {name: sha256(HERE / "desktop" / name) for name in DESKTOP_FILES}})
+    key = key_of({"build": DESKTOP_BUILD, "driver": driver_record["id"], "locks": locks_of(DESKTOP_LOCKS),
+                  "unused": UNUSED, "files": {name: sha256(HERE / "desktop" / name) for name in DESKTOP_FILES}})
     with published(cache, "desktop", key) as (target, work):
         say(f"desktop environment: {'building' if work else 'ready'}")
         if work is not None:
@@ -262,6 +264,7 @@ def desktop(cache, driver_dir, driver_record):
     made_of(target, record, {"key": key, "driver": driver_record["id"]})
     if sha256(target / record["file"]) != record["sha256"]:
         raise BuildFailed(f"the kept desktop environment {target} is damaged: remove it")
+    check_archive(target / record["file"])
     return target, record
 
 
@@ -279,9 +282,7 @@ def build_desktop(work, driver_dir, driver_record, key):
     run([python, "-I", "-m", "compileall", "-q", "-f", "-j", "4", "--invalidation-mode", "unchecked-hash",
          prefix / "lib/python3.12"], given)
     stage.mkdir()
-    exclude = [word for pattern in UNUSED for word in ("--exclude", pattern)]
-    run([tools / "bin/conda-pack", "-q", "-p", prefix, "-o", stage / "env", "--format", "no-archive",
-         "--ignore-missing-files", *exclude], given)
+    pack_environment(tools, prefix, stage / "env", work / "tmp", given)
     for name in DESKTOP_FILES:
         shutil.copyfile(HERE / "desktop" / name, stage / name)
         (stage / name).chmod(0o755)
@@ -289,6 +290,7 @@ def build_desktop(work, driver_dir, driver_record, key):
                                         "versions": {item["name"]: item["version"] for item in versions}})
     archive = work / "out" / "desktop.tar.gz"
     pack(stage, archive)
+    check_archive(archive)
     if archive.stat().st_size > DESKTOP_LIMIT:
         raise BuildFailed("the desktop archive is over 256 MiB")
     write_json(work / "out" / "record.json", {
@@ -296,6 +298,19 @@ def build_desktop(work, driver_dir, driver_record, key):
         "bytes": archive.stat().st_size,
         "unpacked_bytes": sum(path.lstat().st_size for path in stage.rglob("*") if not path.is_dir()),
     })
+
+
+def check_archive(path):
+    with tarfile.open(path) as tar:
+        if not any(member.name == UNPACK and member.size for member in tar):
+            raise BuildFailed(f"the desktop environment {path} is incomplete: it has no {UNPACK}")
+
+
+def pack_environment(tools, prefix, target, temporary, given):
+    temporary.mkdir()
+    exclude = [word for pattern in UNUSED for word in ("--exclude", pattern)]
+    run([tools / "bin/conda-pack", "-q", "-p", prefix, "-o", target, "--format", "no-archive",
+         "--ignore-missing-files", *exclude], dict(given, TMPDIR=str(temporary)))
 
 
 def pack(stage, archive):

@@ -43,7 +43,7 @@ class RuntimeTest(unittest.TestCase):
         (scripts / "computer-use-patches/0002-one.patch").write_text("one\n")
         git(self.root, "init", "-q", str(self.source))
         self.commit()
-        self.made = []
+        self.made, self.whole = [], True
         self.enterContext(mock.patch.object(build, "build_driver", self.fake_driver))
         self.enterContext(mock.patch.object(build, "build_desktop", self.fake_desktop))
         self.enterContext(mock.patch.object(build, "participant", self.fake_participant))
@@ -64,7 +64,12 @@ class RuntimeTest(unittest.TestCase):
     def fake_desktop(self, work, _driver_dir, driver_record, key):
         self.made.append("desktop")
         archive = work / "out" / "desktop.tar.gz"
-        archive.write_text(driver_record["id"])
+        stage = work / "stage"
+        (stage / "env/bin").mkdir(parents=True)
+        (stage / "driver").write_text(driver_record["id"])
+        if self.whole:
+            (stage / "env/bin/conda-unpack").write_text("unpack")
+        build.pack(stage, archive)
         build.write_json(work / "out" / "record.json", {
             "key": key, "driver": driver_record["id"], "file": archive.name, "sha256": build.sha256(archive),
             "bytes": archive.stat().st_size})
@@ -179,6 +184,27 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(first.read_bytes(), second.read_bytes())
         with tarfile.open(first) as tar:
             self.assertEqual(sorted(tar.getnames()), ["env", "env/link", "python"])
+
+    def pack_with(self, script):
+        tools, work = self.root / "tools", self.root / "work"
+        (tools / "bin").mkdir(parents=True)
+        work.mkdir()
+        program = tools / "bin/conda-pack"
+        program.write_text("#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done\n" + script)
+        program.chmod(0o755)
+        with open(self.root / "log", "w") as log, redirect_stderr(log):
+            build.pack_environment(tools, self.root / "env", work / "stage", work / "tmp", build.variables(self.root))
+        return work
+
+    def test_the_desktop_is_packed_with_temporary_files_on_its_own_disk(self):
+        with mock.patch.dict(os.environ, {"TMPDIR": "/another/disk"}):
+            work = self.pack_with('mkdir -p "$out/bin"; echo "$TMPDIR" > "$out/bin/conda-unpack"\n')
+        self.assertEqual((work / "stage/bin/conda-unpack").read_text().strip(), str(work / "tmp"))
+
+    def test_a_desktop_packed_in_part_is_refused(self):
+        self.whole = False
+        self.assertNotEqual(self.run_build(), 0)
+        self.assertFalse((self.root / "install/runtime/manifest.json").exists())
 
     def test_the_locks_pin_every_package(self):
         for path in build.LOCKS.glob("*.conda"):
