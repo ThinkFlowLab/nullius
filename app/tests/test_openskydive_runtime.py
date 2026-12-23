@@ -1,0 +1,162 @@
+import importlib.util
+import io
+import json
+import os
+import shutil
+import subprocess
+import tarfile
+import tempfile
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+from unittest import mock
+
+RUNTIME = Path(__file__).resolve().parents[1] / "nullius/catalogue/agents/openskydive/runtime"
+
+
+def load(name):
+    spec = importlib.util.spec_from_file_location(f"openskydive_{name}", RUNTIME / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+build = load("build")
+identity = load("identity")
+REF = "8f79c0b750aa7549c15d9632d83467f9c7c5ea9a"
+
+
+def git(folder, *words):
+    return subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *words],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+class RuntimeTest(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(redirect_stderr(io.StringIO()))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.cache, self.source = self.root / "cache", self.root / "source"
+        scripts = self.source / "scripts"
+        (scripts / "computer-use-patches").mkdir(parents=True)
+        (scripts / "computer-use.ref").write_text(f"repo=https://example.invalid/cu\nref={'a' * 40}\nlinux_ref={REF}\n")
+        (scripts / "computer_use_patches.py").write_text(f"print('{REF}')\n")
+        (scripts / "computer-use-patches/0002-one.patch").write_text("one\n")
+        git(self.root, "init", "-q", str(self.source))
+        self.commit()
+        self.made = []
+        self.enterContext(mock.patch.object(build, "build_driver", self.fake_driver))
+        self.enterContext(mock.patch.object(build, "build_desktop", self.fake_desktop))
+        self.enterContext(mock.patch.object(build, "participant", self.fake_participant))
+        self.enterContext(mock.patch.object(build.platform, "machine", return_value="x86_64"))
+
+    def commit(self):
+        git(self.source, "add", "-A")
+        git(self.source, "commit", "-q", "--allow-empty", "-m", "change")
+
+    def fake_driver(self, work, facts, key):
+        self.made.append("driver")
+        wheel = work / "out" / "driver.whl"
+        wheel.write_text(json.dumps(facts["patches"]))
+        build.write_json(work / "out" / "record.json", {
+            "key": key, "ref": facts["ref"], "patches": facts["patches"], "tree": "t", "wheel": wheel.name,
+            "id": build.sha256(wheel)})
+
+    def fake_desktop(self, work, _driver_dir, driver_record, key):
+        self.made.append("desktop")
+        archive = work / "out" / "desktop.tar.gz"
+        archive.write_text(driver_record["id"])
+        build.write_json(work / "out" / "record.json", {
+            "key": key, "file": archive.name, "sha256": build.sha256(archive), "bytes": archive.stat().st_size})
+
+    def fake_participant(self, _install, _source, _driver_dir, _driver_record, extras):
+        self.made.append("participant" + "".join(f"+{name}" for name in extras))
+        return {}
+
+    def run_build(self, install="install", extra=(), commit=None):
+        self.made.clear()
+        return build.main(["--install", str(self.root / install), "--source", str(self.source), "--cache", str(self.cache),
+                           *(["--commit", commit] if commit else []), *(w for x in extra for w in ("--extra", x))])
+
+    def test_what_did_not_change_is_not_built_again(self):
+        self.assertEqual(self.run_build(), 0)
+        self.assertEqual(self.made, ["driver", "desktop", "participant"])
+        self.assertEqual(self.run_build("other", extra=["live"]), 0)
+        self.assertEqual(self.made, ["participant+live"])
+        self.commit()
+        self.assertEqual(self.run_build("third"), 0)
+        self.assertEqual(self.made, ["participant"])
+        (self.source / "scripts/computer-use-patches/0002-one.patch").write_text("two\n")
+        self.commit()
+        self.assertEqual(self.run_build("fourth"), 0)
+        self.assertEqual(self.made, ["driver", "desktop", "participant"])
+
+    def test_the_manifest_names_what_is_installed(self):
+        self.run_build(extra=["live"], commit=git(self.source, "rev-parse", "HEAD"))
+        out = self.root / "install/runtime"
+        manifest = identity.manifest(self.root / "install")
+        self.assertEqual(manifest["openskydive"]["commit"], git(self.source, "rev-parse", "HEAD"))
+        self.assertEqual(manifest["driver"]["ref"], REF)
+        self.assertEqual([patch["name"] for patch in manifest["driver"]["patches"]], ["0002-one.patch"])
+        self.assertEqual(manifest["extras"], ["live"])
+        self.assertEqual(build.sha256(out / manifest["desktop"]["file"]), manifest["desktop"]["sha256"])
+
+    def test_a_failed_build_is_not_kept(self):
+        def fails(work, _driver_dir, _driver_record, _key):
+            (work / "out" / "desktop.tar.gz").write_text("half")
+            raise build.BuildFailed("no")
+        with mock.patch.object(build, "build_desktop", fails):
+            self.assertEqual(self.run_build(), 1)
+        self.assertFalse((self.root / "install/runtime/manifest.json").exists())
+        self.assertEqual([p.name for p in (self.cache / "desktop").iterdir() if p.suffix != ".lock"], [])
+        self.assertEqual(self.run_build(), 0)
+        self.assertEqual(self.made, ["desktop", "participant"])
+
+    def test_a_damaged_build_is_refused(self):
+        self.run_build()
+        for path in (self.cache / "desktop").glob("*/desktop.tar.gz"):
+            path.write_text("other")
+        self.assertEqual(self.run_build("other"), 1)
+        self.assertFalse((self.root / "other/runtime/manifest.json").exists())
+
+    def test_another_commit_or_an_edited_checkout_is_refused(self):
+        self.assertEqual(self.run_build(commit="b" * 40), 1)
+        (self.source / "scripts/computer-use.ref").write_text("repo=x\nref=y\n")
+        self.assertEqual(self.run_build(), 1)
+        self.assertEqual(self.made, [])
+
+    def test_both_sides_must_hold_one_driver(self):
+        self.run_build()
+        install = self.root / "install"
+        ours = identity.manifest(install)
+        theirs = {name: ours[name] for name in ("schema", "platform", "driver")}
+        self.assertEqual(identity.check(install, json.dumps(theirs)), ours["driver"]["id"])
+        for name, value in (("id", "0" * 64), ("ref", "b" * 40), ("patches", []), ("tree", "u")):
+            with self.assertRaisesRegex(identity.Mismatch, name):
+                identity.check(install, dict(theirs, driver=dict(ours["driver"], **{name: value})))
+        with self.assertRaises(identity.Mismatch):
+            identity.check(install, {})
+
+    def test_an_archive_does_not_depend_on_when_it_is_made(self):
+        stage = self.root / "stage"
+        (stage / "env").mkdir(parents=True)
+        shutil.copy(RUNTIME / "desktop/python", stage / "python")
+        os.symlink("python", stage / "env/link")
+        first, second = self.root / "1.tar.gz", self.root / "2.tar.gz"
+        build.pack(stage, first)
+        os.utime(stage / "python", (1, 1))
+        build.pack(stage, second)
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        with tarfile.open(first) as tar:
+            self.assertEqual(sorted(tar.getnames()), ["env", "env/link", "python"])
+
+    def test_the_locks_pin_every_package(self):
+        for path in build.LOCKS.glob("*.conda"):
+            for line in path.read_text().splitlines()[1:]:
+                self.assertRegex(line, r"^https://conda\.anaconda\.org/conda-forge/\S+#sha256:[0-9a-f]{64}$")
+        for path in build.LOCKS.glob("*.pip"):
+            text = path.read_text()
+            self.assertGreaterEqual(text.count("--hash=sha256:"), text.count("=="))
+
+
+if __name__ == "__main__":
+    unittest.main()
