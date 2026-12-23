@@ -88,8 +88,33 @@
       "install": {
         "python": "3.12",
         "project": "bridge",
-        "extras": [
-          "live"
+        "files": [
+          "runtime/build.py",
+          "runtime/desktop/computer-use-mcp",
+          "runtime/desktop/python",
+          "runtime/desktop/setup",
+          "runtime/locks/bridge.pip",
+          "runtime/locks/desktop.conda",
+          "runtime/locks/desktop.pip",
+          "runtime/locks/live.pip",
+          "runtime/locks/pack.conda",
+          "runtime/locks/toolchain.conda",
+          "runtime/locks/toolchain.pip"
+        ],
+        "commands": [
+          [
+            "{install}/.venv/bin/python",
+            "-I",
+            "{install}/files/runtime/build.py",
+            "--install",
+            "{install}",
+            "--source",
+            "{install}/src",
+            "--cache",
+            "{cache}",
+            "--extra",
+            "live"
+          ]
         ]
       }
     }
