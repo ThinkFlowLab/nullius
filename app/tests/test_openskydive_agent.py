@@ -225,6 +225,8 @@ class AgentTests(unittest.TestCase):
                                          "notifications/initialized", "tools/list", "computer_use", "computer_use",
                                          "computer_use_reset"])
         self.assertFalse((self.root / "desk/fail").exists())
+        self.assertTrue(all(set(a) == {"what", "product", "here", "why"} for a in result["adjustments"]))
+        self.assertIn("driver", [a["what"] for a in result["adjustments"]])
 
     def test_the_bridge_gets_the_products_settings_and_none_of_this_machines_desktop(self):
         self.run_task("use")

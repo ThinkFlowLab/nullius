@@ -29,6 +29,18 @@ UNPACK = ("import os, sys, tarfile\n"
           "t = tarfile.open(sys.argv[1])\n"
           "t.extractall(sys.argv[2], **({'filter': 'fully_trusted'} if hasattr(tarfile, 'fully_trusted_filter') else {}))\n"
           "t.close()\nos.remove(sys.argv[1])")
+ADJUSTMENTS = (
+    {"what": "driver", "product": "a child process on the bridge's own computer",
+     "here": "in the desktop, each of its calls carried by a counted step", "why": "the port is the desktop's only door"},
+    {"what": "a driver call over 16 seconds", "product": "one call",
+     "here": "one more counted step for each further 16 seconds", "why": "the port answers nothing else during a step"},
+    {"what": "the driver's Python", "product": "the bridge's own", "here": "named by OPENSKYDIVE_DRIVER_PYTHON",
+     "why": "it runs in the desktop"},
+    {"what": "permission questions", "product": "a person answers", "here": "the client answers, each one recorded",
+     "why": "nobody is there to ask"},
+)
+MODEL_ADDRESS = {"what": "the model's address", "product": "the provider's own", "here": "the run's relay",
+                 "why": "the run meters every call"}
 
 
 class NotStarted(Exception):
@@ -98,7 +110,8 @@ class Trial:
         self.events = queue.Queue()
         self.questions = 0
         self.asked = []
-        self.record = {"schema": "nullius.openskydive/v1", "started": False, "ended": False, "adjustments": []}
+        self.record = {"schema": "nullius.openskydive/v1", "started": False, "ended": False,
+                       "adjustments": [MODEL_ADDRESS, *ADJUSTMENTS]}
         self.private = tempfile.mkdtemp(prefix="osd-")
         try:
             self._open(servers)
