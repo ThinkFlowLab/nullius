@@ -192,6 +192,11 @@ def source_facts(source):
             "patches": patches, "tool": tool}
 
 
+def made_of(target, record, wanted):
+    if {name: record.get(name) for name in wanted} != wanted:
+        raise BuildFailed(f"{target} holds another build than its name says: remove it")
+
+
 def locks_of(names):
     return {name: sha256(LOCKS / name) for name in names}
 
@@ -204,6 +209,7 @@ def driver(cache, facts):
         if work is not None:
             build_driver(work, facts, key)
     record = read_json(target / "record.json")
+    made_of(target, record, {"key": key, "ref": facts["ref"], "patches": facts["patches"]})
     if sha256(target / record["wheel"]) != record["id"]:
         raise BuildFailed(f"the kept driver {target} is damaged: remove it")
     return target, record
@@ -253,6 +259,7 @@ def desktop(cache, driver_dir, driver_record):
         if work is not None:
             build_desktop(work, driver_dir, driver_record, key)
     record = read_json(target / "record.json")
+    made_of(target, record, {"key": key, "driver": driver_record["id"]})
     if sha256(target / record["file"]) != record["sha256"]:
         raise BuildFailed(f"the kept desktop environment {target} is damaged: remove it")
     return target, record
@@ -285,7 +292,8 @@ def build_desktop(work, driver_dir, driver_record, key):
     if archive.stat().st_size > DESKTOP_LIMIT:
         raise BuildFailed("the desktop archive is over 256 MiB")
     write_json(work / "out" / "record.json", {
-        "key": key, "file": archive.name, "sha256": sha256(archive), "bytes": archive.stat().st_size,
+        "key": key, "driver": driver_record["id"], "file": archive.name, "sha256": sha256(archive),
+        "bytes": archive.stat().st_size,
         "unpacked_bytes": sum(path.lstat().st_size for path in stage.rglob("*") if not path.is_dir()),
     })
 
@@ -310,7 +318,7 @@ def participant(install, source, driver_dir, driver_record, extras):
     pip = ["uv", "pip", "install", "--quiet", "--compile-bytecode", "--python", python]
     for name in ("bridge", *extras):
         run([*pip, "--require-hashes", "-r", LOCKS / f"{name}.pip"], given)
-    run([*pip, "--no-deps", driver_dir / driver_record["wheel"]], given)
+    run([*pip, "--no-deps", "--reinstall", driver_dir / driver_record["wheel"]], given)
     run([*pip, "--no-deps", "-e", source / "bridge"], given)
     run([python, "-I", "-m", "compileall", "-q", source / "bridge/openskydive_bridge"], given)
     run(["uv", "pip", "check", "--python", python], given)

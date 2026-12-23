@@ -66,7 +66,8 @@ class RuntimeTest(unittest.TestCase):
         archive = work / "out" / "desktop.tar.gz"
         archive.write_text(driver_record["id"])
         build.write_json(work / "out" / "record.json", {
-            "key": key, "file": archive.name, "sha256": build.sha256(archive), "bytes": archive.stat().st_size})
+            "key": key, "driver": driver_record["id"], "file": archive.name, "sha256": build.sha256(archive),
+            "bytes": archive.stat().st_size})
 
     def fake_participant(self, _install, _source, _driver_dir, _driver_record, extras):
         self.made.append("participant" + "".join(f"+{name}" for name in extras))
@@ -117,6 +118,36 @@ class RuntimeTest(unittest.TestCase):
             path.write_text("other")
         self.assertEqual(self.run_build("other"), 1)
         self.assertFalse((self.root / "other/runtime/manifest.json").exists())
+
+    def test_a_kept_build_under_another_name_is_refused(self):
+        for kind in ("driver", "desktop"):
+            with self.subTest(kind):
+                shutil.rmtree(self.cache, ignore_errors=True)
+                self.run_build()
+                old, = (p for p in (self.cache / kind).iterdir() if p.is_dir())
+                kept = self.root / kind
+                shutil.copytree(old, kept)
+                patch = self.source / "scripts/computer-use-patches/0002-one.patch"
+                patch.write_text(patch.read_text() + kind)
+                self.commit()
+                self.run_build("next")
+                new, = (p for p in (self.cache / kind).iterdir() if p.is_dir() and p != old)
+                shutil.rmtree(new)
+                shutil.copytree(kept, new)
+                self.assertEqual(self.run_build("next"), 1)
+                self.assertFalse((self.root / "next/runtime/manifest.json").exists())
+
+    def test_the_desktop_runs_its_own_python_alone(self):
+        root = self.root / "desktop"
+        (root / "env/bin").mkdir(parents=True)
+        shutil.copy(RUNTIME / "desktop/python", root / "python")
+        fake = root / "env/bin/python"
+        fake.write_text('#!/bin/sh\necho "$1|$COMPUTER_USE_PYTHON|$PYTHONPATH|$PYTHONHOME|$DISPLAY"\n')
+        fake.chmod(0o755)
+        got = subprocess.run([root / "python", "-c", "x"], capture_output=True, text=True, check=True, env={
+            "PATH": os.environ["PATH"], "PYTHONPATH": "/other", "PYTHONHOME": "/other", "DISPLAY": ":7",
+            "COMPUTER_USE_PYTHON": "/other/python"}).stdout.strip()
+        self.assertEqual(got, f"-I|{fake.resolve()}|||:7")
 
     def test_another_commit_or_an_edited_checkout_is_refused(self):
         self.assertEqual(self.run_build(commit="b" * 40), 1)
