@@ -167,6 +167,8 @@ class Desk:
                     waiting.clear()
                     at, tools = said["at"], next((m["result"] for m in map(json.loads, said["lines"])
                                                   if m.get("id") == TOOLS["id"] and "result" in m), None)
+                    if said["over"] or tools is None:
+                        raise PortError("the driver in the desktop did not list its tools")
                     self.ready.set()
                 continue
             if message["method"] == "tools/list" and tools is not None:

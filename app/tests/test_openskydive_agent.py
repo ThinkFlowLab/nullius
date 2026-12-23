@@ -3,11 +3,13 @@ import json
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import tarfile
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -265,6 +267,22 @@ class AgentTests(unittest.TestCase):
     def test_a_bridge_that_ends_during_the_task_is_recorded(self):
         turn, result = self.run_task("gone")
         self.assertEqual((result["started"], result["ended"], result["end"]), (True, False, "failed"))
+
+    def test_a_bridge_that_ends_before_the_task_is_given_is_recorded(self):
+        client = self.client()
+        session = self.session(client)
+        subprocess.run(["pkill", "-f", str(self.root / "bridge.py")], check=True)
+        time.sleep(1)
+        turn = client.prompt(session, "use", timeout=30)
+        self.assertEqual(turn.text, "the bridge ended during the task")
+        self.assertEqual((self.result()["ended"], self.result()["end"]), (False, "failed"))
+
+    def test_a_driver_that_lists_no_tools_opens_no_session(self):
+        text = (self.root / "driver.py").read_text()
+        (self.root / "driver.py").write_text(text.replace('{"tools": ["listed"]} if', 'sys.exit(3) if'))
+        with self.assertRaisesRegex(acp.AgentFailed, "did not list its tools"):
+            self.session(self.client())
+        self.assertFalse(self.result()["started"])
 
     def test_a_call_the_product_gave_up_is_not_waited_for(self):
         text = (self.root / "entry/desk.py").read_text()

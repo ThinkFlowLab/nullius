@@ -203,10 +203,13 @@ class Trial:
         call = {"toolCallId": f"question-{self.questions}", "title": event.get("question") or "", "status": "pending"}
         options = [{"optionId": "yes", "name": event.get("allow") or "Allow", "kind": "allow_once"},
                    {"optionId": "no", "name": "Skip", "kind": "reject_once"}]
+        asked = {"allowed": False}
+        self.asked.append(asked)
+        self.note("question", question=event.get("question"))
         outcome = (self.agent.request("session/request_permission", {
             "sessionId": self.agent.session, "toolCall": call, "options": options}) or {}).get("outcome") or {}
         allowed = outcome.get("outcome") == "selected" and outcome.get("optionId") == "yes"
-        self.asked.append({"allowed": allowed})
+        asked["allowed"] = allowed
         self.note("permission", question=event.get("question"), allowed=allowed)
         self.tell("answer", task=TASK, id=event["id"], allow=allowed)
 
@@ -214,7 +217,10 @@ class Trial:
         self.desk.given.set()
         self.note("task")
         self.record["model"] = None
-        self.tell("start", task=TASK, text=text, mode="act")
+        try:
+            self.tell("start", task=TASK, text=text, mode="act")
+        except OSError:
+            self.note("bridge_gone")
         shown, last = 0, None
         while last is None:
             event = self.events.get()
