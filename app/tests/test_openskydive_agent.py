@@ -1,9 +1,11 @@
+import base64
 import hashlib
 import json
 import os
 import shutil
 import signal
 import socket
+import subprocess
 import sys
 import tarfile
 import tempfile
@@ -20,11 +22,12 @@ ENTRY = Path(__file__).resolve().parents[1] / "nullius/catalogue/agents/openskyd
 sys.path.insert(0, str(ENTRY))
 
 import agent  # noqa: E402
+import desk  # noqa: E402
 
 PORT = """
 import base64, json, os, subprocess, sys, time
 root, steps, pause, lost = sys.argv[1], int(sys.argv[2]), float(sys.argv[3]), json.loads(sys.argv[4])
-unsaid = json.loads(sys.argv[5])
+unsaid, torn = json.loads(sys.argv[5]), json.loads(sys.argv[6])
 folder, given, used = root + "/agent", root + "/given", 0
 os.makedirs(folder)
 
@@ -58,6 +61,7 @@ def call(tool, a):
         return {"steps_left": steps - used}
     answer = run({**a, "actions": []} if used in lost else a)
     answer = {n: None for n in answer} if used in unsaid else answer
+    answer = {n: v[:8] for n, v in answer.items()} if used in torn else answer
     time.sleep(pause)
     return {"steps_left": steps - used, "files": answer}
 
@@ -143,6 +147,18 @@ if words == "use":
 elif words == "ask":
     say("confirm", id="c1", question="Send it?", allow="Send")
     say("done", summary=json.dumps(json.loads(sys.stdin.readline())["allow"]), steps=0)
+elif words == "thrice":
+    said = []
+    for code in ("first", "second", "third", "fourth"):
+        got = use(code)
+        said.append(got.get("said") or "unknown")
+    say("done", summary=" ".join(said), steps=4)
+elif words == "cancels":
+    use("never", wait=False)
+    ask("tools/call", False, name="computer_use_reset", arguments={})
+    while json.loads(driver.stdout.readline())["id"] != number:
+        pass
+    say("done", summary="cancelled", steps=1)
 elif words == "wait":
     use("click", title="Click it")
     say("confirm", id="c1", question="Send it?", allow="Send")
@@ -234,13 +250,13 @@ class AgentTests(unittest.TestCase):
 
     grant = True
 
-    pause, lost, unsaid = 0, [], []
+    pause, lost, unsaid, torn = 0, [], [], []
 
     def session(self, client, steps=20):
         return client.new_session(str(self.root / "work"), [
             {"name": "computer", "command": sys.executable,
              "args": [str(self.root / "port.py"), str(self.root / "desk"), str(steps), str(self.pause),
-                      json.dumps(self.lost), json.dumps(self.unsaid)]}])
+                      json.dumps(self.lost), json.dumps(self.unsaid), json.dumps(self.torn)]}])
 
     def run_task(self, words, steps=20, **changed):
         client = self.client(**changed)
@@ -404,12 +420,52 @@ class AgentTests(unittest.TestCase):
                          ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1}))
         self.assertEqual(self.driver().count("computer_use"), 2)
 
-    def test_an_action_whose_answer_was_lost_is_not_done_again(self):
-        self.unsaid = [2]
-        turn, result = self.run_task("use")
-        self.assertEqual((turn.text, result["desktop"]["by_kind"]),
-                         ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1}))
-        self.assertEqual(self.driver().count("computer_use"), 2)
+    def test_an_action_whose_answer_was_lost_or_torn_is_not_done_again(self):
+        for name in ("unsaid", "torn"):
+            with self.subTest(name=name):
+                self.setUp()
+                self.unsaid, self.torn = [], []
+                setattr(self, name, [2])
+                turn, result = self.run_task("use")
+                self.assertEqual((turn.text, result["desktop"]["by_kind"]),
+                                 ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1}))
+                self.assertEqual(self.driver().count("computer_use"), 2)
+
+    def test_the_driver_goes_on_after_any_number_of_lost_calls(self):
+        self.lost = list(range(1, 10))
+        turn, result = self.run_task("thrice")
+        self.assertEqual(turn.text, "unknown unknown unknown fourth")
+        self.assertEqual(self.driver()[-1], "computer_use")
+
+    def test_a_call_given_up_while_it_was_lost_is_not_delivered(self):
+        self.lost, self.pause = [1], 1
+        turn, result = self.run_task("cancels")
+        self.assertEqual((turn.text, self.driver()[-1]), ("cancelled", "computer_use_reset"))
+        self.assertNotIn("computer_use", self.driver())
+
+    def exchanged(self, number, words, late=0.0):
+        code = desk.EXCHANGE.format(folder=str(self.root), sent=base64.b64encode(words.encode()).decode(), at=0,
+                                    ident=1, number=number, seconds=0.0, answer=f"{self.root}/said-{number}")
+        code = code.replace("    try:\n        _o.link", f"    _t.sleep({late})\n    try:\n        _o.link", 1)
+        return subprocess.Popen([sys.executable, "-c", code])
+
+    def test_a_late_first_process_changes_nothing(self):
+        first = self.exchanged(1, "one", late=1.5)
+        time.sleep(0.5)
+        again, second = self.exchanged(1, "one"), self.exchanged(2, "two", late=1.5)
+        for process in (first, again, second):
+            self.assertEqual(process.wait(10), 0)
+        self.assertEqual([(self.root / f"in-{n}").read_text() for n in (1, 2)], ["one", "two"])
+        self.assertEqual(list(self.root.glob("part-*")), [])
+
+    def test_a_step_under_way_is_in_the_record(self):
+        self.pause = 20
+        client = self.client()
+        session = self.session(client)
+        (self.root / "desk/given").touch()
+        with self.assertRaises(acp.Timeout):
+            client.prompt(session, "wait", timeout=2)
+        self.assertEqual((self.result()["desktop"]["in_flight"], self.result()["desktop"]["steps"]), ("agent", 0))
 
     def test_a_call_that_may_have_run_says_so_and_the_next_one_runs(self):
         for name, ran in (("lost", 1), ("unsaid", 2)):

@@ -34,7 +34,9 @@ number = 1
 while server.poll() is None:
     path = os.path.join(folder, f"in-{number}")
     if not os.path.exists(path):
-        number += os.path.exists(os.path.join(folder, f"in-{number + 1}")) and not os.path.exists(path)
+        later = [int(name[3:]) for name in os.listdir(folder) if name.startswith("in-") and int(name[3:]) > number]
+        if later and not os.path.exists(path):
+            number = min(later)
         time.sleep(0.01)
         continue
     with open(path, "rb") as source:

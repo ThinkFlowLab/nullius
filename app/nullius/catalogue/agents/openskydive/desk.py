@@ -27,24 +27,31 @@ try:
     _v = {{'code': _r.returncode, 'out': _r.stdout, 'err': _r.stderr}}
 except Exception as _e:
     _v = {{'code': 1, 'out': '', 'err': type(_e).__name__ + ': ' + str(_e)}}
-with open({answer!r}, 'w') as _f:
+with open({answer!r} + '.part', 'w') as _f:
     _j.dump(_v, _f)
+_o.replace({answer!r} + '.part', {answer!r})
 """
 
 START = """import json as _j, os as _o, subprocess as _s
 _o.makedirs({folder!r}, exist_ok=True)
 _s.Popen({command!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, start_new_session=True,
          env={{**_o.environ, **{variables!r}}})
-with open({answer!r}, 'w') as _f:
+with open({answer!r} + '.part', 'w') as _f:
     _j.dump({{'started': True}}, _f)
+_o.replace({answer!r} + '.part', {answer!r})
 """
 
 EXCHANGE = """import base64 as _b, json as _j, os as _o, time as _t
 _d, _sent, _at, _id = {folder!r}, _b.b64decode({sent!r}), {at!r}, {ident!r}
-if _sent and not _o.path.exists(_d + '/in-%d' % {number!r}):
-    with open(_d + '/part', 'wb') as _f:
+if _sent:
+    _p = _d + '/part-%d-%d' % ({number!r}, _o.getpid())
+    with open(_p, 'wb') as _f:
         _f.write(_sent)
-    _o.replace(_d + '/part', _d + '/in-%d' % {number!r})
+    try:
+        _o.link(_p, _d + '/in-%d' % {number!r})
+    except FileExistsError:
+        pass
+    _o.remove(_p)
 _end, _lines, _found, _over = _t.monotonic() + {seconds!r}, [], False, False
 while not _found:
     _over = _o.path.exists(_d + '/ended')
@@ -64,8 +71,9 @@ while not _found:
     if _found or _over or _t.monotonic() > _end:
         break
     _t.sleep(0.01)
-with open({answer!r}, 'w') as _f:
+with open({answer!r} + '.part', 'w') as _f:
     _j.dump({{'lines': _lines, 'at': _at, 'found': _found, 'over': _over}}, _f)
+_o.replace({answer!r} + '.part', {answer!r})
 """
 
 
@@ -112,15 +120,20 @@ class Desk:
         data = (said.get("files") or {}).get(path)
         if not isinstance(data, str):
             raise Lost(f"the desktop gave no answer: {str(data)[:200]}")
-        return json.loads(base64.b64decode(data))
+        try:
+            return json.loads(base64.b64decode(data))
+        except ValueError:
+            raise Lost("the desktop's answer is not whole") from None
 
-    def exchange(self, kind, sent, **fields):
+    def exchange(self, kind, sent, given_up=lambda: False, **fields):
         fields["sent"] = base64.b64encode(sent.encode()).decode()
         for attempt in range(LOST_MOST):
             try:
                 return self.act(EXCHANGE, kind if attempt == 0 else "wait", **fields)
             except Lost as error:
                 self.note("lost", kind=kind, why=str(error)[:200])
+                if given_up():
+                    raise
         raise Lost(f"the desktop gave no answer {LOST_MOST} times")
 
     def run(self, command, variables=None, seconds=110, kind="run"):
@@ -204,7 +217,8 @@ class Desk:
             while True:
                 number += bool(sent)
                 try:
-                    said = self.exchange(step_kind, sent, folder=folder, at=at, ident=message["id"], number=number,
+                    said = self.exchange(step_kind, sent, lambda: message["id"] in cancelled or not asked.empty(),
+                                         folder=folder, at=at, ident=message["id"], number=number,
                                          seconds=WAIT_SECONDS if self.given.is_set() else WINDOW_SECONDS)
                 except Lost:
                     if kind == "protocol":
