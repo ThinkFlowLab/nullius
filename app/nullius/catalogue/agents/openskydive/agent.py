@@ -39,6 +39,8 @@ ADJUSTMENTS = (
      "here": "one more counted step for each further 16 seconds", "why": "the port answers nothing else during a step"},
     {"what": "the driver's Python", "product": "the bridge's own", "here": "named by OPENSKYDIVE_DRIVER_PYTHON",
      "why": "it runs in the desktop"},
+    {"what": "the driver's working folder", "product": "the bridge's own", "here": "the desktop user's home",
+     "why": "the programs it opens start in it"},
     {"what": "permission questions", "product": "a person answers", "here": "the client answers, each one recorded",
      "why": "nobody is there to ask"},
 )
