@@ -33,9 +33,12 @@ _o.replace({answer!r} + '.part', {answer!r})
 """
 
 START = """import json as _j, os as _o, subprocess as _s
-_o.makedirs({folder!r}, exist_ok=True)
-_s.Popen({command!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, start_new_session=True,
-         env={{**_o.environ, **{variables!r}}})
+try:
+    _o.mkdir({folder!r})
+    _s.Popen({command!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, start_new_session=True,
+             env={{**_o.environ, **{variables!r}}})
+except FileExistsError:
+    pass
 with open({answer!r} + '.part', 'w') as _f:
     _j.dump({{'started': True}}, _f)
 _o.replace({answer!r} + '.part', {answer!r})

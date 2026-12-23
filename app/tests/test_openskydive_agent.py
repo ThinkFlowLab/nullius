@@ -446,7 +446,9 @@ class AgentTests(unittest.TestCase):
     def exchanged(self, number, words, late=0.0):
         code = desk.EXCHANGE.format(folder=str(self.root), sent=base64.b64encode(words.encode()).decode(), at=0,
                                     ident=1, number=number, seconds=0.0, answer=f"{self.root}/said-{number}")
-        code = code.replace("    try:\n        _o.link", f"    _t.sleep({late})\n    try:\n        _o.link", 1)
+        delivery = "    try:\n        _o.link"
+        self.assertEqual(code.count(delivery), 1)
+        code = code.replace(delivery, f"    _t.sleep({late})\n{delivery}")
         return subprocess.Popen([sys.executable, "-c", code])
 
     def test_a_late_first_process_changes_nothing(self):
@@ -457,6 +459,14 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(process.wait(10), 0)
         self.assertEqual([(self.root / f"in-{n}").read_text() for n in (1, 2)], ["one", "two"])
         self.assertEqual(list(self.root.glob("part-*")), [])
+
+    def test_a_driver_is_started_once_however_often_the_desktop_is_told(self):
+        code = desk.START.format(folder=str(self.root / "driver-1"), answer=str(self.root / "said"), variables={},
+                                 command=["sh", "-c", f"echo started >> {self.root}/starts"])
+        for _ in range(3):
+            subprocess.run([sys.executable, "-c", code], check=True)
+        time.sleep(1)
+        self.assertEqual((self.root / "starts").read_text(), "started\n")
 
     def test_a_step_under_way_is_in_the_record(self):
         self.pause = 20
