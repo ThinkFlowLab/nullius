@@ -168,6 +168,8 @@ class Trial:
             script.write(f'#!/bin/sh\nexec "{sys.executable}" -I "{HERE}/driver.py" "{door}" "$@"\n')
         os.chmod(python, 0o700)
         kept = {k: v for k, v in os.environ.items() if not k.startswith("OSD_") and k not in ("DISPLAY", "WAYLAND_DISPLAY")}
+        for name in ("NO_PROXY", "no_proxy"):
+            kept[name] = ",".join(filter(None, (kept.get(name), "127.0.0.1", "localhost")))
         self.bridge = subprocess.Popen(
             [f"{install}/.venv/bin/python", "-m", "openskydive_bridge"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
             stderr=self.log, cwd=self.private,

@@ -87,7 +87,7 @@ for line in sys.stdin:
 BRIDGE = """
 import json, os, subprocess, sys
 assert sys.argv[1:] == ["-m", "openskydive_bridge"], sys.argv
-state = {k: v for k, v in os.environ.items() if k.startswith(("OPEN", "OSD_", "GEMINI", "DISPLAY"))}
+state = {k: v for k, v in os.environ.items() if k.startswith(("OPEN", "OSD_", "GEMINI", "DISPLAY", "NO_", "no_"))}
 json.dump(state, open(os.environ["HOME"] + "/bridge.json", "w"))
 if os.environ["OPENSKYDIVE_MODEL"] == "broken":
     sys.exit(4)
@@ -227,9 +227,14 @@ class AgentTests(unittest.TestCase):
     def test_the_bridge_gets_the_products_settings_and_none_of_this_machines_desktop(self):
         self.run_task("use")
         given = json.loads((self.root / "home/bridge.json").read_text())
-        self.assertEqual({k: v for k, v in given.items() if k not in ("OPENSKYDIVE_DRIVER_PYTHON", "OPENSKYDIVE_RUN_LOGS")}, {
+        self.assertEqual({k: v for k, v in given.items() if not k.startswith(("NO_", "no_", "OPENSKYDIVE_DRIVER_PYTHON", "OPENSKYDIVE_RUN_LOGS"))}, {
             "OPENSKYDIVE_AGENT": "jiuwen", "OPENSKYDIVE_PROVIDER": "openrouter", "OPENSKYDIVE_MODEL": "m",
             "OPENSKYDIVE_GATEWAY_URL": "http://127.0.0.1:9/u/v1", "OPENROUTER_API_KEY": "k"})
+
+    def test_a_proxy_never_stands_between_the_bridge_and_loopback(self):
+        self.run_task("use", HTTP_PROXY="http://proxy:1", NO_PROXY="relay")
+        given = json.loads((self.root / "home/bridge.json").read_text())
+        self.assertEqual((given["NO_PROXY"], given["no_proxy"]), ("relay,127.0.0.1,localhost", "127.0.0.1,localhost"))
 
     def test_a_question_is_put_to_the_client_and_its_answer_is_recorded(self):
         for self.grant in (True, False):
