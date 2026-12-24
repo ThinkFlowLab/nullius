@@ -6,14 +6,7 @@
   "summary": "Harbor's terminal agent, used by Terminal-Bench.",
   "upstream": {
     "package": "harbor",
-    "version": "0.24.0",
     "license": "Apache-2.0"
-  },
-  "install": {
-    "python": "3.12",
-    "pip": [
-      "harbor==0.24.0"
-    ]
   },
   "start": {
     "command": [
@@ -49,5 +42,24 @@
   },
   "only_for": [
     "terminal-bench"
-  ]
+  ],
+  "default": "0.24.0",
+  "versions": {
+    "0.31.0": {
+      "install": {
+        "python": "3.12",
+        "pip": [
+          "harbor==0.31.0"
+        ]
+      }
+    },
+    "0.24.0": {
+      "install": {
+        "python": "3.12",
+        "pip": [
+          "harbor==0.24.0"
+        ]
+      }
+    }
+  }
 }

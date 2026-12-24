@@ -5,28 +5,7 @@
   "summary": "OpenClaw\u2019s personal assistant, with its native tools and configured MCP servers.",
   "upstream": {
     "package": "openclaw",
-    "version": "2026.11.12",
     "license": "MIT"
-  },
-  "install": {
-    "npm": [
-      "node@24.22.1",
-      "npm@10.9.9"
-    ],
-    "commands": [
-      [
-        "env",
-        "PATH={install}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
-        "{install}/node_modules/node/bin/node",
-        "{install}/node_modules/npm/bin/npm-cli.js",
-        "install",
-        "--no-audit",
-        "--no-fund",
-        "--prefix",
-        "{install}",
-        "openclaw@2026.11.12"
-      ]
-    ]
   },
   "start": {
     "acp": [
@@ -95,6 +74,53 @@
         "off"
       ],
       "default": "default"
+    }
+  },
+  "default": "2026.11.12",
+  "versions": {
+    "2026.12.17": {
+      "install": {
+        "npm": [
+          "node@24.22.1",
+          "npm@10.9.9"
+        ],
+        "commands": [
+          [
+            "env",
+            "PATH={install}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
+            "{install}/node_modules/node/bin/node",
+            "{install}/node_modules/npm/bin/npm-cli.js",
+            "install",
+            "--no-audit",
+            "--no-fund",
+            "--prefix",
+            "{install}",
+            "openclaw@2026.12.17"
+          ]
+        ]
+      }
+    },
+    "2026.11.12": {
+      "install": {
+        "npm": [
+          "node@24.22.1",
+          "npm@10.9.9"
+        ],
+        "commands": [
+          [
+            "env",
+            "PATH={install}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin",
+            "{install}/node_modules/node/bin/node",
+            "{install}/node_modules/npm/bin/npm-cli.js",
+            "install",
+            "--no-audit",
+            "--no-fund",
+            "--prefix",
+            "{install}",
+            "openclaw@2026.11.12"
+          ]
+        ]
+      }
     }
   }
 }

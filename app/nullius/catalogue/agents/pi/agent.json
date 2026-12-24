@@ -4,19 +4,9 @@
   "label": "Pi",
   "company": "Earendil",
   "summary": "An extensible terminal coding agent; over ACP it gets no session MCP servers.",
-  "was": ["0.0.35"],
   "upstream": {
     "package": "@earendil-works/pi-coding-agent",
-    "version": "1.7.0",
-    "adapter": {"package": "pi-acp", "version": "0.0.35", "license": "MIT"},
-    "license": "MIT",
-    "core": "@earendil-works/pi-coding-agent 1.7.0, installed beside the adapter, which starts pi from PATH"
-  },
-  "install": {
-    "npm": [
-      "pi-acp@0.0.35",
-      "@earendil-works/pi-coding-agent@1.7.0"
-    ]
+    "license": "MIT"
   },
   "start": {
     "acp": [
@@ -76,6 +66,34 @@
         "high": "\"defaultThinkingLevel\": \"high\",",
         "xhigh": "\"defaultThinkingLevel\": \"xhigh\",",
         "max": "\"defaultThinkingLevel\": \"max\","
+      }
+    }
+  },
+  "default": "1.7.0",
+  "versions": {
+    "1.11.0": {
+      "upstream": {
+        "adapter": {"package": "pi-acp", "version": "0.0.36", "license": "MIT"},
+        "core": "@earendil-works/pi-coding-agent 1.11.0, installed beside the adapter, which starts pi from PATH"
+      },
+      "install": {
+        "npm": [
+          "pi-acp@0.0.36",
+          "@earendil-works/pi-coding-agent@1.11.0"
+        ]
+      }
+    },
+    "1.7.0": {
+      "was": ["0.0.35"],
+      "upstream": {
+        "adapter": {"package": "pi-acp", "version": "0.0.35", "license": "MIT"},
+        "core": "@earendil-works/pi-coding-agent 1.7.0, installed beside the adapter, which starts pi from PATH"
+      },
+      "install": {
+        "npm": [
+          "pi-acp@0.0.35",
+          "@earendil-works/pi-coding-agent@1.7.0"
+        ]
       }
     }
   }

@@ -55,6 +55,13 @@ class StandardBenchmarkSwitch(CompilerCase):
         self.assertEqual(out[4], ["computer-use-preview"])                          # Like the paper: the chosen agent's models
         self.assertEqual(out[5], ["original", "nop"])
 
+    def test_a_recipe_or_link_naming_an_agent_without_its_version_opens_its_default(self):
+        out = self.js('const r=C.fromJSON(JSON.stringify({version:1,harness:"standard",benchmark:"gsm8k",others:["goose"],options:{goose:{way:"cli"}}}));'
+                      'const d=C.standard().agents.find(a=>a.base==="goose"&&a.default).key;'
+                      'process.stdout.write(JSON.stringify([d,r.others,r.options,C.prefill({standard:"gsm8k",other:"goose"}).others]));')
+        self.assertIn("@", out[0])
+        self.assertEqual(out[1:], [[out[0]], {out[0]: {"way": "cli"}}, [out[0]]])
+
     def test_no_limit_is_forced_until_the_user_types_one(self):
         """The benchmark's and the agent's own limits apply by themselves: choosing a setup or a
         benchmark forces none on the recipe, and a saved recipe keeps exactly what it was saved with.
@@ -89,15 +96,15 @@ class StandardBenchmarkSwitch(CompilerCase):
         self.assertEqual(out, ["paper", "gpt-4-turbo", ["original"], ["original"]])
 
     def test_fresh_interface_uses_compatibility_but_saved_intent_and_single_way_agents_stay(self):
-        out = self.js('const r=C.createStandard("webvoyager","pi"), fresh=JSON.parse(JSON.stringify(r));'
-                      'r.options.pi.way="acp";const saved=C.fromJSON(JSON.stringify(r));C.setStandardBenchmark(saved,"webvoyager");'
-                      'const gsm=C.createStandard("gsm8k");C.toggleParticipant(gsm,"pi");'
+        out = self.js('const r=C.createStandard("webvoyager","pi@1.7.0"), fresh=JSON.parse(JSON.stringify(r));'
+                      'r.options["pi@1.7.0"].way="acp";const saved=C.fromJSON(JSON.stringify(r));C.setStandardBenchmark(saved,"webvoyager");'
+                      'const gsm=C.createStandard("gsm8k");C.toggleParticipant(gsm,"pi@1.7.0");'
                       'const suite=C.createStandard("dmbench");suite.datasets=["swe-bench-verified.verified"];suite.others=[];suite.backend="container";'
-                      'C.toggleParticipant(suite,"mini-swe-agent",["cli"]);'
+                      'C.toggleParticipant(suite,"mini-swe-agent@2.4.6",["cli"]);'
                       'process.stdout.write(JSON.stringify({fresh,saved,gsm:gsm.options,suite}));')
-        self.assertEqual(out["fresh"]["options"], {"pi": {"way": "cli"}})
-        self.assertEqual(out["saved"]["options"], {"pi": {"way": "acp"}})
-        self.assertEqual(out["gsm"], {"pi": {"way": "acp"}})
+        self.assertEqual(out["fresh"]["options"], {"pi@1.7.0": {"way": "cli"}})
+        self.assertEqual(out["saved"]["options"], {"pi@1.7.0": {"way": "acp"}})
+        self.assertEqual(out["gsm"], {"pi@1.7.0": {"way": "acp"}})
         self.assertEqual(out["suite"]["options"], {})
         for key in ("fresh", "saved", "suite"):
             compiled = recipe.compile(dict(out[key], model="gpt-5-mini", judge_model="gpt-4.1-mini", provider="openai", unsandboxed=True))

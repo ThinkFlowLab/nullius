@@ -3,6 +3,169 @@
   "kind": "agent",
   "key": "pi",
   "versions": {
+    "1.11.0": {
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "1.11.0",
+          "adapter": "0.0.36",
+          "kit_version": 1,
+          "backend": "container",
+          "options": {
+            "reasoning_effort": "off"
+          }
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "1.11.0",
+          "adapter": "0.0.36",
+          "kit_version": 1,
+          "backend": "container",
+          "options": {
+            "reasoning_effort": "off"
+          }
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "1.11.0",
+          "adapter": "0.0.36",
+          "kit_version": 1,
+          "backend": "container",
+          "options": {
+            "reasoning_effort": "off"
+          }
+        },
+        "agent.search/v1": {
+          "passed": "3/3",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "1.11.0",
+          "adapter": "0.0.36",
+          "kit_version": 1,
+          "backend": "container",
+          "options": {
+            "reasoning_effort": "off"
+          }
+        },
+        "cli": {
+          "agent.task/v1": {
+            "passed": "3/3",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "1.11.0",
+            "kit_version": 1,
+            "backend": "container",
+            "options": {
+              "reasoning_effort": "off"
+            }
+          },
+          "agent.workspace/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "1.11.0",
+            "kit_version": 1,
+            "backend": "container",
+            "options": {
+              "reasoning_effort": "off"
+            }
+          },
+          "agent.conversation/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "1.11.0",
+            "kit_version": 1,
+            "backend": "container",
+            "options": {
+              "reasoning_effort": "off"
+            }
+          },
+          "agent.search/v1": {
+            "passed": "3/3",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "1.11.0",
+            "kit_version": 1,
+            "backend": "container",
+            "options": {
+              "reasoning_effort": "off"
+            }
+          },
+          "failed": {
+            "agent.tools/v1": {
+              "passed": "0/2",
+              "model": "gpt-5.4-nano",
+              "provider": "openai",
+              "version": "1.11.0",
+              "kit_version": 1,
+              "backend": "container",
+              "repeat": 3,
+              "checks": {
+                "one-tool": "0/3",
+                "arguments": "0/3"
+              },
+              "skills": {
+                "decoys": {
+                  "passed": "1/3",
+                  "ok": false
+                },
+                "chain": {
+                  "passed": "0/3",
+                  "ok": false
+                },
+                "retry": {
+                  "passed": "3/3",
+                  "ok": true
+                }
+              },
+              "options": {
+                "reasoning_effort": "off"
+              }
+            },
+            "agent.computer/v1": {
+              "passed": "0/4",
+              "model": "gpt-4.1-mini",
+              "provider": "openai",
+              "version": "1.11.0",
+              "kit_version": 1,
+              "backend": "container",
+              "skills": {
+                "drag": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "scroll": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "recover": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "batch": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "late": {
+                  "passed": "0/1",
+                  "ok": false
+                }
+              },
+              "options": {
+                "reasoning_effort": "off"
+              }
+            }
+          }
+        }
+      }
+    },
     "1.7.0": {
       "proven": {
         "agent.task/v1": {

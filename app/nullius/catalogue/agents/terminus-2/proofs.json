@@ -3,6 +3,18 @@
   "kind": "agent",
   "key": "terminus-2",
   "versions": {
+    "0.31.0": {
+      "proven": {
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "gpt-4.1-mini",
+          "provider": "openai",
+          "version": "0.31.0",
+          "kit_version": 1,
+          "backend": "container"
+        }
+      }
+    },
     "0.24.0": {
       "proven": {
         "agent.workspace/v1": {

@@ -413,6 +413,7 @@ def _other_page(o: dict) -> dict:
     # a benchmark's own agent
     own = {"benchmark": o["benchmark"], "benchmark_label": o["benchmark_label"], "models": list(o.get("models") or []), "agent": o["start"]["driver"]["agent"]} \
         if "driver" in (o.get("start") or {}) else {}
+    was = [f"{o['key']}@{w}" for w in o.get("was") or []] + ([o["key"]] if o["_ref"] != o["key"] and o.get("_version") == o.get("_default") else [])
     return {**own, "key": o["_ref"], "base": o["key"], "label": definitions.title(o), "summary": o["summary"], "kind": o["_kind"],
             "featureKind": o.get("kind", ""), "protocol": protocol(o), "apis": list((o.get("model") or {}).get("apis") or ["chat"]), "version": str((o.get("upstream") or {}).get("version") or ""),
             "default": o.get("_version") == o.get("_default"),
@@ -428,8 +429,8 @@ def _other_page(o: dict) -> dict:
                         for n, x in (o.get("options") or {}).items()},
             **({"fidelity": {k: o["proven"]["fidelity"].get(k) for k in ("verdict", "model")}}
                if isinstance((o.get("proven") or {}).get("fidelity"), dict) else {}),
-            # the refs it had before its version was renamed: a recipe or link naming one opens it
-            **({"was": [f"{o['key']}@{w}" for w in o["was"]]} if o.get("was") else {})}
+            # the refs it had before its version was renamed, and its key alone, which names the default: a recipe or link naming one opens it
+            **({"was": was} if was else {})}
 
 
 def _with_versions(b: dict) -> dict:

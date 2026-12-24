@@ -6,15 +6,7 @@
   "summary": "Princeton's 100-line agent, bash only.",
   "upstream": {
     "package": "mini-swe-agent",
-    "version": "2.4.6",
     "license": "MIT"
-  },
-  "install": {
-    "python": "3.12",
-    "pip": [
-      "mini-swe-agent==2.4.6",
-      "litellm==1.105.7"
-    ]
   },
   "start": {
     "command": [
@@ -54,5 +46,26 @@
     "swe-bench-verified",
     "swe-bench-multilingual",
     "swe-bench-pro"
-  ]
+  ],
+  "default": "2.4.6",
+  "versions": {
+    "3.1.0": {
+      "install": {
+        "python": "3.12",
+        "pip": [
+          "mini-swe-agent==3.1.0",
+          "litellm==1.114.2"
+        ]
+      }
+    },
+    "2.4.6": {
+      "install": {
+        "python": "3.12",
+        "pip": [
+          "mini-swe-agent==2.4.6",
+          "litellm==1.105.7"
+        ]
+      }
+    }
+  }
 }

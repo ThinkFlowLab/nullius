@@ -6,13 +6,7 @@
   "summary": "The open-source terminal coding agent.",
   "upstream": {
     "package": "opencode-ai",
-    "version": "1.18.35",
     "license": "MIT"
-  },
-  "install": {
-    "npm": [
-      "opencode-ai@1.18.35"
-    ]
   },
   "start": {
     "acp": [
@@ -90,6 +84,23 @@
       "writes": {
         "default": "allow",
         "off": "deny"
+      }
+    }
+  },
+  "default": "1.18.35",
+  "versions": {
+    "1.19.6": {
+      "install": {
+        "npm": [
+          "opencode-ai@1.19.6"
+        ]
+      }
+    },
+    "1.18.35": {
+      "install": {
+        "npm": [
+          "opencode-ai@1.18.35"
+        ]
       }
     }
   }

@@ -3,6 +3,36 @@
   "kind": "agent",
   "key": "mini-swe-agent",
   "versions": {
+    "3.1.0": {
+      "proven": {
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "gpt-4.1-mini",
+          "provider": "openai",
+          "version": "3.1.0",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "failed": {
+          "agent.task/v1": {
+            "passed": "0/3",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "3.1.0",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.search/v1": {
+            "passed": "0/3",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "3.1.0",
+            "kit_version": 1,
+            "backend": "container"
+          }
+        }
+      }
+    },
     "2.4.6": {
       "proven": {
         "agent.workspace/v1": {

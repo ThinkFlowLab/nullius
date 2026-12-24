@@ -56,6 +56,84 @@
   },
   "default": "0.172.0",
   "versions": {
+    "0.178.0": {
+      "upstream": {
+        "adapter": {"package": "@agentclientprotocol/codex-acp", "version": "2.16.1", "license": "Apache-2.0"},
+        "core": "@openai/codex 0.178.0, a dependency of the adapter (^0.178.0), pinned in install"
+      },
+      "install": {
+        "npm": [
+          "@agentclientprotocol/codex-acp@2.16.1",
+          "@openai/codex@0.178.0"
+        ]
+      },
+      "env": {
+        "INITIAL_AGENT_MODE": "agent-full-access"
+      },
+      "start": {
+        "acp": [
+          "{install}/node_modules/.bin/codex-acp"
+        ],
+        "command": [
+          "node",
+          "{here}/cli.mjs",
+          "{install}/node_modules/.bin/codex",
+          "{mcp}",
+          "new",
+          "--",
+          "{prompt}"
+        ],
+        "resume": [
+          "node",
+          "{here}/cli.mjs",
+          "{install}/node_modules/.bin/codex",
+          "{mcp}",
+          "resume",
+          "--",
+          "{prompt}"
+        ]
+      },
+      "options": {
+        "reasoning_effort": {
+          "summary": "Codex reasoning effort; medium matches the adapter fallback and CLI configuration.",
+          "values": [
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "default": "medium"
+        },
+        "mcp_tool_list_changed": {
+          "label": "Follow tool list changes",
+          "summary": "Re-read MCP tools when a server changes them; off matches Codex's default (core 0.164+).",
+          "values": [
+            "off",
+            "on"
+          ],
+          "default": "off",
+          "writes": {
+            "off": "false",
+            "on": "true"
+          }
+        }
+      },
+      "model": {
+        "apis": [
+          "responses"
+        ],
+        "env": {
+          "CODEX_HOME": "{home}/.codex",
+          "NULLIUS_RELAY_KEY": "{key}"
+        },
+        "files": {
+          "{home}/.codex/config.toml": "config-2.12.1.toml"
+        }
+      }
+    },
     "0.172.0": {
       "was": ["2.12.1"],
       "upstream": {

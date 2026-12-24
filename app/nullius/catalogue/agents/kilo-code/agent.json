@@ -6,13 +6,7 @@
   "summary": "Kilo's terminal coding agent with native ACP support.",
   "upstream": {
     "package": "@kilocode/cli",
-    "version": "7.8.40",
     "license": "MIT"
-  },
-  "install": {
-    "npm": [
-      "@kilocode/cli@7.8.40"
-    ]
   },
   "start": {
     "acp": [
@@ -96,6 +90,23 @@
       "writes": {
         "default": "",
         "off": ", \"webfetch\": \"deny\", \"websearch\": \"deny\""
+      }
+    }
+  },
+  "default": "7.8.40",
+  "versions": {
+    "7.10.0": {
+      "install": {
+        "npm": [
+          "@kilocode/cli@7.10.0"
+        ]
+      }
+    },
+    "7.8.40": {
+      "install": {
+        "npm": [
+          "@kilocode/cli@7.8.40"
+        ]
       }
     }
   }

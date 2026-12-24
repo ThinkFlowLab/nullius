@@ -70,6 +70,13 @@
   },
   "default": "1.53.0",
   "versions": {
+    "1.64.0": {
+      "install": {
+        "npm": [
+          "@aaif/goose-acp@1.64.0"
+        ]
+      }
+    },
     "1.61.1": {
       "install": {
         "npm": [

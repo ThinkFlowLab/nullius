@@ -3,6 +3,184 @@
   "kind": "agent",
   "key": "openclaw",
   "versions": {
+    "2026.12.17": {
+      "proven": {
+        "agent.task/v1": {
+          "passed": "3/3",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "2026.12.17",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.workspace/v1": {
+          "passed": "2/2",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "2026.12.17",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "agent.tools/v1": {
+          "passed": "2/2",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "2026.12.17",
+          "kit_version": 1,
+          "backend": "container",
+          "skills": {
+            "decoys": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "chain": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "retry": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        },
+        "agent.conversation/v1": {
+          "passed": "2/2",
+          "model": "gpt-5.4-nano",
+          "provider": "openai",
+          "version": "2026.12.17",
+          "kit_version": 1,
+          "backend": "container"
+        },
+        "failed": {
+          "agent.search/v1": {
+            "passed": "0/3",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.12.17",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.computer/v1": {
+            "passed": "1/4",
+            "model": "gpt-4.1-mini",
+            "provider": "openai",
+            "version": "2026.12.17",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "drag": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "scroll": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "recover": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "batch": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "late": {
+                "passed": "0/1",
+                "ok": false
+              }
+            }
+          }
+        },
+        "cli": {
+          "agent.task/v1": {
+            "passed": "3/3",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.12.17",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.workspace/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.12.17",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "agent.tools/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.12.17",
+            "kit_version": 1,
+            "backend": "container",
+            "skills": {
+              "decoys": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "chain": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "retry": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
+          },
+          "agent.conversation/v1": {
+            "passed": "2/2",
+            "model": "gpt-5.4-nano",
+            "provider": "openai",
+            "version": "2026.12.17",
+            "kit_version": 1,
+            "backend": "container"
+          },
+          "failed": {
+            "agent.search/v1": {
+              "passed": "2/3",
+              "model": "gpt-5.4-nano",
+              "provider": "openai",
+              "version": "2026.12.17",
+              "kit_version": 1,
+              "backend": "container"
+            },
+            "agent.computer/v1": {
+              "passed": "2/4",
+              "model": "gpt-4.1-mini",
+              "provider": "openai",
+              "version": "2026.12.17",
+              "kit_version": 1,
+              "backend": "container",
+              "skills": {
+                "drag": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "scroll": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "recover": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "batch": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "late": {
+                  "passed": "0/1",
+                  "ok": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "2026.11.12": {
       "proven": {
         "agent.task/v1": {

@@ -71,7 +71,7 @@ class AgentGrid(unittest.TestCase):
                 codex = [c for k, c in cards.items() if k.split("@", 1)[0] == "codex"]
                 self.assertTrue(codex)
                 self.assertTrue(all("disabled" not in c and ("0/2" if record else "not run") in c for c in codex))
-                self.assertNotIn("mini-swe-agent", cards)             # no task port, independently of its kit result
+                self.assertNotIn("mini-swe-agent@2.4.6", cards)       # no task port, independently of its kit result
                 out = io.StringIO()
                 with redirect_stdout(out):
                     self.assertEqual(cli.cmd_fit(argparse.Namespace(benchmark="gsm8k")), 0)
@@ -112,17 +112,17 @@ class AgentGrid(unittest.TestCase):
                     with self.subTest(bench=bench, view=view):
                         html, cards = self.grid(bench + "&view=" + view)
                         container = next(attrs for tag, attrs in Elements(html).elements
-                                         if attrs.get("id") == "pick-pi")
+                                         if attrs.get("id") == "pick-pi-1.7.0")
                         self.assertEqual(json.loads(container["data-ways"]), expected)
-                        self.assertEqual(st["ways"][bench]["pi"], expected)
+                        self.assertEqual(st["ways"][bench]["pi@1.7.0"], expected)
                         if view == "cards":
-                            self.assertIn("0/9" if bench == "gsm8k" else "0/2", cards["pi"])
-                            self.assertNotIn("0/2" if bench == "gsm8k" else "0/9", cards["pi"])
+                            self.assertIn("0/9" if bench == "gsm8k" else "0/2", cards["pi@1.7.0"])
+                            self.assertNotIn("0/2" if bench == "gsm8k" else "0/9", cards["pi@1.7.0"])
                             if bench == "osworld2":
                                 self.assertNotIn("jiuwenswarm@0.2.7", cards)  # computer is genuinely absent
                                 self.assertNotIn("jiuwenswarm@0.2.8", cards)
         _, cards = self.grid('dmbench&members=["swe-bench-verified.verified"]')
-        self.assertNotIn("data-ways", cards["mini-swe-agent"])   # its CLI is not an Interface option
+        self.assertNotIn("data-ways", cards["mini-swe-agent@2.4.6"])   # its CLI is not an Interface option
 
     def test_benchmark_agents_identify_their_source_on_the_card(self):
         _, cards = self.grid("mypcbench")
