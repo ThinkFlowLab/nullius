@@ -25,7 +25,6 @@ DESKTOP_BUILD = 2
 UNPACK = "env/bin/conda-unpack"
 PYTHON = "3.12"
 PLATFORM = "linux-x86_64"
-EXTRAS = ("live",)
 DESKTOP_LIMIT = 256 * 1024 * 1024
 MICROMAMBA = (
     "https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-linux-64",
@@ -62,7 +61,7 @@ from computer_use_linux.runtime.resources import check_installation
 check_installation(6, installed=True)
 """
 BRIDGE_CHECK = """
-import importlib, sys
+import importlib
 from openskydive_bridge import driver_patches
 from openskydive_bridge.doctor import runtime_problem
 problem = runtime_problem(importlib.import_module)
@@ -71,9 +70,6 @@ if problem and not problem.endswith(": backend_missing"):
 driver_patches.require()
 if not driver_patches.offers_element_baseline():
     raise SystemExit("the driver lacks the element check")
-if "live" in sys.argv[1:]:
-    for name in ("websockets", "httpx", "certifi", "opencc", "openskydive_bridge.live_gemini"):
-        importlib.import_module(name)
 """
 
 
@@ -338,22 +334,22 @@ def pinned_in(names):
                 for line in (LOCKS / f"{name}.pip").read_text(encoding="utf-8").splitlines() if "==" in line)
 
 
-def participant(install, source, driver_dir, driver_record, extras):
-    folder, given, locks = install / ".venv", variables(install), (*PARTICIPANT_LOCKS, *extras)
+def participant(install, source, driver_dir, driver_record):
+    folder, given = install / ".venv", variables(install)
     python, pip = folder / "bin/python", ["uv", "pip", "install", "--quiet", "--no-deps", "--no-index"]
     if folder.exists():
         remove(folder)
     run(["uv", "venv", "--quiet", "--python-preference", "only-managed", "--python", PYTHON, folder], dict(os.environ))
     run(["uv", "pip", "sync", "--quiet", "--compile-bytecode", "--require-hashes", "--only-binary", ":all:",
-         "--python", python, *(LOCKS / f"{name}.pip" for name in locks)], given)
+         "--python", python, *(LOCKS / f"{name}.pip" for name in PARTICIPANT_LOCKS)], given)
     run([*pip, "--compile-bytecode", "--python", python, driver_dir / driver_record["wheel"]], given)
     run([*pip, "--no-build-isolation", "--python", python, "-e", source / "bridge"], given)
     run([python, "-I", "-m", "compileall", "-q", source / "bridge/openskydive_bridge"], given)
     run(["uv", "pip", "check", "--python", python], given)
-    run([python, "-I", "-c", BRIDGE_CHECK, *extras], given)
+    run([python, "-I", "-c", BRIDGE_CHECK], given)
     listed = json.loads(run(["uv", "pip", "list", "--python", python, "--format", "json"], given, capture=True))
     versions = {item["name"]: item["version"] for item in listed}
-    if {name: version for name, version in versions.items() if name not in OWN} != pinned_in(locks):
+    if {name: version for name, version in versions.items() if name not in OWN} != pinned_in(PARTICIPANT_LOCKS):
         raise BuildFailed("the packages of the bridge's environment are not the pinned ones")
     return versions
 
@@ -369,20 +365,20 @@ def build(options):
         if source.exists():
             remove(source)
         checkout(options.repository, options.commit, source, dict(os.environ, GIT_TERMINAL_PROMPT="0"))
-    facts, extras = source_facts(source), sorted(set(options.extra))
+    facts = source_facts(source)
     if options.commit and options.commit != facts["commit"]:
         raise BuildFailed(f"the checkout is at {facts['commit']}, not at {options.commit}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "manifest.json").unlink(missing_ok=True)
     driver_dir, driver_record = driver(cache, facts)
     desktop_dir, desktop_record = desktop(cache, driver_dir, driver_record)
-    versions = participant(install, source, driver_dir, driver_record, extras)
+    versions = participant(install, source, driver_dir, driver_record)
     archive = out / desktop_record["file"]
     archive.unlink(missing_ok=True)
     shutil.copyfile(desktop_dir / desktop_record["file"], archive)
     write_json(out / ".manifest.json", {
         "schema": SCHEMA, "platform": PLATFORM, "openskydive": {"commit": facts["commit"]}, "driver": driver_record,
-        "desktop": desktop_record, "extras": extras, "versions": versions,
+        "desktop": desktop_record, "versions": versions,
     })
     os.replace(out / ".manifest.json", out / "manifest.json")
     if not options.cache:
@@ -397,7 +393,6 @@ def main(argv=None):
     parser.add_argument("--repository")
     parser.add_argument("--commit")
     parser.add_argument("--cache")
-    parser.add_argument("--extra", action="append", default=[], choices=EXTRAS)
     options = parser.parse_args(argv)
     if not options.source and not (options.repository and options.commit):
         parser.error("--source, or --repository with --commit")

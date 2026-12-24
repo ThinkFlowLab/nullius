@@ -4,7 +4,8 @@ openSkydive's own bridge runs beside the unit and drives its desktop through the
 [computer port](../standard.md). Prompts and tools are unedited. It runs in
 its cascaded mode, on the written task.
 
-- Linux x86_64 only. A first install takes up to 20 minutes, mostly downloads.
+- Linux x86_64 with glibc 2.34 or newer only. A first install takes up to 20
+  minutes, mostly downloads.
 - The model must read pictures and call tools.
 - Model settings: `openrouter` when the run's provider is OpenRouter, `custom`
   for any other provider or a server of your own. Nullius does not check that
