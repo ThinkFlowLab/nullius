@@ -502,7 +502,8 @@ The upstream's dependencies go in `driver.install` (a Module's `install` is the 
 | `project` | The upstream itself, from its clone; `locked: true` installs it at its own lock file's pins (`uv export --frozen`), `pip` resolved beside them |
 | `virtual` | With `locked`: the lock's pins without the project itself; the driver imports the upstream from its clone |
 | `extras`, `prefetch` | The project's extras; what to download ahead |
-| `commands` | The upstream's own install steps, run last in the install folder (`{install}`) |
+| `files` | Files of an agent's or a Module's definition folder that `commands` use, copied to `{install}/files`; one changed is installed again |
+| `commands` | The upstream's own install steps, run last in the install folder (`{install}`); `{cache}` is a folder the entry's installs share, for a build kept between them |
 
 #### Benchmark options
 

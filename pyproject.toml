@@ -58,7 +58,7 @@ dependencies = {file = ["app/requirements.txt"]}
 nullius = ["manual.md", "mcp.md"]
 "nullius.skills" = ["evaluation/**/*.md", "evaluation/**/*.py", "evaluation/**/*.html", "integrations/**/*.md", "integrations/**/*.py", "integrations/**/*.html"]
 "nullius.docs" = ["field-guide.md"]
-"nullius.catalogue" = ["agents/*/*.json", "agents/*/*.mjs", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.txt", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "suites/*/*.json", "modules/*/*.json", "modules/*/*.py"]
+"nullius.catalogue" = ["agents/*/*.json", "agents/*/*.mjs", "agents/*/*.py", "agents/*/*.toml", "agents/*/*.yaml", "agents/*/*.txt", "agents/*/runtime/*.py", "agents/*/runtime/desktop/*", "agents/*/runtime/locks/*", "benchmarks/*/env/*", "benchmarks/*/*.json", "benchmarks/*/*.py", "benchmarks/*/*.txt", "benchmarks/*/*.yml", "benchmarks/*/startup/*.py", "suites/*/*.json", "modules/*/*.json", "modules/*/*.py"]
 "nullius.standard" = ["kits/*/*.json", "kits/*/*.py", "kits/*/*.Dockerfile", "kits/*/*.txt"]
 "nullius.judge" = ["floors.json"]
 "nullius.leaderboard" = ["definitions.json"]
