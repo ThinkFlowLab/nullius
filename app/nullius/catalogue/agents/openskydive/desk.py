@@ -14,6 +14,8 @@ WAIT_SECONDS = 16.0
 WINDOW_SECONDS = 100.0
 HOLD_SECONDS = 1.0
 END_SECONDS = 30
+QUIET_SECONDS = 10.0
+RESET_SECONDS = 2.0
 LOST_MOST = 3
 UNKNOWN = ("The desktop did not answer this call: it is not known whether it ran, and its input may have been sent. "
            "Look at the screen before acting again.")
@@ -60,8 +62,12 @@ if _sent:
     except FileExistsError:
         pass
     _o.remove(_p)
-_end, _lines, _found, _over = _t.monotonic() + {seconds!r}, [], [], False
+_end, _lines, _found, _over, _seen = _t.monotonic() + {seconds!r}, [], [], False, 0.0
 while True:
+    if _t.monotonic() - _seen > 0.5:
+        _seen = _t.monotonic()
+        with open(_d + '/seen', 'w') as _f:
+            _f.write(repr(_seen))
     _over = _o.path.exists(_d + '/ended')
     if _o.path.exists(_d + '/out'):
         with open(_d + '/out', 'rb') as _f:
@@ -80,10 +86,11 @@ while True:
     if _over or _t.monotonic() > _end or any(_i in _ids for _i in _found):
         break
     _t.sleep(0.01)
-if {last!r} and not any(_i in _ids for _i in _found):
+_closed = bool({last!r}) and not any(_i in _ids for _i in _found)
+if _closed:
     _s.run({last!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, timeout=30)
 with open({answer!r} + '.part', 'w') as _f:
-    _j.dump({{'lines': _lines, 'at': _at, 'answered': _found, 'over': _over}}, _f)
+    _j.dump({{'lines': _lines, 'at': _at, 'answered': _found, 'closed': _closed, 'over': _over}}, _f)
 _o.replace({answer!r} + '.part', {answer!r})
 """
 
@@ -100,7 +107,7 @@ class Desk:
         self.failed, self.left = None, port.about.get("steps_left")
         self.steps, self.kinds, self.slowest, self.in_flight = 0, {}, 0.0, None
         self.rooms = self.answers = 0
-        self.spent, self.closing = lambda: None, False
+        self.spent, self.refused, self.loose = lambda: None, False, set()
         self.lock = threading.Lock()
         self.variables = {"DISPLAY": ":0"}
 
@@ -124,8 +131,10 @@ class Desk:
             finally:
                 self.in_flight = None
             self._counted(kind, said.get("steps_left", self.left))
-            if said.get("done") and kind != "reset":
-                self.spent()
+            if said.get("done"):
+                late = threading.Timer(RESET_SECONDS if kind == "reset" else 0.0, self.spent)
+                late.daemon = True
+                late.start()
             took = round(time.monotonic() - began, 2)
             self.slowest = max(self.slowest, took)
             self.note("step", kind=kind, seconds=took, steps_left=self.left)
@@ -143,6 +152,7 @@ class Desk:
         if left is not None and self.left is not None and left < self.left:
             self._counted(kind, left)
         if left == 0:
+            self.refused = True
             self.spent()
 
     @staticmethod
@@ -158,8 +168,9 @@ class Desk:
     def exchange(self, kind, sent, given_up=lambda: False, **fields):
         fields["sent"] = base64.b64encode(sent.encode()).decode()
         for attempt in range(LOST_MOST):
+            last = fields["last"] if self.given.is_set() and self.left == 1 and self.loose else []
             try:
-                return self.act(EXCHANGE, kind if attempt == 0 else "wait", **fields)
+                return self.act(EXCHANGE, kind if attempt == 0 else "wait", **{**fields, "last": last})
             except Lost as error:
                 self.note("lost", kind=kind, why=str(error)[:200])
                 if given_up():
@@ -211,7 +222,8 @@ class Desk:
         earlier = [f"{self.folder}/driver-{number}" for number in range(1, self.rooms)]
         self.act(START, "start", folder=folder, variables={**self.variables, **variables},
                  before=["python3", guest, "--end", *earlier],
-                 command=["python3", guest, folder, f"{self.root}/computer-use-mcp", *args])
+                 command=["python3", guest, folder, str((self.port.about.get("pause") or 0) + QUIET_SECONDS),
+                          f"{self.root}/computer-use-mcp", *args])
         self.note("driver_started", args=args, variables=variables)
         asked, closed = queue.Queue(), threading.Event()
 
@@ -231,7 +243,9 @@ class Desk:
                 closed.set()
 
         threading.Thread(target=read, daemon=True).start()
-        waiting, calls, loose, urgent, tools, at, number = [], {}, set(), False, None, 0, 0
+        waiting, calls, urgent, tools, at, number = [], {}, False, None, 0, 0
+        loose = self.loose
+        loose.clear()
 
         def over(ident, cut):
             kind, began, method = calls.pop(ident)
@@ -285,10 +299,9 @@ class Desk:
             sent, urgent = "".join(waiting), False
             waiting.clear()
             window = WAIT_SECONDS if self.given.is_set() else WINDOW_SECONDS
-            last = end if self.given.is_set() and self.left == 1 and calls else []
             try:
                 said = self.exchange(step, sent, lambda: not asked.empty(), folder=folder, at=at, idents=list(calls),
-                                     number=number, seconds=window if calls else 0.0, last=last)
+                                     number=number, seconds=window if calls else 0.0, last=end)
             except Lost:
                 if any(kind == "protocol" for kind, _, _ in calls.values()):
                     raise
@@ -298,6 +311,8 @@ class Desk:
                     over(ident, False)
                 continue
             at = said["at"]
+            if said["closed"]:
+                loose.clear()
             tell("".join(said["lines"]))
             for ident in said["answered"]:
                 loose.discard(ident)
@@ -307,8 +322,9 @@ class Desk:
                     over(ident, False)
             if said["over"] and calls:
                 raise PortError("the driver in the desktop has ended")
-        if loose and self.given.is_set() and not self.closing:
+        if loose and self.given.is_set():
             self.run(end, kind="end", seconds=END_SECONDS)
+            loose.clear()
 
     @staticmethod
     def _kind(message):

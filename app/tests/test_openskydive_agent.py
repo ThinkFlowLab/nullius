@@ -81,7 +81,7 @@ for line in sys.stdin:
 """
 
 DRIVER = """
-import json, os, sys, time
+import json, os, subprocess, sys, time
 log = open(sys.argv[1], "a", buffering=1)
 log.write(json.dumps({"args": sys.argv[2:], "prestart": os.environ.get("COMPUTER_USE_PRESTART_WORKER"),
                       "cwd": os.getcwd(), "session": os.environ.get("SESSION"),
@@ -98,8 +98,8 @@ for line in sys.stdin:
         print(json.dumps({"jsonrpc": "2.0", "id": "q", "method": "ping"}), flush=True)
         code = json.loads(sys.stdin.readline())["result"]
     if code == "late":
-        time.sleep(4)
-        log.write('"acted"\\n')
+        act = "import sys, time; time.sleep(4); print(chr(34) + 'acted' + chr(34), file=open(sys.argv[2], 'a'))"
+        subprocess.run([sys.executable, "-c", act, "computer_use_mcp.runtime", sys.argv[1]], start_new_session=True)
     time.sleep(float(code[6:]) if code.startswith("sleep ") else 0)
     result = {"tools": ["listed"]} if m["method"] == "tools/list" else {"said": code}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
@@ -227,6 +227,13 @@ elif words == "runs out":
     use("late", wait=False)
     assert json.loads(sys.stdin.readline())["type"] == "stop"
     say("stopped", steps=1)
+elif words == "resets last":
+    use("one")
+    ask("tools/call", name="computer_use_reset", arguments={})
+    assert json.loads(sys.stdin.readline())["type"] == "stop"
+    say("stopped", steps=2)
+elif words == "holds":
+    use("late", wait=False)
 elif words == "takes back":
     import time
     use("click")
@@ -459,9 +466,9 @@ class AgentTests(unittest.TestCase):
         self.assertNotIn("bridge ended", result.get("words") or "")
 
     @staticmethod
-    def quietly(client, session):
+    def quietly(client, session, words="wait"):
         try:
-            client.prompt(session, "wait", timeout=60)
+            client.prompt(session, words, timeout=60)
         except Exception:
             pass
 
@@ -536,6 +543,7 @@ class AgentTests(unittest.TestCase):
 
     def short_steps(self):
         for name, was, now in (("desk.py", "WAIT_SECONDS = 16.0", "WAIT_SECONDS = 1.0"),
+                               ("desk.py", "QUIET_SECONDS = 10.0", "QUIET_SECONDS = 1.0"),
                                ("guest.py", "END_SECONDS = 7.0", "END_SECONDS = 1.0")):
             text = (self.root / "entry" / name).read_text()
             self.assertIn(was, text)
@@ -569,6 +577,25 @@ class AgentTests(unittest.TestCase):
         time.sleep(3)
         self.assertEqual((result["limit_reached"], result["desktop"]["by_kind"]), ("desktop_steps", {"agent": 1}))
         self.assertNotIn("acted", self.driver())
+
+    def test_an_action_is_ended_when_the_last_step_asks_for_a_lost_answer(self):
+        self.short_steps()
+        self.unsaid = [1]
+        self.run_task("runs out", steps=2)
+        time.sleep(3)
+        self.assertNotIn("acted", self.driver())
+
+    def test_an_action_left_running_when_the_turn_is_cut_is_in_the_record(self):
+        self.pause = 20
+        client = self.client()
+        session = self.session(client)
+        (self.root / "desk/given").touch()
+        with self.assertRaises(acp.Timeout):
+            client.prompt(session, "wait", timeout=2)
+        self.assertEqual(self.result()["desktop"]["unanswered_calls"], 1)
+        self.setUp()
+        self.pause = 0
+        self.assertEqual(self.run_task("use")[1]["desktop"]["unanswered_calls"], 0)
 
     def test_an_answer_to_the_driver_goes_at_once(self):
         self.short_steps()
@@ -607,8 +634,8 @@ class AgentTests(unittest.TestCase):
         """))
         folder = self.root / "driver-1"
         code = desk.START.format(folder=str(folder), answer=str(self.root / "said"), variables={}, before=["true"],
-                                 command=[sys.executable, str(self.root / "guest.py"), str(folder), sys.executable,
-                                          str(self.root / "hung.py")])
+                                 command=[sys.executable, str(self.root / "guest.py"), str(folder), "60",
+                                          sys.executable, str(self.root / "hung.py")])
         subprocess.run([sys.executable, "-c", code], check=True)
         until = time.monotonic() + 10
         while time.monotonic() < until and not ((folder / "out").exists() and (folder / "out").read_text()):
@@ -647,8 +674,31 @@ class AgentTests(unittest.TestCase):
             with self.subTest(words=words):
                 shutil.rmtree(self.root / "desk")
                 turn, result = self.run_task(words, steps=2)
-                self.assertEqual((result["end"], result["limit_reached"], result["desktop"]["steps"]),
-                                 ("stopped", "desktop_steps", 2))
+                self.assertEqual((result["end"], result["ended"], result["limit_reached"], result["desktop"]["steps"]),
+                                 ("stopped", words == "goes on", "desktop_steps", 2))
+
+    def test_the_product_is_stopped_when_a_reset_took_the_last_step(self):
+        result = self.run_task("resets last", steps=2)[1]
+        self.assertEqual((result["end"], result["limit_reached"]), ("stopped", "desktop_steps"))
+
+    def test_a_task_finished_with_its_last_step_reached_no_limit(self):
+        turn, result = self.run_task("use", steps=3)
+        self.assertEqual((turn.text, result["limit_reached"], result["desktop"]["steps_left"]),
+                         ("It said click", None, 0))
+
+    def test_an_action_does_not_outlive_a_client_that_was_cut_off(self):
+        self.short_steps()
+        client = self.client()
+        session = self.session(client)
+        (self.root / "desk/given").touch()
+        threading.Thread(target=lambda: self.quietly(client, session, "holds"), daemon=True).start()
+        until = time.monotonic() + 15
+        while time.monotonic() < until and "computer_use" not in self.driver():
+            time.sleep(0.05)
+        os.kill(client.p.pid, signal.SIGKILL)
+        time.sleep(6)
+        self.assertIn("computer_use", self.driver())
+        self.assertNotIn("acted", self.driver())
 
     def test_a_step_under_way_is_in_the_record(self):
         self.pause = 20

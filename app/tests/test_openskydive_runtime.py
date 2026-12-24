@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import threading
+import time
 import unittest
 from contextlib import redirect_stderr
 from pathlib import Path
@@ -259,8 +261,33 @@ class RuntimeTest(unittest.TestCase):
             for line in path.read_text().splitlines()[1:]:
                 self.assertRegex(line, r"^https://conda\.anaconda\.org/conda-forge/\S+#sha256:[0-9a-f]{64}$")
         for path in build.LOCKS.glob("*.pip"):
-            text = path.read_text()
-            self.assertGreaterEqual(text.count("--hash=sha256:"), text.count("=="))
+            wanted = [line for line in path.read_text().replace("\\\n", " ").splitlines()
+                      if line.strip() and not line.lstrip().startswith("#")]
+            self.assertTrue(wanted)
+            for line in wanted:
+                self.assertRegex(line, r"^[\w.\[\]-]+==\S+.*\s--hash=sha256:[0-9a-f]{64}(\s|$)")
+
+    def test_a_download_with_another_sum_is_refused(self):
+        with mock.patch.object(build.urllib.request, "urlopen", return_value=io.BytesIO(b"other")), \
+                self.assertRaisesRegex(build.BuildFailed, "not the pinned one"):
+            build.fetch("https://example.invalid/x", "0" * 64, self.root / "taken")
+
+    def test_two_installs_at_once_build_once(self):
+        built = []
+
+        def install():
+            with build.published(self.cache, "desktop", "k" * 20) as (_, work):
+                if work is not None:
+                    time.sleep(0.5)
+                    (work / "out/record.json").write_text("{}")
+                    built.append(work)
+
+        both = [threading.Thread(target=install) for _ in range(2)]
+        for one in both:
+            one.start()
+        for one in both:
+            one.join(20)
+        self.assertEqual(len(built), 1)
 
 
 class ParticipantTest(unittest.TestCase):

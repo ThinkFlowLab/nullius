@@ -1,3 +1,4 @@
+import json
 import os
 import signal
 import subprocess
@@ -6,7 +7,7 @@ import threading
 import time
 
 END_SECONDS = 7.0
-WORKER = b"computer_use_mcp.runtime"
+WORKER, RESET = b"computer_use_mcp.runtime", "computer_use_reset"
 
 
 def environment():
@@ -30,6 +31,20 @@ def processes():
         yield int(name), int(parent), int(group)
 
 
+def workers(leader):
+    now = list(processes())
+    ours = {pid for pid, _, group in now if group == leader}
+    return ours, {group for pid, parent, group in now if parent in ours and works(pid)}
+
+
+def kill(groups):
+    for group in groups:
+        try:
+            os.killpg(group, signal.SIGKILL)
+        except OSError:
+            pass
+
+
 def works(pid):
     try:
         with open(f"/proc/{pid}/cmdline", "rb") as said:
@@ -48,14 +63,8 @@ def end(folder):
             return
         with open(os.path.join(folder, "pid")) as said:
             leader = int(said.read())
-        now = list(processes())
-        ours = {pid for pid, _, group in now if group == leader}
-        workers = {group for pid, parent, group in now if parent in ours and works(pid)}
-        for group in workers | ({leader} if ours else set()):
-            try:
-                os.killpg(group, signal.SIGKILL)
-            except OSError:
-                pass
+        ours, theirs = workers(leader)
+        kill([*theirs, *([leader] if ours else [])])
         with open(ended, "w") as said:
             said.write("killed")
     except (OSError, ValueError):
@@ -67,16 +76,41 @@ if sys.argv[1] == "--end":
         end(earlier)
     sys.exit()
 
-folder, command = sys.argv[1], sys.argv[2:]
+folder, quiet, command = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
+asked, looked = {}, time.monotonic()
 with open(os.path.join(folder, "server.err"), "ab") as errors:
     server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                               cwd=os.path.expanduser("~"), env=environment())
+
+
+def note(line, answered):
+    try:
+        message = json.loads(line)
+        method, ident = message.get("method"), message.get("id")
+    except (ValueError, AttributeError):
+        return
+    if answered and method is None:
+        if asked.pop(ident, None) == RESET:
+            asked.clear()
+    elif not answered and method == "notifications/cancelled":
+        asked.pop((message.get("params") or {}).get("requestId"), None)
+    elif not answered and method is not None and ident is not None:
+        asked[ident] = (message.get("params") or {}).get("name")
+
+
+def last_seen():
+    try:
+        with open(os.path.join(folder, "seen")) as seen:
+            return float(seen.read())
+    except (OSError, ValueError):
+        return 0.0
 
 
 def read():
     with open(os.path.join(folder, "out"), "ab", buffering=0) as out:
         for line in server.stdout:
             out.write(line)
+            note(line, True)
 
 
 reader = threading.Thread(target=read, daemon=True)
@@ -88,6 +122,9 @@ try:
             server.stdin.close()
             server.wait()
             break
+        if asked and time.monotonic() - looked > quiet and time.monotonic() - last_seen() > quiet:
+            kill(workers(os.getpgrp())[1])
+            looked = time.monotonic()
         path = os.path.join(folder, f"in-{number}")
         if not os.path.exists(path):
             later = [int(name[3:]) for name in os.listdir(folder) if name.startswith("in-") and int(name[3:]) > number]
@@ -96,7 +133,11 @@ try:
             time.sleep(0.01)
             continue
         with open(path, "rb") as source:
-            server.stdin.write(source.read())
+            sent = source.read()
+        looked = time.monotonic()
+        for line in sent.splitlines():
+            note(line, False)
+        server.stdin.write(sent)
         server.stdin.flush()
         number += 1
 except OSError:

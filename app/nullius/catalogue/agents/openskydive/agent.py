@@ -38,7 +38,9 @@ ADJUSTMENTS = (
      "here": "in the desktop, each of its calls carried by a counted step",
      "why": "the port is the desktop's only door"},
     {"what": "a driver call over 16 seconds", "product": "one call",
-     "here": "one more counted step for each further 16 seconds", "why": "the port answers nothing else during a step"},
+     "here": "one more counted step for each further 16 seconds; what the product cuts at 15 is reset only after the "
+             "step under way, so the model can read that the reset was not confirmed",
+     "why": "the port answers nothing else during a step"},
     {"what": "a driver call whose answer was lost", "product": "no such case",
      "here": "asked for again, twice at most; then the model reads that it is not known whether the call ran",
      "why": "a step's answer can be lost on its way"},
@@ -152,7 +154,8 @@ class Trial:
             if self.desk is not None:
                 self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left,
                                           "by_kind": dict(self.desk.kinds), "in_flight": self.desk.in_flight,
-                                          "slowest_step_seconds": self.desk.slowest}
+                                          "slowest_step_seconds": self.desk.slowest,
+                                          "unanswered_calls": len(self.desk.loose)}
             self.record["permissions"] = {"asked": len(self.asked), "allowed": sum(a["allowed"] for a in self.asked)}
             path = os.path.join(self.out, "result.json")
             with open(path + ".part", "w", encoding="utf-8") as result:
@@ -301,7 +304,7 @@ class Trial:
             try:
                 event = self.events.get(timeout=until and max(0.0, until - time.monotonic()))
             except queue.Empty:
-                event = {"type": "stopped", "task": TASK}
+                event = {"type": "stopped", "task": TASK, "silent": True}
             kind = event["type"]
             if kind == "spent":
                 if until is None:
@@ -330,6 +333,7 @@ class Trial:
                 self.save()
             elif kind == "paused":
                 self.note("paused", reason=event.get("reason"))
+        self.cut = until is not None
         self._ended(last, shown)
         self._settle()
         impossible, words = self._ended(last, shown)
@@ -348,9 +352,10 @@ class Trial:
         impossible = last["type"] == "failed" and last.get("impossible") is True
         words = last.get("summary") if last["type"] == "done" else last.get("reason") or ""
         out_of_calls = last["type"] == "failed" and ITERATIONS.search(words)
-        self.save(ended=not last.get("gone"), end=last["type"], words=words, shown_steps=last.get("steps", shown),
+        self.save(ended=not (last.get("gone") or last.get("silent")), end=last["type"], words=words,
+                  shown_steps=last.get("steps", shown),
                   impossible=impossible, seconds=round(time.monotonic() - self.began, 1),
-                  limit_reached=("desktop_steps" if self.desk.left == 0 else
+                  limit_reached=("desktop_steps" if self.cut or self.desk.refused else
                                  "agent_iterations" if out_of_calls else None))
         return impossible, words
 
@@ -373,8 +378,6 @@ class Trial:
         if self.record["started"] and "end" not in self.record and not self.closing:
             self.closing = True
             self.save(cancelled=True)
-        if self.desk is not None:
-            self.desk.closing = True
         if self.bridge is not None:
             try:
                 self.bridge.stdin.close()
