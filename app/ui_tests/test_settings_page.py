@@ -1204,6 +1204,17 @@ class SettingsPage(unittest.TestCase):
         r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "3", "output": "4"}, headers=headers); self.addCleanup(r.close)
         self.assertEqual(r.json["own"]["model-a"], {"input": 3.0, "output": 4.0, "above": [{"tokens": 100000, "input": 5.0, "output": 10.0}]})
 
+    def test_a_save_keeps_the_rates_of_sound_and_pictures_past_a_prompt_size(self):
+        self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_PRICES": str(self.tmp / "prices.json")}))
+        prices.set_own("model-a", prices.row(1, 2, audio_input=3, above=["100000=5,10,,,,7,8,9", "200000=6,12,,,,1,1,1"]))
+        headers = {"Origin": "http://localhost", "X-CSRF-Token": self.token()}
+        r = self.client.post("/settings/prices/set", data={"model": "model-a", "input": "1", "output": "2", "above_present": "1",
+                                                           "above": ["100000=5.5,11", "300000=7,14"]}, headers=headers)
+        self.addCleanup(r.close)
+        self.assertEqual(r.json["own"]["model-a"], {"input": 1.0, "output": 2.0, "audio_input": 3.0, "above": [
+            {"tokens": 100000, "input": 5.5, "output": 11.0, "audio_input": 7.0, "image_input": 8.0, "audio_output": 9.0},
+            {"tokens": 300000, "input": 7.0, "output": 14.0}]})
+
     def test_a_save_keeps_the_output_limit_the_form_does_not_show(self):
         self.stack.enter_context(patch.dict(os.environ, {"NULLIUS_PRICES": str(self.tmp / "prices.json")}))
         listing = {"model-a": {"input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06, "max_output_tokens": 4096}}
