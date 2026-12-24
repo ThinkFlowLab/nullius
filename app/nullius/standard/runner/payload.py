@@ -105,6 +105,8 @@ def _resources(d: dict, root: Path) -> set[str]:
             if isinstance(install, dict) and isinstance(install.get("wheels"), list):
                 out.update(w["path"] for w in install["wheels"] if isinstance(w, dict) and isinstance(w.get("path"), str)
                            and _taken(root, w["path"]))
+            if isinstance(install, dict) and isinstance(install.get("files"), list):
+                out.update(f for f in install["files"] if isinstance(f, str) and _taken(root, f))
             environments = value.get("environments")
             if isinstance(environments, dict):
                 for environment in environments.values():

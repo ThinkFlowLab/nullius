@@ -148,7 +148,8 @@ contents):
   `{prompt}`.
 - `model`: `apis`, and `env` and/or `files` (config templates beside the
   definition, written into its home) with `{base_url}` (`{base}` for a
-  client that adds `/v1` itself, as Anthropic's does), `{key}`, `{model}`,
+  client that adds `/v1` itself, as Anthropic's does; `{live_url}` for a
+  Gemini Live session), `{key}`, `{model}`,
   `{home}`, under the names the agent itself reads, so every call goes to
   the relay. `side_models` only for models its side jobs call that the
   provider serves.

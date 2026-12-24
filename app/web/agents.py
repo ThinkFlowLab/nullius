@@ -138,7 +138,7 @@ def _entry(kind: str, key: str):
     versions = [{"v": x["d"]["_version"], "origin": definitions.origin_of(x["d"]) if kind == "agent" else "", "default": x["d"]["_version"] == x["d"]["_default"], "current": x is e,
                  "proven": sum(1 for r in x["ports"] if r["state"] == "proven"), "ports": sum(r["state"] in standard_recipe.KIT_STATES for r in x["ports"])} for x in mine]
     # Prove its ports offers the providers set here that serve what it speaks: its command refuses the rest
-    apis = (e["d"].get("model") or {}).get("apis") or ["chat"]
+    apis = (definitions.spoken_with(e["d"], {}).get("model") or {}).get("apis") or ["chat"]
     return render_template("agents/entry.html", kind=kind, e=e, origin=definitions.origin_of(e["d"]), versions=versions if len(mine) > 1 else [],
                            restore_bundle=storage.can_restore(definitions.KINDS[kind]["dir"], key, definitions.CATALOGUE),
                            title=definitions.title(e["d"]), providers=[(p, providers.label(p)) for p in providers.available(os.environ, apis)],

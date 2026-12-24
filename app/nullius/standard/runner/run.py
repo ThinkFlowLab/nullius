@@ -79,7 +79,7 @@ from nullius import constraints as limits, paths, prices as price_list, progress
 from nullius.redact import redact
 from nullius.harbor import feed as live_feed
 from nullius.standard.backends import boat, container, mcp_machine
-from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers, relay
+from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers, live, relay
 from nullius.standard.contract import definitions, match
 from nullius.standard.protocols import acp, cli, jsonl
 from nullius.standard.requirements import hostreq, install, network_requirements
@@ -383,7 +383,8 @@ def agent_env(agent: dict, inst: str, home: str, base_url: str, model: str, opti
     the run's value of each option (``definitions.options_of``), the slots
     ``{opt_<name>}``; an option left out is filled with its default."""
     options = definitions.options_of(agent, options)[0]
-    slots = {"base_url": base_url, "base": base_url.removesuffix("/v1"), "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
+    slots = {"base_url": base_url, "base": base_url.removesuffix("/v1"), "live_url": live.address(base_url),
+             "key": relay.PLACEHOLDER_KEY, "model": model, "home": home,
              **definitions.option_slots(agent, options)}
     m = agent.get("model") or {}
     for dest, src in (m.get("files") or {}).items():
@@ -688,7 +689,7 @@ class Ticker:
                 n[k] += usage[k] if number(usage.get(k)) else 0
             if number(c.get("cost_usd")):
                 n["cost"] = (n["cost"] or 0) + c["cost_usd"]
-            if c.get("model") and not relay._free(str(c.get("path") or "")):
+            if c.get("model") and not relay._free(str(c.get("path") or "")) and live.answered(c):
                 n["calls"] += 1
 
 
@@ -1157,7 +1158,8 @@ class Run:
         self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env)
         self.provider_env = env                  # where the provider's model list is asked (``known_models``)
         # a control's provider serves only its judge: checked as the judge, below
-        self.key_header = "authorization" if keyless or other.get("_kind") == "control" else key_header(provider, other, env)
+        speaking = definitions.spoken_with(other, self.options)
+        self.key_header = "authorization" if keyless or other.get("_kind") == "control" else key_header(provider, speaking, env)
         # Google's header is Gemini's own API, whose calls go as the agent sent them (relay.think): a level would be kept, never sent
         spoken = [m for m in self.reasoning if m in ledgers.models(other, self.model, None, None, None)] if self.key_header == "x-goog-api-key" else []
         if spoken:
@@ -1179,7 +1181,7 @@ class Run:
                 self.upstreams[role] = provider_endpoint(p, e)
                 self.role_providers[role], self.role_env[role] = p, e
         if other.get("_kind") == "control" and not keyless:
-            self.key_header = self.role_headers.get("judge") or key_header(provider, other, env)
+            self.key_header = self.role_headers.get("judge") or key_header(provider, speaking, env)
         if (self.network or {}).get("tier") == "offline":
             for who, base in [(provider, self.base), *[(self.role_providers[r], b) for r, (b, _) in self.upstreams.items()]]:
                 why = base and network_requirements.outside(base)
@@ -1232,6 +1234,13 @@ class Run:
             # a Module's route carries the benchmark's reader too (produce): the cap would charge its calls to the Module
             raise Refused("--max-calls caps an agent's model calls: a Module's unit route carries the benchmark's reader too")
         self.max_calls = max_calls
+        live_too = any("{live_url}" in str(v) for v in ((other.get("model") or {}).get("env") or {}).values()) and self.key_header == live.KEY_HEADER
+        if live_too and (self.max_usd is not None or self.unit_max_usd is not None):
+            lacks = price_list.unheard(self.prices[self.model]) if self.model in self.prices else []
+            if lacks:
+                raise Refused("a spending cap needs the prices of pictures and sound for a live session's model, "
+                              f"and there is none for {self.model} ({', '.join(lacks)}): nullius prices set MODEL INPUT OUTPUT --image-input X "
+                              "--audio-input X --audio-output X, or --price")
         if exchanges not in exchange_store.MODES:
             raise Refused(f"--exchanges {exchanges!r}: one of {', '.join(exchange_store.MODES)}")
         if isinstance(exchanges_max_mb, bool) or not isinstance(exchanges_max_mb, int) or exchanges_max_mb < 1:
@@ -2528,7 +2537,7 @@ class Run:
         if not rows:
             return None
         doc, mine = price_list.load(), getattr(self, "run_prices", {})
-        rows = {n: {**r, "source": "run" if n in mine else "own" if n in doc["own"] else "list"} for n, r in rows.items()}
+        rows = {n: {**r, "source": "run" if n in mine else "own" if n in doc["own"] or price_list.GOOGLE + n in doc["own"] and n not in doc["models"] else "list"} for n, r in rows.items()}
         listed = doc["from"] and any(r["source"] == "list" for r in rows.values())
         return {**({"from": doc["from"], "on": doc["on"]} if listed else {}), "models": rows}
 

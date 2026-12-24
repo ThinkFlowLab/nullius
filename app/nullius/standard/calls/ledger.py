@@ -236,6 +236,17 @@ class Ledger:
                 unit["unsettled_usd" if cost is None else "spent_usd"] += amount if cost is None else max(0.0, float(cost))
             self._write(doc)
 
+    def charge(self, amount: float, unit: Optional[str] = None, known: bool = True, instead: Optional[float] = None) -> None:
+        with self._locked() as doc:
+            count = "spent_usd" if known else "unsettled_usd"
+            doc[count] += max(0.0, float(amount))
+            doc["unsettled_usd"] = max(0.0, doc["unsettled_usd"] - (instead or 0.0))
+            if doc["unit_max_usd"] is not None and unit is not None:
+                u = doc["units"].setdefault(unit, {"spent_usd": 0.0, "unsettled_usd": 0.0, "closed": False})
+                u[count] += max(0.0, float(amount))
+                u["unsettled_usd"] = max(0.0, u["unsettled_usd"] - (instead or 0.0))
+            self._write(doc)
+
     def release(self, booking: str) -> None:
         """The booking given back: the provider answered with an error, or was never reached."""
         with self._locked() as doc:
