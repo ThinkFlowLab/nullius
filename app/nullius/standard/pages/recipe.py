@@ -1811,7 +1811,7 @@ def again(job: str, trials: List[str], *, reason: str = "", max_usd: Optional[fl
 
 #: how a job of the standard records the tasks it listed, by its config's key: a recipe rebuilt from it is given none
 _LISTED = (("task_set", "its task set"), ("units_file", "its file of tasks"), ("start_with", "its start on part of its plan"),
-           ("shard", "its shard of a launch"), ("tokens_per_minute", "its limit of input tokens a minute"))
+           ("shard", "its shard of a launch"))
 
 
 def like(cfg: dict, budget: Optional[dict] = None) -> Optional[dict]:
@@ -1829,9 +1829,8 @@ def like(cfg: dict, budget: Optional[dict] = None) -> Optional[dict]:
     first = lambda key: next((x for x in (cfg.get(key) if isinstance(cfg.get(key), list) else []) if isinstance(x, dict)), {})
     setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
     sent = {"model": word(first("agents").get("model_name")), "judge": word(std.get("judge")), "simulator": word(std.get("simulator"))}
-    lost = [name for key, name in _LISTED if std.get(key)]
-    listed = any(std.get(key) for key, _ in _LISTED if key != "tokens_per_minute")
-    lost = lost + (["its machine's limits"] if std.get("constraints") else [])
+    listed = [name for key, name in _LISTED if std.get(key)]
+    lost = listed + (["its machine's limits"] if std.get("constraints") else [])
     clean = lambda v: [word(x) for x in v if isinstance(x, str)] if isinstance(v, list) else word(v)
     timeouts = std.get("timeouts") if isinstance(std.get("timeouts"), dict) else {}
     recipe = {"version": 1, "harness": "standard", "benchmark": word(std.get("benchmark_ref")) or word(std.get("benchmark")),

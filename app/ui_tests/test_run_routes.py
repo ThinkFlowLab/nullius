@@ -581,9 +581,6 @@ class RunRoutes(unittest.TestCase):
         self.assertNotIn("sk-abcdefgh", json.dumps(schema))
         self.assertEqual((out["recipe"]["limit"], out["recipe"]["served_by"]), ("", {"model": ["a/b"]}))
         self.assertIn("Not carried: its task set; the serving providers of other-model.", out["notes"])
-        _, out = opened(self.write_job("std-minute", dict(cfg, standard=dict(std, tokens_per_minute=65000))))
-        self.assertIn("Not carried: its limit of input tokens a minute.", out["notes"])
-        self.assertEqual(out["recipe"]["limit"], opened(self.write_job("std-plain", cfg))[1]["recipe"]["limit"])
 
     def test_what_the_job_ran_with_that_a_recipe_cannot_say_is_named(self):
         cfg = dict(TAU3_SMOKE, verifier={"disable": True},

@@ -60,19 +60,11 @@ OUTPUT = 4096                       # output tokens booked for a call before the
 ERROR = "SpendingCapError"          # what a unit the cap ended carries: its own outcome outside the rate, never a miss (runs.classify)
 # what a unit that reached its own cap carries: an agent error, counted against the agent (runs.classify)
 UNIT_ERROR = "UnitSpendingCapError"
-WAIT_ERROR = "SpendingWaitError"
 WAIT = 120.0                        # seconds a call waits for the calls in flight to settle before it is refused
 # seconds before a read of ``state`` that failed is tried again: where a rename is not whole to a reader (a WSL
 # mount of a Windows drive), a read without the lock can meet the file being replaced
 AGAIN = (0.05, 0.1, 0.2, 0.4)
-MINUTE = 61.0
-AHEAD = 5.0
-ABSENT = 10.0
 _LIMITS = ("max_completion_tokens", "max_output_tokens", "max_tokens")
-
-
-def _lately(now: float, then: float, most: float) -> bool:
-    return -AHEAD < now - then < most
 
 
 class Unavailable(Exception):
@@ -135,7 +127,7 @@ class Ledger:
 
     @classmethod
     def create(cls, path: str, max_usd: Optional[float] = None, unit_max_usd: Optional[float] = None,
-               seen: Optional[dict] = None, tokens_per_minute: Optional[int] = None) -> "Ledger":
+               seen: Optional[dict] = None) -> "Ledger":
         """``max_usd``: the run's cap, or None for a run with a cap per unit alone. ``unit_max_usd``: each unit's.
         ``seen``: the replies earlier runs of the job had from each model ([count, output tokens]), so that a later
         run's first calls are booked at their average, not guessed."""
@@ -143,8 +135,7 @@ class Ledger:
         led = cls(path)
         led._write({"max_usd": None if max_usd is None else float(max_usd),
                     "unit_max_usd": None if unit_max_usd is None else float(unit_max_usd),
-                    "spent_usd": 0.0, "unsettled_usd": 0.0, "held": {}, "closed": False, "seen": dict(seen or {}), "units": {}, "of": {},
-                    **({"tokens_per_minute": int(tokens_per_minute), "minute": []} if tokens_per_minute else {})})
+                    "spent_usd": 0.0, "unsettled_usd": 0.0, "held": {}, "closed": False, "seen": dict(seen or {}), "units": {}, "of": {}})
         return led
 
     def replies(self) -> dict:
@@ -243,55 +234,6 @@ class Ledger:
                 doc["spent_usd"] += max(0.0, float(cost))
             if unit is not None:                 # the same, on its unit's own count
                 unit["unsettled_usd" if cost is None else "spent_usd"] += amount if cost is None else max(0.0, float(cost))
-            self._write(doc)
-
-    def paced(self) -> Optional[int]:
-        try:
-            return self._read().get("tokens_per_minute")
-        except (OSError, ValueError, KeyError, TypeError) as e:
-            raise Unavailable(f"the spending cap's ledger could not be read: {type(e).__name__}: {e}")
-
-    def send(self, tokens: int, went: bool = False) -> Optional[str]:
-        with self._locked() as doc:
-            now = time.time()
-            kept = [m for m in doc["minute"] if _lately(now, m[0], MINUTE)]
-            if not went and sum(m[2] for m in kept) + tokens > doc["tokens_per_minute"]:
-                return None
-            key = uuid.uuid4().hex[:12]
-            doc["minute"] = [*kept, [now, key, tokens]]
-            self._write(doc)
-            return key
-
-    def queue(self, tokens: int, who: str) -> Tuple[Optional[str], bool, bool]:
-        with self._locked() as doc:
-            now, before = time.time(), doc.get("line") or []
-            line = [w for w in before if w[0] == who or _lately(now, w[1], ABSENT)]
-            at = next((i for i, w in enumerate(line) if w[0] == who), len(line))
-            kept = [m for m in doc["minute"] if _lately(now, m[0], MINUTE)]
-            used = sum(m[2] for m in kept)
-            full = used + max([tokens, *(w[2] for w in line[:at])]) > doc["tokens_per_minute"]
-            if at == 0 and not full:
-                key = uuid.uuid4().hex[:12]
-                doc["minute"], doc["line"] = [*kept, [now, key, tokens]], [[who, now, tokens], *line[1:]]
-                self._write(doc)
-                return key, True, False
-            if at == len(line):
-                line.append([who, now, tokens])
-            elif not _lately(now, line[at][1], ABSENT / 4):
-                line[at] = [who, now, tokens]
-            if line != before:
-                doc["line"] = line
-                self._write(doc)
-            return None, at == 0, full
-
-    def leave(self, who: str) -> None:
-        with self._locked() as doc:
-            doc["line"] = [w for w in doc.get("line") or [] if w[0] != who]
-            self._write(doc)
-
-    def sent(self, key: str, tokens: int) -> None:
-        with self._locked() as doc:
-            doc["minute"] = [[t, k, tokens if k == key else n] for t, k, n in doc["minute"] if tokens or k != key]
             self._write(doc)
 
     def charge(self, amount: float, unit: Optional[str] = None, known: bool = True, instead: Optional[float] = None) -> None:

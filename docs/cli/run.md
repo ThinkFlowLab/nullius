@@ -6,7 +6,7 @@ One benchmark and one agent, Module, control or setup, into a job.
 nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [--start-with N|FILE|set:NAME|ids:ID,ID...] [-j N] \
     [--unsandboxed | --backend container|boat] [--network offline|model|allowlist [--allow HOST[:PORT]]...] \
     [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
-    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] [--tokens-per-minute N] \
+    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
     [--constraint KEY=VALUE]... \
     [--served-by [MODEL=]SLUG[,SLUG...]]... [--reasoning [MODEL=]LEVEL]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
     [--attempts K] [--retries N] [--remove-images] [--judge-model M] [--simulator-model M] [--name NAME] [--jobs DIR] [--provider P] \
@@ -45,7 +45,6 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |
 | `--timeout PHASE=SECONDS`, `--max-turns N` | A unit's time limit for a phase, a conversation's most turns, forced: [below](#time-limits) |
 | `--max-calls N` | The most model calls a unit's agent may make: [below](#a-cap-on-model-calls) |
-| `--tokens-per-minute N` | The input tokens a minute a live session's provider allows: [below](#a-limit-of-tokens-a-minute) |
 | `--constraint KEY=VALUE` | What the machine allows the run (repeatable): `cpus`, `memory_mb`, `processes`, `cpu_set`, `concurrency`, `gpu_ids` (indices, empty for none); [constraints](../settings/run-hosts.md#constraints). A recipe passes each machine's own |
 | `--served-by [MODEL=]SLUG[,SLUG...]` | On OpenRouter, the serving providers that may answer a model (repeatable): [below](#serving-providers) |
 | `--reasoning [MODEL=]LEVEL` | How much a model reasons, on every call sent as it (repeatable): [below](#reasoning) |
@@ -128,21 +127,6 @@ A benchmark grants a unit's containers a network beyond the model route. `--netw
 | The upstream's own | A step limit of the benchmark's (τ³-bench's `--max-steps`, an OSWorld agent's `--max_steps`) still holds; this cap is on top |
 | The result | `config.json` records it under `standard.max_calls` |
 
-## A limit of tokens a minute
-
-`--tokens-per-minute 65000` holds the live turns of a run within what the provider allows an account. The builder has no field for it: it applies to live sessions alone.
-
-| Rule | Detail |
-| --- | --- |
-| What is counted | The input tokens of live turns; not a judge's or a simulated user's calls |
-| A turn that does not fit | Waits in a line, first come first served, at most 15 minutes once it is first, or until 32 MB of speech and pictures have come |
-| The agent's time | An agent driven over ACP is not charged the wait. `agent_execution` holds it; `standard.waited_seconds` in `result.json` says how much it was |
-| Below a session's setup | The run stops: a unit's system text and tools alone pass the limit, even if no other unit's do |
-| The live board | Counts the wait in a unit's time |
-| An agent that breaks off | Its session ends at once, or after 15 minutes when the provider has not taken all it sent |
-| Prices | The model needs one, for its pictures and sound too |
-| One machine | Refused with `--shard` and on Boat; a rerun starts a new minute |
-
 ## A unit cut at a limit
 
 A benchmark that names a cut in `limits.scored_cuts` still scores an agent's unit that cut ends; elsewhere, and through an agent's CLI, the cut stays an error. A unit where nothing moved, or whose last call the provider refused, stays an error.
@@ -183,7 +167,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | From the builder | *Limits*: one cap shared in equal parts by the run's jobs, and one per unit |
 | Later runs | The job's one cap: each later run of the job has what the runs before it left ([Run tasks again](rerun.md)) |
 | Shards | A shard's cap is its own: [Shard and merge](shard-and-merge.md) |
-| A live turn | Waits as long as any call for money that calls in flight hold, its own session's too. One the full minute keeps from it for 15 minutes ends its unit, outside the rate |
+| A live turn | Waits as long as any call for money that calls in flight hold, its own session's too |
 
 ## Retries
 

@@ -67,7 +67,7 @@ _INFRA_EXCEPTIONS = {
 }
 # What a unit the run's spending cap cut off carries (``standard.calls.ledger.ERROR``): recorded by the relay that
 # refused the call, never inferred.
-_CAP_EXCEPTIONS = {"spendingcaperror", "spendingwaiterror"}
+_CAP_EXCEPTION = "spendingcaperror"
 
 # What Harbor's agents raise when the agent itself fails — its budget spent,
 # its own context filled, its own output truncated, a refusal, its process
@@ -171,8 +171,8 @@ DESCRIPTIONS = {
         "Infrastructure, not capability — excluded from the adjusted rate."
     ),
     SPENDING_CAP: (
-        "The run reached its spending cap, or a model call waited too long for the money that "
-        "other calls held: its relay refused a call this trial needed. Nothing failed and no attempt "
+        "The run reached its spending cap: its relay refused a model call this "
+        "trial needed, so the trial was cut off. Nothing failed and no attempt "
         "was had, so it is excluded from the adjusted rate."
     ),
     CANCELLED: (
@@ -204,7 +204,7 @@ def from_verdict(exception_type, verdict):
         et = exception_type.lower().rpartition(".")[2]  # tolerate dotted paths
         if et == "cancellederror":
             return CANCELLED
-        if et in _CAP_EXCEPTIONS:
+        if et == _CAP_EXCEPTION:
             return SPENDING_CAP
         # Rate limiting first: it is an Api* class too, but common enough to be
         # worth seeing on its own rather than folded into the generic bucket.

@@ -583,7 +583,7 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                 agent_unready: Optional[float] = None, checking: tuple = (None, None),
                 serving: Optional[Dict[str, List[str]]] = None, role_calls: Optional[Dict[str, List[dict]]] = None,
                 role_models: Optional[Dict[str, Optional[str]]] = None, retries: int = 0, retryable: bool = True, cut: Optional[str] = None,
-                network: Optional[dict] = None, waited: float = 0.0) -> dict:
+                network: Optional[dict] = None) -> dict:
     """Write one unit's trial and return its result. ``role_calls``: by role
     (``relay.ROLES``), the unit's calls on that role's route of its relay: its
     judge's, its simulated user's; ``role_models``, the model the run gave
@@ -636,7 +636,6 @@ def write_trial(trial_dir: str, *, job: str, bench: dict, other: dict, model: st
                         **({"served": who} if (who := served(every, serving)) else {}),
                         **({"roles": roles} if (roles := by_role(calls, role_calls, role_models)) else {}),
                         **({"retries": retries} if retries else {}), **({"cut": cut} if cut else {}),
-                        **({"waited_seconds": round(waited, 3)} if waited else {}),
                         **({"network": network} if network else {})}}
     if score is not None:
         value = reward(score)
@@ -729,7 +728,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                  simulator: str = "", prices: Optional[dict] = None, units_file: Optional[dict] = None,
                  task_set: Optional[dict] = None, start_with: Optional[dict] = None,
                  constraints: Optional[dict] = None, timeouts: Optional[dict] = None, max_turns: Optional[int] = None,
-                 max_calls: Optional[int] = None, tokens_per_minute: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
+                 max_calls: Optional[int] = None, served_by: Optional[Dict[str, List[str]]] = None,
                  exchanges: str = "", exchanges_max_mb: Optional[int] = None, reasoning: Optional[Dict[str, str]] = None,
                  role_providers: Optional[Dict[str, str]] = None, wheels: Optional[List[dict]] = None,
                  network: Optional[dict] = None, digests: Optional[Dict[str, str]] = None):
@@ -796,7 +795,6 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"constraints": constraints} if constraints else {}),
                                 **({"timeouts": timeouts} if timeouts else {}), **({"max_turns": max_turns} if max_turns else {}),
                                 **({"max_calls": max_calls} if max_calls else {}),
-                                **({"tokens_per_minute": tokens_per_minute} if tokens_per_minute else {}),
                                 **({"served_by": dict(sorted(served_by.items()))} if served_by else {}),
                                 **({"reasoning": dict(sorted(reasoning.items()))} if reasoning else {}),
                                 **({"exchanges": exchanges, "exchanges_max_mb": exchanges_max_mb} if exchanges else {})},
@@ -835,7 +833,7 @@ def feed_outcome(kind: str, score: Optional[dict], exception: Optional[tuple]) -
     score = score or {}
     if exception:
         k = exception[0]
-        return {"outcome": "cancelled" if k == "CancelledError" else "budget" if k in (ledger.ERROR, ledger.WAIT_ERROR) else "timeout" if "Timeout" in k else "infra_error" if any(w in k for w in _INFRA) else "agent_error",
+        return {"outcome": "cancelled" if k == "CancelledError" else "budget" if k == ledger.ERROR else "timeout" if "Timeout" in k else "infra_error" if any(w in k for w in _INFRA) else "agent_error",
                 "exc": k, "evidence": (exception[1] or k)[:200]}
     if kind == "pass":
         reward = score.get("reward")

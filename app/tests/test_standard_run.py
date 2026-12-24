@@ -1588,74 +1588,26 @@ class RunTest(unittest.TestCase):
                           timeouts={"agent": 0.5, "score": 30}, max_turns=1)
         by_unit, _ = self.outcomes(job_dir)
         self.assertEqual((by_unit["a"].exception_type, by_unit["a"].reward), ("", 1.0))
-        live_agent = dict(definitions.get("agent", "fake", ROOT))
-        live_agent["model"] = dict(live_agent["model"], env=dict(live_agent["model"]["env"], LIVE="{live_url}"))
-        prices, began, given = {"m-1": {"input": 1, "output": 1, "image_input": 1, "audio_input": 1, "audio_output": 1}}, time.time(), []
-        prompt = acp.Client.prompt
-
-        def spied(client, *a, **kw):
-            self.assertLess(kw["extra"](), 0.2)
-            turn = prompt(client, *a, **kw)
-            given.append(kw["extra"]())
-            return turn
-        with mock.patch.object(run.live, "KEY_HEADER", "authorization"), mock.patch.object(acp.Client, "prompt", spied), \
-             mock.patch.object(run.live, "paced", lambda folder: time.time() - began):
-            job_dir = run.run(b, live_agent, model="m-1", provider="custom", jobs_root=self.tmp, concurrency=1, env=self.env, prices=prices,
-                              say=lambda s: None, unsandboxed=True, limit=1, timeouts={"agent": 2, "score": 30}, max_turns=6, tokens_per_minute=9000)
-        by_unit, _ = self.outcomes(job_dir)
-        self.assertEqual(by_unit["a"].exception_type, "")
-        self.assertGreater(len(given), 4)
-        self.assertGreater(min(given), 0)
         for bad in ({"agent": 0}, {"agent": run.MAX_TIMEOUT_SECONDS + 1}, {"lunch": 5}, {"agent": True}, {"agent": "x"}):
             with self.assertRaises(run.Refused, msg=bad):
                 run.forced_timeouts(bad)
 
-    def test_a_limit_of_tokens_a_minute_is_a_whole_number_and_needs_every_price(self):
+    def test_a_spending_cap_on_a_live_agent_needs_the_prices_of_pictures_and_sound(self):
         live_agent = dict(definitions.get("agent", "fake", ROOT))
         live_agent["model"] = dict(live_agent["model"], env=dict(live_agent["model"]["env"], LIVE="{live_url}"))
         whole = {"input": 1, "output": 1, "image_input": 1, "audio_input": 1, "audio_output": 1}
 
-        def made(given, prices):
-            return run.Run(definitions.get("benchmark", "fakebench", ROOT), live_agent, model="m-1", provider="custom", jobs_root=self.tmp, env=self.env,
-                           unsandboxed=True, name="x", prices=prices, tokens_per_minute=given)
+        def made(agent, prices, **cap):
+            return run.Run(definitions.get("benchmark", "fakebench", ROOT), agent, model="m-1", provider="custom", jobs_root=self.tmp, env=self.env,
+                           unsandboxed=True, name="x", prices={"m-1": prices}, **cap)
         with mock.patch.object(run.live, "KEY_HEADER", "authorization"):
-            for bad in (0, -5, True, 1.5, "9000"):
-                with self.subTest(bad=bad), self.assertRaisesRegex(run.Refused, "a whole number of input tokens, at least 1"):
-                    made(bad, {"m-1": whole})
-            with self.assertRaisesRegex(run.Refused, "needs a price for every model the run calls, and there is none for m-1"):
-                made(9000, {})
-            with self.assertRaisesRegex(run.Refused, "the prices of pictures and sound"):
-                made(9000, {"m-1": {"input": 1, "output": 1}})
-            self.assertEqual(made(9000, {"m-1": whole}).tokens_per_minute, 9000)
-
-    def test_a_wait_that_begins_after_the_prompt_is_sent_moves_the_agents_limit(self):
-        live_agent = dict(definitions.get("agent", "fake", ROOT))
-        live_agent["model"] = dict(live_agent["model"], env=dict(live_agent["model"]["env"], LIVE="{live_url}"))
-        late = os.path.join(self.tmp, "late.py")
-        with open(late, "w") as f:
-            f.write("import subprocess, sys, time\n"
-                    "p = subprocess.Popen(sys.argv[1:], stdin=subprocess.PIPE)\n"
-                    "for line in sys.stdin.buffer:\n"
-                    "    if b'session/prompt' in line: time.sleep(4)\n"
-                    "    p.stdin.write(line); p.stdin.flush()\n"
-                    "p.stdin.close(); p.wait()\n")
-        live_agent["start"] = {"acp": ["python3", late, *live_agent["start"]["acp"]]}
-        prices = {"m-1": {"input": 1, "output": 1, "image_input": 1, "audio_input": 1, "audio_output": 1}}
-        for waits, ends in ((True, ""), (False, "AgentTimeoutError")):
-            with self.subTest(waits=waits):
-                sent, send = [], acp.Client._send
-
-                def spied(client, message, *a, **kw):
-                    if message.get("method") == "session/prompt":
-                        sent.append(time.time())
-                    return send(client, message, *a, **kw)
-                with mock.patch.object(run.live, "KEY_HEADER", "authorization"), mock.patch.object(acp.Client, "_send", spied), \
-                     mock.patch.object(run.live, "paced", lambda folder: max(0.0, time.time() - sent[0] - 0.5) if sent and waits else 0.0):
-                    job_dir = run.run(definitions.get("benchmark", "fakebench", ROOT), live_agent, model="m-1", provider="custom", jobs_root=self.tmp,
-                                      concurrency=1, env=self.env, prices=prices, say=lambda s: None, unsandboxed=True, limit=1,
-                                      timeouts={"agent": 2, "score": 30}, tokens_per_minute=9000, name=f"late-{waits}")
-                by_unit, _ = self.outcomes(job_dir)
-                self.assertEqual([u.exception_type or "" for u in by_unit.values()], [ends])
+            for cap in ({"max_usd": 1.0}, {"max_usd_per_unit": 1.0}):
+                with self.subTest(cap=cap):
+                    with self.assertRaisesRegex(run.Refused, "image_input, audio_input, audio_output"):
+                        made(live_agent, {"input": 1, "output": 1}, **cap)
+                    made(live_agent, whole, **cap)
+                    made(definitions.get("agent", "fake", ROOT), {"input": 1, "output": 1}, **cap)
+            made(live_agent, {"input": 1, "output": 1})
 
     def test_a_units_agent_past_its_cap_on_model_calls_is_the_agents_and_is_not_checked(self):
         """``max_calls`` counts the whole unit: four turns of one call each pass a cap of

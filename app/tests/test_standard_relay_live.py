@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import queue
 import re
 import shutil
 import socket
@@ -16,11 +15,9 @@ import time
 import unittest
 from unittest import mock
 
-from nullius.runs import classify
 from nullius.standard.calls import ledger, live, relay, websocket as ws
 from nullius.standard.contract import definitions
-from nullius.standard.protocols import cancellation
-from nullius.standard.runner import job, pace, rerun, retries, run
+from nullius.standard.runner import job, run
 from nullius.traces import calls as traced
 
 KEY = "google-real-key"
@@ -143,13 +140,13 @@ class LiveTest(unittest.TestCase):
         self.addCleanup(g.close)
         return g
 
-    def relay(self, google, cap=None, unit=None, minute=None, **kw):
+    def relay(self, google, cap=None, unit=None, **kw):
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
         kw.setdefault("prices", {MODEL: ROW})
         kw.setdefault("model", MODEL)
-        if cap or unit or minute:
-            self.ledger = ledger.Ledger.create(os.path.join(tmp, "ledger", "l.json"), cap, unit, tokens_per_minute=minute)
+        if cap or unit:
+            self.ledger = ledger.Ledger.create(os.path.join(tmp, "ledger", "l.json"), cap, unit)
             kw["ledger"] = self.ledger.path
         r = relay.Relay(google.base, KEY, os.path.join(tmp, "relay"), key_header="x-goog-api-key", **kw).start()
         self.addCleanup(r.stop)
@@ -177,6 +174,18 @@ class LiveTest(unittest.TestCase):
             self.assertIsNotNone(m, got)
             got.append(m)
         return got
+
+    def short(self):
+        waits, real = [], live.Session._book
+
+        def book(session, turn):
+            got = real(session, turn)
+            waits.extend([] if got else [session.tag])
+            return got
+        patch = mock.patch.object(live.Session, "_book", book)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return self.ledger.reserve(self.ledger.state()["left_usd"] - 0.001)[0], waits
 
     def calls(self, r, n, tag="u1"):
         until = time.time() + 10
@@ -428,30 +437,6 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(g.turns, 1)
         self.assertEqual(sorted(c["status"] for c in r.calls("u1")), [200, 402])
 
-    def test_a_turn_that_waits_for_money_holds_no_minute(self):
-        r = self.relay(self.google(), cap=COST * 1.5, minute=40000)
-        held, _ = self.ledger.reserve(COST * 1.4)
-        peer = self.open(r)
-        self.ask(peer, ends=False)
-        time.sleep(0.5)
-        self.until(lambda: json.load(open(self.ledger.path))["minute"] == [], 3)
-        self.ledger.release(held)
-        self.assertEqual(self.calls(r, 1)[0]["status"], 200)
-        with open(self.ledger.path) as f:
-            minute = json.load(f)["minute"]
-        self.assertEqual([m[2] for m in minute], [24000])
-
-    def test_waits_of_two_sessions_at_once_count_as_one_stretch(self):
-        r = self.relay(self.google())
-        a, b = (live.Session(r, None, "u1") for _ in range(2))
-        now = [100.0]
-        with mock.patch.object(live.time, "time", lambda: now[0]):
-            for at, session, more in ((100, a, 1), (105, b, 1), (110, a, -1), (115, None, 0), (120, b, -1), (130, None, 0)):
-                now[0] = float(at)
-                if session is not None:
-                    session._mark(more)
-                self.assertEqual(live.paced(r.dir), min(at, 120) - 100)
-
     def test_the_booking_follows_the_context_google_counted(self):
         g = self.google()
         r = self.relay(g, cap=5.0)
@@ -464,78 +449,36 @@ class LiveTest(unittest.TestCase):
         self.assertGreater(booked, low)
         self.assertLess(booked, low + 0.012)
 
-    def test_a_turn_over_the_minutes_tokens_waits_and_the_repeated_question_is_one_turn(self):
+    def test_a_question_repeated_while_the_first_waits_for_money_is_one_turn(self):
         g = self.google()
-        with mock.patch.object(ledger, "MINUTE", 1.5):
-            r = self.relay(g, minute=40000)
-            peer = self.open(r)
-            self.ask(peer, "one")
-            peer.tell(START, say("two"), END, START, say("two again"), END, kind=ws.TEXT)
-            began = time.time()
-            while "turnComplete" not in (peer.hear().get("serverContent") or {}):
-                pass
-            self.assertGreater(time.time() - began, 0.8)
-            one, two = self.calls(r, 2)
+        r = self.relay(g, cap=1.0)
+        peer = self.open(r)
+        self.ask(peer, "one")
+        self.calls(r, 1)
+        held, waits = self.short()
+        peer.tell(START, say("two"), END, START, say("two again"), END, kind=ws.TEXT)
+        self.until(lambda: len(waits) > 2)
+        self.assertEqual(g.turns, 1)
+        self.ledger.release(held)
+        two = self.calls(r, 2)[1]
         self.assertEqual(g.turns, 2)
         self.assertEqual(two["request"]["last"][0]["content"], "two\n\ntwo again")
         self.assertEqual(two["live"]["merged"], 1)
-        self.assertGreater(two["live"]["waited"], 0.8)
-        self.assertAlmostEqual(live.paced(r.dir), two["live"]["waited"], delta=0.1)
-        self.assertNotIn("waited", one["live"])
-
-    def test_a_turn_no_minute_allows_is_refused(self):
-        g = self.google()
-        r = self.relay(g, minute=5000)
-        peer = self.open(r)
-        self.ask(peer, ends=False)
-        self.assertIn("never be sent", self.told(peer)[1])
-        self.assertEqual(g.turns, 0)
-        with open(os.path.join(r.dir, relay.FATAL)) as f:
-            kind, why = json.load(f)
-        self.assertIn("raise --tokens-per-minute", why)
-
-    def test_a_long_first_turn_ends_its_unit_and_not_the_run(self):
-        g = self.google()
-        r = self.relay(g, minute=30000)
-        self.ask(self.open(r))
-        self.calls(r, 1)
-        for tag in ("u1", "u2"):
-            with self.subTest(tag=tag):
-                peer = self.open(r, tag)
-                peer.tell(START, say("x" * 80000), END, kind=ws.TEXT)
-                self.assertIn("never be sent", self.told(peer)[1])
-                self.assertFalse(os.path.exists(os.path.join(r.dir, relay.FATAL)))
-        self.assertNotIn("permanent", r.calls("u2")[0])
-
-    def test_a_context_that_outgrows_the_minute_ends_its_unit_and_not_the_run(self):
-        for handle in (False, True):
-            with self.subTest(handle=handle):
-                g = self.google(lambda peer, n: peer.tell(CALL, dict(DONE, usageMetadata=dict(USAGE, promptTokenCount=29000))))
-                r = self.relay(g, minute=30000)
-                if handle:
-                    peer = self.open(r, sessionResumption={"handle": "of another run"})
-                else:
-                    peer = self.open(r)
-                    self.ask(peer)
-                    peer.tell(say("x" * 20000), kind=ws.TEXT)
-                peer.tell(START, say("more"), END, kind=ws.TEXT)
-                self.assertIn("never be sent", self.told(peer)[1])
-                self.assertFalse(os.path.exists(os.path.join(r.dir, relay.FATAL)))
 
     def test_a_turn_that_waits_takes_no_call_of_the_units(self):
-        r = self.relay(self.google(), minute=30000, max_calls=2)
+        r = self.relay(self.google(), cap=1.0, max_calls=2)
         self.ask(self.open(r))
         self.calls(r, 1)
-        waits = self.open(r)
-        self.ask(waits, ends=False)
-        self.until(lambda: json.load(open(self.ledger.path)).get("line"))
+        _, waits = self.short()
+        self.ask(self.open(r), ends=False)
+        self.until(lambda: waits)
         until = time.time() + 1.5
         while time.time() < until:
             self.assertEqual(r.answered["u1"], 1)
 
-    def test_a_call_too_many_after_the_wait_gives_its_money_and_minute_back(self):
+    def test_a_call_too_many_after_the_wait_gives_its_money_back(self):
         g = self.google()
-        r = self.relay(g, cap=5.0, minute=500000, max_calls=1)
+        r = self.relay(g, cap=5.0, max_calls=1)
         real = live.Session._book
 
         def book(session, turn):
@@ -549,7 +492,7 @@ class LiveTest(unittest.TestCase):
         self.assertEqual((g.turns, r.answered["u1"]), (0, 1))
         with open(self.ledger.path) as f:
             kept = json.load(f)
-        self.assertEqual((kept["held"], kept["minute"], kept["line"], kept["unsettled_usd"]), ({}, [], [], 0))
+        self.assertEqual((kept["held"], kept["unsettled_usd"]), ({}, 0))
 
     def test_waits_that_end_leave_nothing_behind_for_the_next(self):
         r = self.relay(self.google(), cap=1.0)
@@ -565,14 +508,6 @@ class LiveTest(unittest.TestCase):
                     pass
         self.assertFalse(self.ledger.closed())
         self.assertEqual([c["status"] for c in r.calls("u1")], [200, 200])
-        r = self.relay(self.google(), minute=30000)
-        self.ledger.send(30000, went=True)
-        peer = self.open(r)
-        self.ask(peer, ends=False)
-        self.until(lambda: r.pacing)
-        peer.drop()
-        self.until(lambda: os.path.exists(os.path.join(r.dir, live.SESSIONS)))
-        self.assertEqual((r.pacing, r.paced_since), (0, None))
 
     def test_stopping_the_relay_closes_an_idle_session_at_once(self):
         g = self.google()
@@ -621,12 +556,14 @@ class LiveTest(unittest.TestCase):
 
     def test_nothing_of_a_turn_that_waits_reaches_google(self):
         g = self.google()
-        r = self.relay(g, minute=40000)
+        r = self.relay(g, cap=1.0)
         peer = self.open(r)
         self.ask(peer, "one")
+        self.calls(r, 1)
         before = len(g.got)
+        _, waits = self.short()
         self.ask(peer, "two", ends=False)
-        time.sleep(1)
+        self.until(lambda: len(waits) > 2)
         self.assertEqual((g.got[before:], g.turns), ([START], 1))
 
     def test_every_text_of_an_activity_is_booked_and_waits(self):
@@ -639,11 +576,13 @@ class LiveTest(unittest.TestCase):
         self.assertLessEqual(g.turns, 2)
         self.assertNotIn("provider", [(c.get("live") or {}).get("asked_by") for c in r.calls("u1")])
         g = self.google()
-        r = self.relay(g, minute=40000)
+        r = self.relay(g, cap=1.0)
         peer = self.open(r)
         self.ask(peer, "a")
+        self.calls(r, 1)
+        _, waits = self.short()
         peer.tell(say("b"), say("c"), kind=ws.TEXT)
-        time.sleep(0.6)
+        self.until(lambda: len(waits) > 2)
         self.assertEqual(g.turns, 1)
         g = self.google()
         r = self.relay(g, max_calls=2)
@@ -731,7 +670,8 @@ class LiveTest(unittest.TestCase):
         time.sleep(0.1)
         with mock.patch.object(live, "USAGE_WAIT", 0.1):
             peer.tell(back, kind=ws.TEXT)
-            time.sleep(0.4)
+            self.until(lambda: back in g.got)
+            time.sleep(live.IN_FLIGHT + 0.15)
             g.peers[0].tell(CALL, dict(DONE, usageMetadata=USAGE))
             recs = self.calls(r, 3)
         self.assertEqual(sorted((c["live"]["asked_by"], c["reply"]["end"]) for c in recs),
@@ -858,29 +798,19 @@ class LiveTest(unittest.TestCase):
 
     def test_two_questions_in_one_keep_the_picture_before_the_words(self):
         g = self.google()
-        with mock.patch.object(ledger, "MINUTE", 1.5):
-            r = self.relay(g, minute=40000)
-            peer = self.open(r)
-            self.ask(peer, "one")
-            before = len(g.got)
-            video = {"realtimeInput": {"video": {"data": "AAAA", "mimeType": "image/jpeg"}}}
-            peer.tell(START, say("two"), END, START, video, say("new"), END, kind=ws.TEXT)
-            self.calls(r, 2)
+        r = self.relay(g, cap=1.0)
+        peer = self.open(r)
+        self.ask(peer, "one")
+        self.calls(r, 1)
+        before = len(g.got)
+        held, waits = self.short()
+        video = {"realtimeInput": {"video": {"data": "AAAA", "mimeType": "image/jpeg"}}}
+        peer.tell(START, say("two"), END, START, video, say("new"), END, kind=ws.TEXT)
+        self.until(lambda: len(waits) > 2)
+        self.ledger.release(held)
+        self.calls(r, 2)
         sent = [m for m in g.got[before:] if m != END]
         self.assertEqual(sent, [START, video, say("two\n\nnew")])
-
-    def test_waiting_for_the_minute_is_not_waiting_for_money(self):
-        r = self.relay(self.google(), cap=COST * 1.5, minute=40000)
-        held, _ = self.ledger.reserve(COST * 1.4)
-        peer = self.open(r)
-        with mock.patch.object(live, "ROOM_WAIT", 1.0), mock.patch.object(ledger, "MINUTE", 1.8):
-            self.ask(peer, ends=False)
-            time.sleep(0.4)
-            self.ledger.send(39000)
-            time.sleep(2.0)
-            self.assertFalse(self.ledger.closed())
-            self.ledger.release(held)
-            self.assertEqual(self.calls(r, 1)[0]["status"], 200)
 
     def test_an_answer_to_a_tool_does_not_wait_for_the_money_of_its_own_call(self):
         def answer(peer, n):
@@ -911,19 +841,11 @@ class LiveTest(unittest.TestCase):
         self.assertAlmostEqual(state["unsettled_usd"], 0)
         self.assertAlmostEqual(self.ledger.unit_left("u1"), 4.0 - COST)
 
-    def test_an_empty_usage_leaves_the_minutes_estimate(self):
-        g = self.google(lambda peer, n: peer.tell(CALL, {"usageMetadata": {}}, dict(DONE, usageMetadata=USAGE)))
-        r = self.relay(g, minute=40000)
-        self.ask(self.open(r))
-        self.calls(r, 1)
-        with open(self.ledger.path) as f:
-            self.assertEqual([m[2] for m in json.load(f)["minute"]], [24000])
-
     def test_a_resumed_session_starts_from_the_context_of_its_handle(self):
         def answer(peer, n):
             peer.tell(CALL, dict(DONE, usageMetadata=USAGE), {"sessionResumptionUpdate": {"newHandle": f"h{n}", "resumable": True}})
         g = self.google(answer)
-        r = self.relay(g, cap=5.0, minute=100000)
+        r = self.relay(g, cap=5.0)
         peer = self.open(r)
         self.ask(peer)
         self.assertIn("sessionResumptionUpdate", peer.hear())
@@ -933,8 +855,8 @@ class LiveTest(unittest.TestCase):
         self.assertGreater(booked, (20160 * 0.75 + 4000) / 1e6)
         self.assertLess(booked, 0.05)
         peer = self.open(r, sessionResumption={"handle": "of another run"})
-        self.ask(peer, ends=False)
-        self.assertIn("never be sent", self.told(peer)[1])
+        self.ask(peer)
+        self.assertGreater(self.calls(r, 3)[2]["booked_usd"], live.WINDOW * ROW["input"] / 1e6)
 
     def test_a_turn_google_refuses_is_no_call_of_the_agents(self):
         g = self.google(lambda peer, n: peer.hang_up(1011, "quota exceeded") if n < 3 else peer.tell(CALL, dict(DONE, usageMetadata=USAGE)))
@@ -982,97 +904,14 @@ class LiveTest(unittest.TestCase):
             self.dial(r)
         self.assertEqual(shut.exception.status, 404)
 
-    def test_a_paced_wait_moves_the_agents_deadline(self):
-        said, began = queue.Queue(), time.monotonic()
-        with self.assertRaises(queue.Empty):
-            cancellation.reply(said, 0.2, extra=lambda: 0.5)
-        self.assertGreater(time.monotonic() - began, 0.65)
-        with self.assertRaises(queue.Empty):
-            cancellation.reply(said, 0.1)
-
-    def test_a_relay_that_died_waiting_holds_the_deadline_no_longer(self):
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, True)
-        now = time.time()
-        for beat, more in ((now - 1, 101), (now - 500, 0)):
-            since = now - 100 if more else now - 505
-            with open(os.path.join(tmp, live.PACED), "w") as f:
-                json.dump({"seconds": 1.0, "since": since, "at": beat}, f)
-            self.assertAlmostEqual(live.paced(tmp), more or 1 + 5 + live.STALE, delta=1)
-
-    def test_a_wait_is_marked_anew_while_it_lasts(self):
-        g = self.google()
-        with mock.patch.object(ledger, "MINUTE", 1.5), mock.patch.object(live, "BEAT", 0.1), mock.patch.object(live, "STALE", 0.3):
-            r = self.relay(g, minute=40000)
-            peer = self.open(r)
-            self.ask(peer, "one")
-            peer.tell(START, say("two"), END, kind=ws.TEXT)
-            time.sleep(0.9)
-            self.assertGreater(live.paced(r.dir), 0.6)
-            self.calls(r, 2)
-
-    def test_a_turn_waits_for_the_minute_only_so_long(self):
-        g = self.google()
-        with mock.patch.object(live, "PACE_WAIT", 0.5), mock.patch.object(ledger, "ABSENT", 60):
-            r = self.relay(g, minute=40000)
-            peer = self.open(r)
-            self.ask(peer, "one")
-            peer.tell(START, say("two"), END, kind=ws.TEXT)
-            self.assertIn("waited", self.told(peer)[1])
-        self.assertEqual(g.turns, 1)
-        self.assertEqual(r.calls("u1")[-1]["status"], 429)
-
-    def test_a_large_turn_is_not_passed_by_small_ones(self):
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, True)
-        led = ledger.Ledger.create(os.path.join(tmp, "l.json"), tokens_per_minute=65000)
-        with mock.patch.object(ledger, "MINUTE", 0.3), mock.patch.object(ledger, "ABSENT", 0.5):
-            self.assertTrue(led.queue(20000, "a")[0])
-            self.assertEqual(led.queue(20000, "b"), (None, False, False))
-            led.leave("a")
-            self.assertTrue(led.queue(20000, "b")[0])
-            led.leave("b")
-            self.assertEqual(led.queue(50000, "large"), (None, True, True))
-            self.assertEqual(led.queue(20000, "a"), (None, False, True))
-            time.sleep(0.35)
-            self.assertEqual(led.queue(20000, "a"), (None, False, False))
-            self.assertTrue(led.queue(50000, "large")[0])
-            led.leave("large")
-            self.assertEqual(led.queue(20000, "a"), (None, True, True))
-            self.assertEqual(led.queue(1000, "b"), (None, False, True))
-            led.leave("a")
-            self.assertTrue(led.queue(1000, "b")[0])
-            led.leave("b")
-            self.assertEqual(led.queue(60000, "gone"), (None, True, True))
-            time.sleep(0.55)
-            self.assertTrue(led.queue(20000, "b")[0])
-
-    def test_a_large_session_among_small_ones_is_served(self):
-        g = self.google(lambda peer, n: peer.tell(CALL, dict(DONE, usageMetadata=USAGE)))
-        with mock.patch.object(ledger, "MINUTE", 0.4), mock.patch.object(live, "PACE_WAIT", 3):
-            r = self.relay(g, minute=65000)
-            small, large = [self.open(r, f"u{i}") for i in (1, 2, 3)], self.open(r, "u9")
-            stop = threading.Event()
-
-            def ask(peer):
-                while not stop.is_set() and not peer.peer.ended:
-                    self.ask(peer)
-            threads = [threading.Thread(target=ask, args=(p,), daemon=True) for p in small]
-            for t in threads:
-                t.start()
-            large.tell({"realtimeInput": {"video": {"data": "AAAA", "mimeType": "image/jpeg"}}}, say("x" * 40000), kind=ws.TEXT)
-            got = large.hear(12)
-            stop.set()
-            for t in threads:
-                t.join(10)
-        self.assertEqual(got, CALL, large.peer.closed)
-
     def test_what_comes_while_a_turn_waits_is_bounded(self):
         g = self.google()
         with mock.patch.object(live, "WAITING", 200_000):
-            r = self.relay(g, minute=40000)
+            r = self.relay(g, cap=1.0)
             peer = self.open(r)
             self.ask(peer, "one")
+            self.calls(r, 1)
+            self.short()
             picture = {"realtimeInput": {"video": {"data": "A" * 60_000, "mimeType": "image/jpeg"}}}
             peer.tell(START, say("two"), END, *[picture] * 5, kind=ws.TEXT)
             self.assertEqual(self.told(peer)[0], 1009)
@@ -1253,14 +1092,6 @@ class LiveTest(unittest.TestCase):
                     self.assertAlmostEqual(state["spent_usd"], COST if status == 200 else 0)
                     self.assertEqual((state["held_usd"], state["unsettled_usd"]), (0, 0))
 
-    def test_a_limit_on_tokens_alone_is_not_called_a_spending_cap(self):
-        for row, tools in (({"input": 1, "output": 1}, {}), (ROW, {"tools": [{"googleSearch": {}}]})):
-            r = self.relay(self.google(), minute=40000, prices={MODEL: row})
-            peer = self.dial(r)
-            peer.tell(setup(**tools), kind=ws.TEXT)
-            self.assertIn("unpriced_model", self.told(peer)[1])
-            self.assertIn("tokens a minute", r.calls("u1")[0]["error"])
-
     def test_what_no_reply_answered_is_no_model_call(self):
         def call(end, **more):
             return {"status": 200, "path": live.CALL, "model": MODEL, "reply": {"usage": {"input": 5, "output": 1}, "end": end},
@@ -1390,9 +1221,9 @@ class LiveTest(unittest.TestCase):
         g.peers[0].tell({"toolCallCancellation": {"ids": ["b"]}})
         self.assertIn("sent nothing for 0.6 s", self.told(peer)[1])
 
-    def test_money_that_never_comes_back_ends_the_wait_behind_the_queue_too(self):
+    def test_money_that_never_comes_back_ends_every_wait(self):
         g = self.google()
-        r = self.relay(g, cap=1.0, minute=30000)
+        r = self.relay(g, cap=1.0)
         self.ledger.reserve(0.99)
         with mock.patch.object(live, "ROOM_WAIT", 1.5):
             peers = [self.open(r, f"u{n}") for n in range(4)]
@@ -1403,62 +1234,9 @@ class LiveTest(unittest.TestCase):
                 self.assertIn("spending_cap", self.told(peer)[1])
         self.assertLess(time.time() - began, 5)
         self.assertEqual(g.turns, 0)
-        with open(self.ledger.path) as f:
-            kept = json.load(f)
-        self.assertEqual((kept["minute"], kept["line"]), ([], []))
-
-    def test_the_wait_for_money_ends_however_many_turns_the_minute_holds(self):
-        g = self.google()
-        r = self.relay(g, cap=1.0, minute=30000)
-        self.ledger.reserve(0.99)
-        sound = {"realtimeInput": {"audio": {"data": "AAAA", "mimeType": "audio/pcm;rate=16000"}}}
-        stop = threading.Event()
-
-        def noise(peer):
-            while not stop.is_set() and not peer.peer.ended:
-                try:
-                    peer.tell(sound, kind=ws.TEXT)
-                except OSError:
-                    return
-                time.sleep(0.02)
-        with mock.patch.object(live, "ROOM_WAIT", 1.5):
-            peers = [self.open(r, f"u{n}") for n in range(6)]
-            began = time.time()
-            for peer in peers:
-                peer.tell(START, say("x" * 3000), END, kind=ws.TEXT)
-            threads = [threading.Thread(target=noise, args=(p,), daemon=True) for p in peers]
-            for t in threads:
-                t.start()
-            told = [self.told(peer)[1] for peer in peers]
-            took = time.time() - began
-            stop.set()
-            for t in threads:
-                t.join(5)
-        self.assertTrue(all("spending_cap" in reason for reason in told), told)
-        self.assertLess(took, 4)
-
-    def test_a_minute_that_fills_again_and_again_does_not_start_the_wait_for_money_anew(self):
-        r = self.relay(self.google(), cap=1.0, minute=30000)
-        self.ledger.reserve(0.99)
-        stop = threading.Event()
-
-        def fill():
-            while not stop.is_set():
-                self.ledger.send(30000, went=True)
-                time.sleep(0.8)
-        with mock.patch.object(live, "ROOM_WAIT", 1.0), mock.patch.object(ledger, "MINUTE", 0.4):
-            peer = self.open(r)
-            began = time.time()
-            filling = threading.Thread(target=fill, daemon=True)
-            filling.start()
-            peer.tell(START, say("x" * 3000), END, kind=ws.TEXT)
-            self.assertIn("spending_cap", self.told(peer)[1])
-            stop.set()
-            filling.join(5)
-        self.assertLess(time.time() - began, 6)
 
     def test_a_session_short_of_its_units_money_holds_nobody_back(self):
-        r = self.relay(self.google(), unit=COST * 1.5, minute=60000)
+        r = self.relay(self.google(), unit=COST * 1.5)
         self.ledger.reserve(COST * 1.4, "u1")
         short, other = self.open(r, "u1"), self.open(r, "u2")
         with mock.patch.object(live, "ROOM_WAIT", 4):
@@ -1560,18 +1338,16 @@ class LiveTest(unittest.TestCase):
     def test_tool_answers_sent_apart_hold_no_money_once_nothing_replied_to_them(self):
         g = self.google(lambda peer, n: peer.tell({"toolCall": {"functionCalls": [{"id": i, "name": "x", "args": {}} for i in "abc"]},
                                                    "usageMetadata": USAGE}))
-        r = self.relay(g, cap=5.0, minute=500000)
+        r = self.relay(g, cap=5.0)
         peer = self.open(r)
         self.ask(peer, ends=False)
         peer.hear()
         with mock.patch.object(live, "EXTRA_WAIT", 0.4), mock.patch.object(live, "USAGE_WAIT", 0.2):
             for i in "abc":
                 peer.tell({"toolResponse": {"functionResponses": [{"id": i, "name": "x", "response": {}}]}}, kind=ws.TEXT)
-                time.sleep(0.05)
+            self.until(lambda: sum("toolResponse" in m for m in g.got) == 3)
             g.peers[0].tell(CALL, dict(DONE, usageMetadata=USAGE))
             self.calls(r, 4)
-        with open(self.ledger.path) as f:
-            self.assertEqual([m[2] for m in json.load(f)["minute"]], [24000, 24000])
         state = self.ledger.state()
         self.assertAlmostEqual(state["spent_usd"], 2 * COST)
         self.assertEqual((state["held_usd"], state["unsettled_usd"]), (0, 0))
@@ -1584,47 +1360,8 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(rec["status"], 502)
         self.assertAlmostEqual(self.ledger.state()["unsettled_usd"], rec["booked_usd"])
 
-    def test_a_reply_nobody_asked_for_counts_in_the_minute(self):
-        g = self.google(lambda peer, n: peer.tell(*[CALL, dict(DONE, usageMetadata=USAGE)] * 2))
-        r = self.relay(g, minute=100000)
-        self.ask(self.open(r))
-        self.calls(r, 2)
-        until = time.time() + 5
-        while sum(m[2] for m in json.load(open(self.ledger.path))["minute"]) < 48000 and time.time() < until:
-            time.sleep(0.02)
-        self.assertEqual([m[2] for m in json.load(open(self.ledger.path))["minute"]], [24000, 24000])
-
-    def test_a_session_that_waits_long_keeps_its_place(self):
-        tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, tmp, True)
-        led = ledger.Ledger.create(os.path.join(tmp, "l.json"), tokens_per_minute=65000)
-        led.send(60000)
-        with mock.patch.object(ledger, "ABSENT", 0.4):
-            led.queue(50000, "first")
-            for _ in range(8):
-                time.sleep(0.1)
-                self.assertEqual(led.queue(50000, "first"), (None, True, True))
-                self.assertEqual(led.queue(1000, "second"), (None, False, True))
-
-    def test_speech_during_the_wait_gives_the_place_up(self):
-        g = self.google()
-        r = self.relay(g, minute=60000)
-        full = self.ledger.send(60000, went=True)
-        sound = {"realtimeInput": {"audio": {"data": "AAAA", "mimeType": "audio/pcm;rate=16000"}}}
-        line = lambda: json.load(open(self.ledger.path)).get("line") or []
-        peer = self.open(r)
-        peer.tell(START, sound, END, kind=ws.TEXT)
-        self.until(line)
-        peer.tell(START, sound, kind=ws.TEXT)
-        self.until(lambda: not line())
-        time.sleep(0.5)
-        self.assertEqual((line(), live.paced(r.dir) > 0), ([], True))
-        self.ledger.sent(full, 0)
-        peer.tell(sound, END, kind=ws.TEXT)
-        self.assertEqual(self.calls(r, 1)[0]["status"], 200)
-
     def test_speech_is_no_wait_for_money(self):
-        r = self.relay(self.google(), cap=1.0, minute=60000)
+        r = self.relay(self.google(), cap=1.0)
         held, _ = self.ledger.reserve(0.99)
         sound = {"realtimeInput": {"audio": {"data": "AAAA", "mimeType": "audio/pcm;rate=16000"}}}
         booked, real = [], ledger.Ledger.reserve
@@ -1649,7 +1386,7 @@ class LiveTest(unittest.TestCase):
             self.assertEqual(self.calls(r, 1)[0]["status"], 200)
 
     def test_sessions_short_of_their_own_units_money_are_all_refused_in_time(self):
-        r = self.relay(self.google(), unit=COST * 1.5, minute=65000)
+        r = self.relay(self.google(), unit=COST * 1.5)
         for n in range(6):
             self.ledger.reserve(COST * 1.4, f"u{n}")
         peers = [self.open(r, f"u{n}") for n in range(6)]
@@ -1661,22 +1398,8 @@ class LiveTest(unittest.TestCase):
                 self.assertIn("unit_spending_cap", self.told(peer)[1])
         self.assertLess(time.time() - began, 3.5)
 
-    def test_waiting_behind_a_turn_that_waits_for_the_minute_is_not_waiting_for_money(self):
-        r = self.relay(self.google(), cap=1.0, minute=65000)
-        with mock.patch.object(ledger, "MINUTE", 3.0), mock.patch.object(live, "ROOM_WAIT", 1.5):
-            self.ledger.send(50000)
-            large, small = self.open(r, "u1"), self.open(r, "u2")
-            large.tell(START, {"realtimeInput": {"video": {"data": "AAAA", "mimeType": "image/jpeg"}}}, say("x" * 40000), END, kind=ws.TEXT)
-            time.sleep(0.3)
-            held, _ = self.ledger.reserve(0.99)
-            self.ask(small, "y" * 60, ends=False)
-            time.sleep(3.2)
-            self.assertFalse(self.ledger.closed())
-            self.ledger.release(held)
-            self.assertEqual([self.calls(r, 1, tag)[0]["status"] for tag in ("u1", "u2")], [200, 200])
-
     def test_a_turn_short_of_the_runs_money_lets_a_cheaper_one_pass(self):
-        r = self.relay(self.google(), cap=1.0, minute=65000)
+        r = self.relay(self.google(), cap=1.0)
         dear, cheap = self.open(r, "u1"), self.open(r, "u2", generationConfig={"maxOutputTokens": 10})
         self.ledger.settle(self.ledger.reserve(0.001, model=MODEL)[0], 0.0, MODEL, 4000)
         held, _ = self.ledger.reserve(0.93)
@@ -1713,7 +1436,7 @@ class LiveTest(unittest.TestCase):
         for last in ((CALL, {"usageMetadata": USAGE}), (CALL, DONE, {"usageMetadata": USAGE})):
             with self.subTest(messages=len(last)):
                 g = self.google(lambda peer, n: peer.tell(dict(two, usageMetadata=USAGE)) if n == 1 else (time.sleep(live.IN_FLIGHT + 0.15), peer.tell(*last)))
-                r = self.relay(g, cap=5.0, minute=500000)
+                r = self.relay(g, cap=5.0)
                 peer = self.open(r)
                 self.ask(peer, ends=False)
                 peer.hear()
@@ -1768,7 +1491,7 @@ class LiveTest(unittest.TestCase):
         with mock.patch.object(live, "EXTRA_WAIT", 0.3), mock.patch.object(live, "USAGE_WAIT", 0.2):
             for i in "ab":
                 peer.tell({"toolResponse": {"functionResponses": [{"id": i, "name": "x", "response": {}}]}}, kind=ws.TEXT)
-                time.sleep(0.05)
+            self.until(lambda: sum("toolResponse" in m for m in g.got) == 2)
             g.peers[0].tell(CALL, dict(DONE, usageMetadata=USAGE))
             self.calls(r, 3)
             self.ask(peer, "next")
@@ -1806,56 +1529,6 @@ class LiveTest(unittest.TestCase):
         r = self.relay(self.google())
         with self.assertRaises(ws.Rejected):
             self.dial(r, "u1-judge")
-
-    def test_a_wait_for_money_that_a_full_minute_keeps_pausing_ends_its_session_and_not_the_run(self):
-        r = self.relay(self.google(), cap=1.0, minute=30000)
-        self.ledger.reserve(0.99)
-        stop = threading.Event()
-
-        def fill():
-            while not stop.is_set():
-                self.ledger.send(30000, went=True)
-                time.sleep(0.35)
-        with mock.patch.object(live, "ROOM_WAIT", 60), mock.patch.object(live, "PACE_WAIT", 2.0), mock.patch.object(ledger, "MINUTE", 0.2):
-            peer = self.open(r)
-            began = time.time()
-            filling = threading.Thread(target=fill, daemon=True)
-            filling.start()
-            peer.tell(START, say("x" * 3000), END, kind=ws.TEXT)
-            self.assertIn("for the money that calls in flight hold", self.told(peer)[1])
-            stop.set()
-            filling.join(5)
-        self.assertGreater(time.time() - began, 1.8)
-        self.assertFalse(self.ledger.closed())
-        rec = r.calls("u1")[0]
-        self.assertEqual((rec["status"], rec["refused"]), (402, "wait"))
-        name, why = relay.failure([{"status": 200, "t0": 1}, rec])
-        self.assertEqual((name, why), (ledger.WAIT_ERROR, rec["error"]))
-        self.assertEqual(classify.from_verdict(name, None), classify.SPENDING_CAP)
-        self.assertNotEqual(name, pace.RATE_LIMITED)
-        self.assertFalse(os.path.exists(os.path.join(r.dir, relay.FATAL)))
-        self.assertIsNone(relay.failure([rec, {"status": 200, "t0": time.time() + 9}]))
-
-    def test_a_long_line_for_the_minute_leaves_the_whole_wait_for_money(self):
-        for full in (True, False):
-            with self.subTest(full=full):
-                r = self.relay(self.google(), cap=1.0, minute=30000)
-                real, state = ledger.Ledger.queue, {"behind": True}
-
-                def queue(led, tokens, who):
-                    return (None, False, full) if state["behind"] else real(led, tokens, who)
-                with mock.patch.object(live, "ROOM_WAIT", 1.5), mock.patch.object(live, "PACE_WAIT", 1.0), \
-                        mock.patch.object(ledger.Ledger, "queue", queue):
-                    peer = self.open(r)
-                    self.ask(peer, ends=False)
-                    time.sleep(2.5)
-                    held, _ = self.ledger.reserve(0.99)
-                    state["behind"] = False
-                    time.sleep(0.6)
-                    self.assertFalse(self.ledger.closed())
-                    self.assertFalse(r.calls("u1"))
-                    self.ledger.release(held)
-                    self.assertEqual(self.calls(r, 1)[0]["status"], 200)
 
     def test_a_client_that_breaks_off_while_the_provider_reads_nothing_ends_the_session(self):
         stop = threading.Event()
@@ -1975,11 +1648,11 @@ class LiveTest(unittest.TestCase):
 
     def test_a_provider_that_closes_while_a_turn_waits_is_in_the_units_calls(self):
         g = self.google()
-        r = self.relay(g, minute=30000)
-        self.ledger.send(30000, went=True)
+        r = self.relay(g, cap=1.0)
+        _, waits = self.short()
         peer = self.open(r)
         self.ask(peer, ends=False)
-        self.until(lambda: json.load(open(self.ledger.path)).get("line"))
+        self.until(lambda: waits)
         g.peers[0].hang_up(1011, "currently unavailable")
         rec = self.calls(r, 1)[0]
         self.assertEqual(rec["status"], 502)
@@ -2055,89 +1728,29 @@ class LiveTest(unittest.TestCase):
         reader.join(5)
         self.assertEqual((closed, kept[0].fileno()), ([b""], -1))
 
-    def test_a_late_report_of_a_turn_that_gave_its_minute_back_is_counted_in_it(self):
-        g = self.google(lambda peer, n: peer.tell({"toolCall": {"functionCalls": [{"id": i, "name": "x", "args": {}} for i in "ab"]},
-                                                   "usageMetadata": USAGE}) if n == 1 else peer.tell(CALL, dict(DONE, usageMetadata=USAGE)))
-        r = self.relay(g, minute=500000)
-        peer = self.open(r)
-        self.ask(peer, ends=False)
-        peer.hear()
-        with mock.patch.object(live, "EXTRA_WAIT", 0.3), mock.patch.object(live, "USAGE_WAIT", 0.2):
-            for i in "ab":
-                peer.tell({"toolResponse": {"functionResponses": [{"id": i, "name": "x", "response": {}}]}}, kind=ws.TEXT)
-                time.sleep(0.05)
-            g.peers[0].tell(CALL, dict(DONE, usageMetadata=USAGE))
-            self.calls(r, 3)
-            g.peers[0].tell({"usageMetadata": USAGE})
-            self.calls(r, 4)
-        self.assertEqual([m[2] for m in json.load(open(self.ledger.path))["minute"]], [24000] * 3)
-
-    def test_a_minute_that_cannot_be_given_back_keeps_no_money(self):
-        r = self.relay(self.google(), cap=5.0, minute=500000)
-        session = live.Session(r, None, "u1")
-        turn = live.Turn(1, "text", [], {})
-        turn.minute, turn.booking = self.ledger.send(10), self.ledger.reserve(1.0)[0]
-        with mock.patch.object(ledger.Ledger, "sent", side_effect=ledger.Unavailable("gone")):
-            session._unsent(turn)
-        self.assertEqual(self.ledger.state()["held_usd"], 0)
-
-    def test_the_minute_is_never_shorter_than_the_providers(self):
-        self.assertGreaterEqual(ledger.MINUTE, 60)
-
-    def test_a_refused_session_leaves_the_line_before_its_last_reply_ends(self):
-        g = self.google(lambda peer, n: peer.tell(CALL))
-        with mock.patch.object(live, "WAITING", 100_000), mock.patch.object(live, "DRAIN", 20.0):
-            r = self.relay(g, minute=60000)
-            line = lambda: json.load(open(self.ledger.path)).get("line") or []
-            peer = self.open(r)
-            self.ask(peer, ends=False)
-            self.assertEqual(peer.hear(), CALL)
-            self.ledger.send(60000, went=True)
-            self.ask(peer, "next", ends=False)
-            self.until(line)
-            for _ in range(20):
-                peer.tell(say("x" * 10000), kind=ws.TEXT)
-            began = time.time()
-            self.until(lambda: not line(), 5)
-        self.assertLess(time.time() - began, 3)
-
-    def test_the_quarter_of_an_hour_starts_anew_when_another_was_first(self):
-        r = self.relay(self.google(), minute=30000)
-        real, first = ledger.Ledger.queue, [True]
-        with mock.patch.object(ledger.Ledger, "queue", lambda led, tokens, who: (None, first[0], True)), mock.patch.object(live, "PACE_WAIT", 1.5):
-            peer = self.open(r)
-            self.ask(peer, ends=False)
-            time.sleep(1.0)
-            first[0] = False
-            time.sleep(0.7)
-            first[0] = True
-            time.sleep(0.8)
-            self.assertEqual(r.calls("u1"), [])
-            self.assertIn("was the next to go", self.told(peer)[1])
-
     def test_a_stop_ends_a_waiting_turn_and_leaves_no_socket(self):
         g = self.google()
-        r = self.relay(g, minute=30000)
-        self.ledger.send(30000, went=True)
+        r = self.relay(g, cap=1.0)
+        _, waits = self.short()
         peer = self.open(r)
         self.ask(peer, ends=False)
-        self.until(lambda: json.load(open(self.ledger.path)).get("line"))
+        self.until(lambda: waits)
         began = time.time()
         r.stop()
         self.assertLess(time.time() - began, 6)
         self.until(lambda: g.peers[0].peer.ended, 5)
-        self.assertEqual(json.load(open(self.ledger.path)).get("line"), [])
+        self.assertEqual((g.turns, r.calls("u1")), (0, []))
 
     def test_a_unit_asked_to_stop_ends_its_waiting_turn(self):
         g = self.google()
-        r = self.relay(g, minute=30000)
-        self.ledger.send(30000, went=True)
+        r = self.relay(g, cap=1.0)
+        _, waits = self.short()
         peer = self.open(r)
         self.ask(peer, ends=False)
-        self.until(lambda: json.load(open(self.ledger.path)).get("line"))
+        self.until(lambda: waits)
         with mock.patch.object(r, "_asked", lambda: True):
             self.assertIn("asked to stop", self.told(peer)[1])
-        self.assertEqual((g.turns, json.load(open(self.ledger.path)).get("line")), (0, []))
+        self.assertEqual(g.turns, 0)
 
     def test_both_sockets_are_closed_with_the_session(self):
         r, peer, session = self.unread()
@@ -2158,10 +1771,6 @@ class LiveTest(unittest.TestCase):
         peer.hang_up()
         self.until(lambda: os.path.exists(os.path.join(r.dir, live.SESSIONS)))
         self.assertEqual(self.sessions(r)[0]["usage_unreported"], 0)
-
-    def test_a_wait_for_money_given_up_is_the_runs_interruption_everywhere(self):
-        self.assertEqual(job.feed_outcome("pass", None, (ledger.WAIT_ERROR, "waited"))["outcome"], "budget")
-        self.assertTrue(rerun.interrupted({"exception_info": {"exception_type": ledger.WAIT_ERROR}}))
 
     def test_an_address_under_a_path_keeps_it(self):
         g = self.google()
@@ -2195,17 +1804,6 @@ class LiveTest(unittest.TestCase):
             peer = ws.dial("127.0.0.1", port, False, "/", {}, 5)
         self.addCleanup(peer.sock.close)
         self.assertFalse(peer.ended)
-
-    def test_a_clock_set_back_does_not_hold_the_minute_or_the_line(self):
-        self.relay(self.google(), minute=30000)
-        led, now = self.ledger, time.time()
-        with mock.patch.object(ledger.time, "time", lambda: now + 3600):
-            led.send(30000, went=True)
-            self.assertEqual(led.queue(1000, "gone"), (None, True, True))
-        self.assertTrue(led.queue(30000, "u1")[0])
-        led.leave("u1")
-        with mock.patch.object(ledger.time, "time", lambda: now - 2):
-            self.assertEqual(led.queue(30000, "u2"), (None, True, True))
 
     def test_a_context_past_the_window_is_booked_as_the_window(self):
         r = self.relay(self.google(), cap=50.0)
@@ -2249,9 +1847,6 @@ class LiveTest(unittest.TestCase):
         with self.assertRaisesRegex(ConnectionError, "not valid"):
             ws.dial("127.0.0.1", port, False, "/", {}, 3)
 
-    def test_a_wait_for_money_given_up_is_not_tried_again(self):
-        self.assertFalse(retries.retryable({"exception_info": {"exception_type": ledger.WAIT_ERROR}}))
-
     def test_a_live_turn_waits_for_money_as_long_as_any_call(self):
         self.assertEqual(live.ROOM_WAIT, ledger.WAIT)
 
@@ -2266,74 +1861,46 @@ class LiveTest(unittest.TestCase):
                 peer.tell({"toolResponse": {"functionResponses": [dict(a, scheduling="SILENT") for a in answer]}}, kind=ws.TEXT)
                 self.assertIn("sent nothing for 0.6 s", self.told(peer)[1])
 
-    def test_the_first_in_line_gives_its_place_up_at_once_however_it_ends(self):
-        for how in ("client", "provider", "relay"):
-            with self.subTest(how=how):
-                g = self.google()
-                r = self.relay(g, cap=1.0, minute=30000)
-                held = self.ledger.send(30000, went=True)
-                broken, look = threading.Event(), live.Session._look
+    def test_a_turn_that_waited_books_no_more_than_one_that_did_not(self):
+        booked = []
+        for waited in (False, True):
+            r = self.relay(self.google(), cap=1.0)
+            peer = self.open(r)
+            held, waits = self.short() if waited else (None, [1] * 5)
+            self.ask(peer, "x" * 3000, ends=False)
+            self.until(lambda: len(waits) > 4)
+            if held:
+                self.ledger.release(held)
+            booked.append(self.calls(r, 1)[0]["booked_usd"])
+        self.assertAlmostEqual(*booked)
 
-                def breaks(session):
-                    if broken.is_set() and session.tag == "u1":
-                        raise RuntimeError("broken")
-                    look(session)
-                with mock.patch.object(live.Session, "_look", breaks):
-                    line = lambda: [w[0] for w in json.load(open(self.ledger.path)).get("line") or []]
-                    peers = [self.open(r, "u1"), self.open(r, "u2")]
-                    for n, peer in enumerate(peers, 1):
-                        peer.tell(START, say("x" * 3000), END, kind=ws.TEXT)
-                        until = time.time() + 5
-                        while len(line()) < n and time.time() < until:
-                            time.sleep(0.01)
-                    first, second = line()
-                    self.assertEqual(g.turns, 0)
-                    {"client": peers[0].drop, "provider": g.peers[0].drop, "relay": broken.set}[how]()
-                    began = time.time()
-                    while first in line() and time.time() - began < 5:
-                        time.sleep(0.01)
-                    self.assertLess(time.time() - began, 1)
-                    self.assertEqual(line(), [second])
-                    self.ledger.sent(held, 0)
-                    self.calls(r, 1, "u2")
-                    self.assertLess(time.time() - began, 3)
-                self.assertEqual([c["status"] for c in r.calls("u2")], [200])
-
-    def test_a_client_that_leaves_with_a_reply_on_its_way_gives_up_its_place_at_once(self):
+    def test_a_turn_that_waits_is_not_sent_once_its_client_has_left(self):
         g = self.google(lambda peer, n: peer.tell(CALL))
-        r = self.relay(g, minute=60000)
-        line = lambda: json.load(open(self.ledger.path)).get("line") or []
+        r = self.relay(g, cap=1.0)
         peer = self.open(r)
         self.ask(peer, ends=False)
         self.assertEqual(peer.hear(), CALL)
-        self.ledger.send(60000, went=True)
-        peer.tell(START, say("next"), END, kind=ws.TEXT)
-        until = time.time() + 5
-        while not line() and time.time() < until:
-            time.sleep(0.01)
-        peer.drop()
-        began = time.time()
-        while line() and time.time() - began < 5:
-            time.sleep(0.01)
-        self.assertLess(time.time() - began, 1)
+        held, waits = self.short()
+        self.ask(peer, "next", ends=False)
+        self.until(lambda: waits)
+        with mock.patch.object(live, "DRAIN", 1.5):
+            peer.drop()
+            time.sleep(0.5)
+            self.ledger.release(held)
+            self.until(lambda: os.path.exists(os.path.join(r.dir, live.SESSIONS)))
+        self.assertEqual(g.turns, 1)
 
-    def test_a_client_that_leaves_the_line_gives_up_its_place(self):
+    def test_a_client_that_leaves_while_its_turn_waits_ends_the_session_at_once(self):
         g = self.google()
-        r = self.relay(g, minute=30000)
-        self.ledger.send(30000, went=True)
-        first, second = self.open(r, "u1"), self.open(r, "u2")
-        line = lambda: json.load(open(self.ledger.path)).get("line") or []
-        for n, peer in enumerate((first, second), 1):
-            peer.tell(START, say("go"), END, kind=ws.TEXT)
-            until = time.time() + 5
-            while len(line()) < n and time.time() < until:
-                time.sleep(0.02)
-        self.assertEqual(len(line()), 2)
-        first.drop()
-        until = time.time() + 5
-        while len(line()) > 1 and time.time() < until:
-            time.sleep(0.02)
-        self.assertEqual(len(line()), 1)
+        r = self.relay(g, cap=1.0)
+        held, waits = self.short()
+        peer = self.open(r)
+        self.ask(peer, ends=False)
+        self.until(lambda: waits)
+        peer.drop()
+        self.until(lambda: os.path.exists(os.path.join(r.dir, live.SESSIONS)), 2)
+        self.ledger.release(held)
+        self.assertEqual((g.turns, r.calls("u1"), self.ledger.state()["held_usd"]), (0, [], 0))
 
     def test_a_provider_that_goes_silent_ends_the_session(self):
         r = self.relay(self.google(lambda peer, n: None))

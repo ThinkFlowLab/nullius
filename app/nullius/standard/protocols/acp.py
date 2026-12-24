@@ -222,7 +222,7 @@ class Client:
         except OSError:
             return "no log"
 
-    def request(self, method: str, params: dict, timeout: float = 600, cut=None, extra=None):
+    def request(self, method: str, params: dict, timeout: float = 600, cut=None):
         if self.stopped is not None and self.stopped.is_set():
             raise CancelledError("the run was stopped")
         self.n += 1
@@ -236,7 +236,7 @@ class Client:
         except (BrokenPipeError, OSError):
             raise AgentFailed(f"{method}: the agent had already ended ({self.tail()})")
         try:
-            m = reply(q, deadline - time.monotonic(), self.stopped, cut, ended=lambda: self.p.poll() is not None, extra=extra)
+            m = reply(q, deadline - time.monotonic(), self.stopped, cut, ended=lambda: self.p.poll() is not None)
         except queue.Empty:
             raise TimeoutError(method)
         finally:
@@ -320,14 +320,14 @@ class Client:
                 return True
         return False
 
-    def prompt(self, sid: str, text: str, timeout: float = 600, cut=None, extra=None) -> Turn:
+    def prompt(self, sid: str, text: str, timeout: float = 600, cut=None) -> Turn:
         """One turn. ``cut``, an event: once it is set the turn is ended as one past its ``timeout`` is."""
         start = len(self.events)
         t0 = time.time()
         self.events.append({"t": t0, "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": text}}})
         try:
             res = self.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": text}]}, timeout=timeout,
-                               cut=cut, extra=extra)
+                               cut=cut)
         except TimeoutError:
             try:
                 self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}, 3)

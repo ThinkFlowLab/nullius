@@ -820,8 +820,7 @@ class Run:
                  relay_container: bool = False, exchanges: str = exchange_store.DEFAULT,
                  exchanges_max_mb: int = exchange_store.MAX_MB, reasoning: Optional[Dict[str, str]] = None,
                  judge_provider: Optional[str] = None, simulator_provider: Optional[str] = None,
-                 role_env: Optional[Dict[str, dict]] = None, network: Optional[dict] = None,
-                 tokens_per_minute: Optional[int] = None):
+                 role_env: Optional[Dict[str, dict]] = None, network: Optional[dict] = None):
         """``other``: refused only when it cannot be given a port the benchmark needs (``match.fit``); what its
         kits scored refuses nothing. ``unsandboxed``: consent to execute code as the user: required for
         local agents, and for setup checks that run code without Docker.
@@ -1103,9 +1102,6 @@ class Run:
                 raise Refused("a spending cap needs a price for every model the run calls, and there is none for "
                               + ", ".join(unpriced) + ": nullius prices set MODEL INPUT OUTPUT, "
                               "or --price MODEL=INPUT,OUTPUT")
-        if tokens_per_minute and (unpriced := [m for m in self.models_called() if m not in self.prices]):
-            raise Refused("--tokens-per-minute needs a price for every model the run calls, and there is none for " + ", ".join(unpriced)
-                          + ": nullius prices set MODEL INPUT OUTPUT, or --price MODEL=INPUT,OUTPUT")
         on_host = needs["host"]
         if self.upstream and backend == "container":
             # its image installs what has an install; nothing else reaches its container
@@ -1238,21 +1234,13 @@ class Run:
             # a Module's route carries the benchmark's reader too (produce): the cap would charge its calls to the Module
             raise Refused("--max-calls caps an agent's model calls: a Module's unit route carries the benchmark's reader too")
         self.max_calls = max_calls
-        if tokens_per_minute is not None and (isinstance(tokens_per_minute, bool) or not isinstance(tokens_per_minute, int) or tokens_per_minute < 1):
-            raise Refused(f"--tokens-per-minute {tokens_per_minute!r}: a whole number of input tokens, at least 1")
-        if tokens_per_minute and shard and shard[1] > 1:
-            raise Refused("--tokens-per-minute and --shard: the shards run apart and would each send that much; run it on one machine")
         live_too = any("{live_url}" in str(v) for v in ((other.get("model") or {}).get("env") or {}).values()) and self.key_header == live.KEY_HEADER
-        if tokens_per_minute and not live_too:
-            raise Refused(f"--tokens-per-minute holds a live session's model, and {other.get('agent') or other.get('key')} opens none on "
-                          f"{providers.label(provider, env)}")
-        if live_too and (self.max_usd is not None or self.unit_max_usd is not None or tokens_per_minute):
+        if live_too and (self.max_usd is not None or self.unit_max_usd is not None):
             lacks = price_list.unheard(self.prices[self.model]) if self.model in self.prices else []
             if lacks:
-                raise Refused("a limit on spending or on tokens a minute needs the prices of pictures and sound for a live session's model, "
+                raise Refused("a spending cap needs the prices of pictures and sound for a live session's model, "
                               f"and there is none for {self.model} ({', '.join(lacks)}): nullius prices set MODEL INPUT OUTPUT --image-input X "
                               "--audio-input X --audio-output X, or --price")
-        self.tokens_per_minute = tokens_per_minute
         if exchanges not in exchange_store.MODES:
             raise Refused(f"--exchanges {exchanges!r}: one of {', '.join(exchange_store.MODES)}")
         if isinstance(exchanges_max_mb, bool) or not isinstance(exchanges_max_mb, int) or exchanges_max_mb < 1:
@@ -1425,10 +1413,9 @@ class Run:
                                       + (["dataset"] if self.ds.get("url") else [])
                                       + (["driver"] if install.driver_dir(self.bench) else [])
                                       + ([] if control or self.upstream else ["install"]) + (["compatibility"] if self.base else []) + ["units"]))
-        if (self.max_usd is not None or self.unit_max_usd is not None or self.tokens_per_minute) and self.base:
+        if (self.max_usd is not None or self.unit_max_usd is not None) and self.base:
             # one ledger for the job, in a folder of its own: all a unit's relay container is given of the job besides its record
-            self.ledger = ledgers.Ledger.create(os.path.join(self.job_dir, ".work", "ledger", "ledger.json"), self.max_usd, self.unit_max_usd,
-                                                tokens_per_minute=self.tokens_per_minute)
+            self.ledger = ledgers.Ledger.create(os.path.join(self.job_dir, ".work", "ledger", "ledger.json"), self.max_usd, self.unit_max_usd)
         if self.cap_dropped:
             self.say(f"warning: {self.cap_dropped} ({self.cap_why})")
         try:
@@ -1557,7 +1544,7 @@ class Run:
                          if self.shard else None, units_file=self.units_file, task_set=self.task_set,
                          start_with=self.start_record(start) if start is not None else None,
                          repeat=self.repeat, retries=self.retries, prices=self.prices_record(), constraints=self.constraints, served_by=self.serving, reasoning=self.reasoning,
-                         timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls, tokens_per_minute=self.tokens_per_minute,
+                         timeouts=self.timeouts, max_turns=self.forced_turns, max_calls=self.max_calls,
                          exchanges=self.exchanges, exchanges_max_mb=self.exchanges_max_mb,
                          simulator=self.simulator_model if self.other["_kind"] in ("agent", "upstream") and self.simulator_model else "",
                          role_providers=self.role_providers, wheels=install.local_wheels(self.inst), network=self.network,
@@ -2323,7 +2310,6 @@ class Run:
                               trajectory=traj, extra_logs=dict(logs or {}, **({"container-changes.txt": changes} if changes else {})),
                               environment=environment or "", retries=retry, retryable=retry_ok, serving=getattr(self, "serving", None),
                               cut=clock.get("cut"), network=self.narrowed(setup, env_def),
-                              waited=live.paced(rl.dir) if rl is not None and getattr(self, "tokens_per_minute", None) else 0.0,
                               # its judge's and its simulated user's calls, each on a route of its own
                               role_calls={role: rl.calls(f"{tag}-{role}") for role in relay.ROLES} if rl is not None else None,
                               role_models={role: getattr(self, role + "_model") for role in relay.ROLES},
@@ -3314,10 +3300,9 @@ class Run:
                 if over_acp:                     # a CLI has no start of its own: its unit said its run began
                     self.phase(name, unit, "agent_run", limit)
                 deadline = time.monotonic() + limit
-                paced = (lambda: live.paced(record)) if record and getattr(self, "tokens_per_minute", None) else None
 
                 def left() -> float:
-                    rest = deadline - time.monotonic() + (paced() if paced else 0)
+                    rest = deadline - time.monotonic()
                     if rest <= 0:
                         raise acp.Timeout(f"the agent did not end its work in {int(limit)} s", [])
                     return rest
@@ -3338,9 +3323,7 @@ class Run:
                 for n in range(self.max_turns if opened else 0):
                     transcript.append({"role": "user", "text": prompt})
                     try:
-                        before = paced() if paced else 0
-                        turn = c.prompt(sid, prompt, timeout=left(), **({"cut": watch.event} if watch is not None else {}),
-                                        **({"extra": lambda: paced() - before} if paced and over_acp else {}))
+                        turn = c.prompt(sid, prompt, timeout=left(), **({"cut": watch.event} if watch is not None else {}))
                     except acp.Timeout as e:     # said as the whole work's limit, not the seconds this turn had left
                         raise acp.Timeout(f"the agent did not end its work in {int(limit)} s", e.events) from e
                     answer = turn.text

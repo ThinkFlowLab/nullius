@@ -18,7 +18,6 @@ SERVICE = "google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateCon
 PATH = "/ws/" + SERVICE
 CALL = "/live"
 SESSIONS = "live-sessions.txt"
-PACED = "paced.json"
 KEY_HEADER = "x-goog-api-key"
 WINDOW = 131072
 IMAGE_TOKENS = 300
@@ -40,9 +39,6 @@ BACKLOG = 8 << 20
 WAITING = 32 << 20
 KEPT = 32 << 20
 DEEPEST = 100
-PACE_WAIT = 900.0
-BEAT = 2.0
-STALE = 10.0
 KINDS = ("text", "image", "audio")
 _NAMED = {"setup": {"generationConfig": {"thinkingConfig": {"-": {}}}, "realtimeInputConfig": {"automaticActivityDetection": {"-": {}}},
                     "sessionResumption": {"-": {}}, "tools": {"-": {}}},
@@ -53,7 +49,7 @@ _QUOTA = re.compile(r"quota|exhausted|rate limit", re.I)
 _CREDENTIALS = re.compile(r"api[ _]?key|credential|unauthenticated|unauthorized|permission", re.I)
 _MISSING = re.compile(r"\bmodels?\b.{0,120}(not found|not supported|does not exist)|(not found|not supported).{0,120}\bmodels?\b", re.I)
 _CODES = {"unit": "unit_spending_cap", "price": "unpriced_model", "ledger": "ledger_unavailable", "calls": "unit_call_cap",
-          "cap": "spending_cap", "wait": "spending_wait"}
+          "cap": "spending_cap"}
 
 
 def address(base_url: str) -> str:
@@ -63,16 +59,6 @@ def address(base_url: str) -> str:
 
 def asked(h) -> bool:
     return bool(_ROUTE.match(h.path.split("?")[0])) and ws.wanted(h.headers)
-
-
-def paced(folder: str) -> float:
-    try:
-        with open(os.path.join(folder, PACED)) as f:
-            doc = json.load(f)
-        until = min(time.time(), doc["at"] + STALE)
-        return float(doc["seconds"]) + (max(0.0, until - doc["since"]) if doc["since"] else 0.0)
-    except (OSError, ValueError, KeyError, TypeError):
-        return 0.0
 
 
 def pick(d, name: str):
@@ -220,9 +206,9 @@ class _Waiting:
 
 
 class Refused(Exception):
-    def __init__(self, why: str, by: Optional[str] = None, code: int = 1008, status: int = 402, record: bool = True, permanent: bool = False):
+    def __init__(self, why: str, by: Optional[str] = None, code: int = 1008, status: int = 402, record: bool = True):
         super().__init__(why)
-        self.by, self.code, self.status, self.record, self.permanent = by, code, status, record, permanent
+        self.by, self.code, self.status, self.record = by, code, status, record
 
 
 class Turn:
@@ -234,8 +220,6 @@ class Turn:
         self.booking: Optional[str] = None
         self.booked: Optional[float] = None
         self.replaced: Optional[float] = None
-        self.minute: Optional[str] = None
-        self.waited = 0.0
         self.left_out = 0
         self.merged = 0
         self.extra = False
@@ -303,7 +287,6 @@ class Session:
         self.sent: deque = deque()
         self.sent_bytes = self.left_out = 0
         self.total = dict.fromkeys(KINDS, 0)
-        self.base = 0
         self.held: Optional[Dict[str, int]] = None
         self.held_at = dict.fromkeys(KINDS, 0)
         self.count = self.unreported = 0
@@ -313,10 +296,6 @@ class Session:
         self.dialed: Optional[float] = None
         self.short = 0.0
         self.short_at: Optional[float] = None
-        self.short_from: Optional[float] = None
-        self.lined = False
-        self.pacing: Optional[float] = None
-        self.first_at: Optional[float] = None
         self.merged = 0
         self.heard = time.time()
         self.leaving: Optional[float] = None
@@ -381,7 +360,6 @@ class Session:
         self._add(setup)
         self.total["text"] += UNNAMED_TOKENS
         handle = pick(pick(setup, "sessionResumption"), "handle")
-        self.base = 0 if handle else sum(self.total.values())
         if handle:
             known = self.relay.contexts.get(handle) if isinstance(handle, str) else None
             self.total = {k: self.total[k] + known[k] for k in KINDS} if known else {**self.total, "text": WINDOW}
@@ -421,12 +399,12 @@ class Session:
         lacks = [k for k in ("input", "output", "audio_input", "image_input", *(["audio_output"] if self.speaks else []))
                  if not isinstance((self.row or {}).get(k), (int, float))]
         if lacks:
-            raise Refused(f"no price for the model {self.model!r}: {', '.join(lacks)}; a run with a limit on spending or on tokens a "
-                          "minute opens no live session it cannot price", by="price")
+            raise Refused(f"no price for the model {self.model!r}: {', '.join(lacks)}; a run with a spending cap "
+                          "opens no live session it cannot price", by="price")
         other = sorted({k for t in _list(pick(self.setup, "tools")) for k in _dict(t)
                         if k not in ("functionDeclarations", "function_declarations")})
         if other:
-            raise Refused(f"a run with a limit on spending or on tokens a minute cannot bound what these tools of the session cost: {', '.join(other)}", by="price")
+            raise Refused(f"a run with a spending cap cannot bound what these tools of the session cost: {', '.join(other)}", by="price")
 
     def _dial(self) -> None:
         from nullius.standard.calls import relay as relays
@@ -532,8 +510,6 @@ class Session:
                 p.lost()
         if self.client is not None and self._full_behind(self.client) and self.client.hung_up():
             self.client.lost()
-        if self.pacing is not None and now - self.relay.paced_at > BEAT:
-            self._mark(0)
         while self.unpaid and now - self.unpaid[0].done > USAGE_WAIT:
             self._settle(self.unpaid.popleft())
         if self.up is None:
@@ -558,7 +534,6 @@ class Session:
             self._end("relay", 1011, f"the endpoint read nothing for {self.relay.upstream.pool.timeout:g} s")
             return
         if self.leaving is None and (self.client.ended or self.relay.stopping.is_set()):
-            self._unline()
             self.leaving = now
             self.inbox.clear()
         if self.leaving is not None and (not (self.turns or self.unpaid) or now - self.leaving > DRAIN):
@@ -645,7 +620,7 @@ class Session:
             raise Refused(self._full(), by="calls")
         sent = False
         try:
-            sent = (r.ledger is None or (self._pace(turn) and self._book(turn))) and self._counted()
+            sent = (r.ledger is None or self._book(turn)) and self._counted()
         finally:
             if not sent:
                 self._unsent(turn)
@@ -665,11 +640,9 @@ class Session:
         return True
 
     def _unsent(self, turn: Turn) -> None:
-        led = self.relay.ledger
-        for back in ((lambda: led.release(turn.booking)) if turn.booking else None, (lambda: led.sent(turn.minute, 0)) if turn.minute else None):
+        if turn.booking:
             try:
-                if back is not None:
-                    back()
+                self.relay.ledger.release(turn.booking)
             except ledgers.Unavailable:
                 pass
 
@@ -706,68 +679,10 @@ class Session:
         out = min(n for n in (usual or ledgers.OUTPUT, most, _count(row.get("max_output"))) if n)
         return (into + out * (row["audio_output"] if self.speaks else row["output"])) / 1e6
 
-    def _pace(self, turn: Turn) -> bool:
-        led = self.relay.ledger
-        now = time.time()
-        try:
-            limit = led.paced()
-            if not limit:
-                return True
-            tokens = min(sum(self._context(turn.before).values()), WINDOW)
-            if tokens > limit:
-                raise Refused(f"this turn holds about {tokens} input tokens and the provider allows {limit} a minute: it can never be sent",
-                              status=400, permanent=self.base > limit)
-            self.lined = True
-            turn.minute, first, full = led.queue(tokens, self.id)
-        except ledgers.Unavailable as e:
-            raise Refused(str(e), by="ledger")
-        if turn.minute is None:
-            if self.pacing is None:
-                self.pacing = now
-                self._mark(1)
-            self.first_at = (self.first_at or now) if first else None
-            if first and now - self.first_at > PACE_WAIT:
-                raise Refused(f"this turn was the next to go and waited {PACE_WAIT / 60:g} minutes for the provider's {limit} input tokens a "
-                              "minute", status=429)
-            self._shorter(now)
-            if full:
-                self.short_at = None
-            return False
-        self.first_at = None
-        if self.pacing is not None:
-            turn.waited = now - self.pacing
-            self._unmark()
-        return True
-
     def _shorter(self, now: float) -> None:
         if self.short_at is not None:
             self.short += now - self.short_at
             self.short_at = now
-
-    def _unline(self) -> None:
-        if self.lined:
-            self.lined = False
-            try:
-                self.relay.ledger.leave(self.id)
-            except ledgers.Unavailable:
-                pass
-
-    def _mark(self, more: int) -> None:
-        from nullius import ondisk
-        r, now = self.relay, time.time()
-        with r.lock:
-            r.pacing += more
-            if r.pacing and r.paced_since is None:
-                r.paced_since = now
-            elif not r.pacing and r.paced_since is not None:
-                r.paced, r.paced_since = r.paced + now - r.paced_since, None
-            r.paced_at = now
-            ondisk.write_whole(os.path.join(r.dir, PACED), json.dumps({"seconds": r.paced, "since": r.paced_since, "at": now}))
-
-    def _unmark(self) -> None:
-        if self.pacing is not None:
-            self._mark(-1)
-            self.pacing = None
 
     def _merge(self) -> bool:
         def part(i, name):
@@ -793,10 +708,8 @@ class Session:
         if first:
             del self.inbox[0]
         else:
-            self._unline()
-            self._unmark()
             self._shorter(time.time())
-            self.short_at = self.short_from = self.first_at = None
+            self.short_at = None
         self.merged += 1
         return True
 
@@ -809,13 +722,9 @@ class Session:
         except ledgers.Unavailable as e:
             raise Refused(str(e), by="ledger")
         if not booking and seen["by"] == "wait":
-            self._unline()
-            self.short_at, self.short_from = now, self.short_from or now
-            if now - self.short_from > PACE_WAIT:
-                raise Refused(f"this turn waited {PACE_WAIT / 60:g} minutes for the money that calls in flight hold", by="wait")
+            self.short_at = now
             return False
-        self.short, self.short_at, self.short_from = 0.0, None, None
-        self._unline()
+        self.short, self.short_at = 0.0, None
         if not booking:
             raise Refused(ledgers.refusal(seen, seen["amount"]), by=seen["by"])
         turn.booking, turn.booked = booking, seen["amount"]
@@ -939,11 +848,6 @@ class Session:
         turn.count()
         if not _tells(report):
             return
-        if turn.minute:
-            try:
-                self.relay.ledger.sent(turn.minute, turn.usage["input"])
-            except ledgers.Unavailable:
-                pass
         self.held = {"image": usage["input_image"], "audio": usage["input_audio"],
                      "text": usage["input"] - usage["input_image"] - usage["input_audio"] + usage["output"]}
         self.held_at = dict(turn.before)
@@ -978,8 +882,6 @@ class Session:
         led = self.relay.ledger
         if led is not None:
             try:
-                if silent and turn.minute:
-                    led.sent(turn.minute, 0)
                 if turn.booking is None:
                     if cost is None:
                         turn.booked = self._bound(turn, led.usual(self.model))
@@ -995,11 +897,6 @@ class Session:
         self._record(turn, status, why, cost, billed, stopped)
         if turn.asked_by == "provider":
             self.unasked = True
-            try:
-                if led is not None and led.paced() and turn.paid:
-                    led.send(turn.usage["input"], went=True)
-            except ledgers.Unavailable:
-                pass
 
     def _give_back(self) -> None:
         if self.relay.max_calls:
@@ -1029,12 +926,6 @@ class Session:
         self.unasked = True
         if turn is not None:
             self.unreported -= 1
-        if turn is None and not again and self.relay.ledger is not None:
-            try:
-                if self.relay.ledger.paced():
-                    self.relay.ledger.send(usage["input"], went=True)
-            except ledgers.Unavailable:
-                pass
         if self.relay.ledger is not None and cost:
             try:
                 self.relay.ledger.charge(cost, self.unit, instead=turn.booked if turn is not None else None)
@@ -1064,7 +955,7 @@ class Session:
         rec["live"].update(turn=turn.number, asked_by=turn.asked_by, usage_reports=quieted([*turn.past, *turn.reports]),
                            **({"usage_unreported": True} if billed and not turn.paid else {}),
                            **({"reports": turn.told, "priced": "the largest"} if turn.largest else {}),
-                           **({"waited": round(turn.waited, 3)} if turn.waited else {}), **({"merged": turn.merged} if turn.merged else {}),
+                           **({"merged": turn.merged} if turn.merged else {}),
                            **({"left_out": turn.left_out} if turn.left_out else {}))
         rec["ttft"] = round(turn.first - turn.t0, 6) if turn.first is not None else None
         if cost is not None:
@@ -1094,13 +985,11 @@ class Session:
                 kind = relays.failure([dict(rec, stopped=False)], words=False)[0]
                 why = (f"{self.tag}: the model endpoint rejected a live session (HTTP {rec['status']}, {kind}); "
                        "check the model, credentials and API support")
-                if rec.get("permanent"):
-                    why = f"{self.tag}: {rec['error']}, nor can any unit's first turn: raise --tokens-per-minute"
                 ondisk.write_whole(os.path.join(folder, relays.FATAL), json.dumps([kind, why]))
 
     def _refuse(self, e: Refused) -> None:
         if e.record:
-            rec = dict(self._line(time.time(), e.status), error=str(e), **({"refused": e.by} if e.by else {}), **({"permanent": True} if e.permanent else {}))
+            rec = dict(self._line(time.time(), e.status), error=str(e), **({"refused": e.by} if e.by else {}))
             if self.relay.exchanges is not None:
                 with self.relay.lock:
                     n = self.relay.numbered[self.tag] = self.relay.numbered.get(self.tag, 0) + 1
@@ -1110,7 +999,6 @@ class Session:
         if self.up is None:
             self._end("relay", *self.parting)
             return
-        self._unline()
         self.client.close(*self.parting)
         self.inbox.clear()
         self.leaving = time.time()
@@ -1120,9 +1008,7 @@ class Session:
             return
         from nullius.standard.calls import relay as relays
         reason = _uncut(relays._clean(reason, self.relay.secrets), exchange_store.secret_keys(self.relay.secrets))
-        waited = self.pacing is not None or self.short_from is not None
-        self._unline()
-        self._unmark()
+        waited = self.short_at is not None
         self.over = {"by": by, "code": code, "reason": reason[:300]}
         status = _status(code, reason) if by == "provider" else 502
         pending = [*self.unpaid, *self.turns]

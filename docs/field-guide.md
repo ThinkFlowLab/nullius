@@ -299,7 +299,7 @@ Thirteen classes. The five marked **yes** under Infrastructure leave the adjuste
 | `api_error` | API error | yes | Any other provider failure: overloaded, unreachable, out of quota, key rejected. A standard unit that passed keeps its pass. |
 | `setup_error` | Setup error | yes | The environment or image never came up, or the unit was not run for want of a secret or docker it needs, so the agent never ran. |
 | `cancelled` | Run stopped | yes | The run stopped while this trial was in progress; its interrupted attempt is excluded. |
-| `spending_cap` | Spending cap | yes | The run reached its spending cap, or a call waited too long for the money other calls held, and its relay refused a call the unit needed. No attempt was had. |
+| `spending_cap` | Spending cap | yes | The run reached its spending cap and its relay refused a call the unit needed. No attempt was had. |
 | `unknown` | Unknown | no | No verdict, or an exception on neither list. Counted, charged to nobody. |
 
 ## Caveats {#caveats}

@@ -141,17 +141,11 @@ class RerunRecords(unittest.TestCase):
                 self.assertEqual((path / "result.json").stat().st_mode & 0o777, 0o600)
 
     def test_unfinished_counts_interruptions_before_starting_and_keeps_verdicts(self):
-        self.unfinished("SpendingCapError")
-
-    def test_unfinished_counts_a_wait_for_money_given_up_as_the_spending_cap(self):
-        self.unfinished("SpendingWaitError")
-
-    def unfinished(self, cap):
         path = Path(run.run(self.bench, self.other, model="", provider="custom", jobs_root=str(self.tmp),
                             name="job", concurrency=1, repeat=3, units_file=dict(UNITS, units=["good", "wrong"]),
                             env={}, say=lambda s: None))
         names = [name for name, _ in rerun.planned(str(path))]
-        for name, error in zip(names[:4], (None, "NonZeroAgentExitCodeError", cap, run.CANCELLED)):
+        for name, error in zip(names[:4], (None, "NonZeroAgentExitCodeError", "SpendingCapError", run.CANCELLED)):
             result = path / name / "result.json"
             res = json.loads(result.read_text())
             res["exception_info"] = {"exception_type": error} if error else None
@@ -451,35 +445,6 @@ class RerunTest(unittest.TestCase):
     def trials(self, job_dir):
         j = parse.parse_job(job_dir)
         return {t.trial_name.split("__")[0]: t for t in j.trials}, j
-
-    def test_a_rerun_keeps_the_tokens_a_minute_and_a_run_apart_refuses_them(self):
-        root = os.path.join(self.tmp, "catalogue")
-        shutil.copytree(ROOT, root)
-        path = Path(root, "agents", "fake", "agent.json")
-        doc = json.loads(path.read_text())
-        doc["model"].setdefault("env", {})["LIVE"] = "{live_url}"
-        path.write_text(json.dumps(doc))
-        b, o = definitions.get("benchmark", "fakebench", root), definitions.get("agent", "fake", root)
-        how = dict(model="m-1", provider="custom", jobs_root=self.tmp, env=self.env, say=lambda s: None, unsandboxed=True, units_file=UNITS,
-                   prices={"m-1": dict(PRICES["m-1"], audio_input=1, image_input=1, audio_output=1)}, concurrency=1, tokens_per_minute=7000)
-        with mock.patch.object(run.live, "KEY_HEADER", "authorization"), mock.patch.object(run.live, "paced", return_value=2.5):
-            job_dir = run.run(b, o, name="job", **how)
-            for cap in (None, 1.0):
-                rerun.rerun(job_dir, ["model"], env=self.env, say=lambda s: None, root=root, **({"max_usd": cap} if cap else {}))
-            with self.assertRaisesRegex(run.Refused, "one machine"):
-                run.run(b, o, name="part", shard=(1, 2), launch="one", **how)
-            for name, limit in (("unpriced", {}), ("capped", {"tokens_per_minute": None, "max_usd": 1.0})):
-                with self.assertRaisesRegex(run.Refused, "image_input, audio_input, audio_output"):
-                    run.run(b, o, name=name, **dict(how, prices=PRICES, **limit))
-            with self.assertRaisesRegex(run.Refused, "opens none"):
-                run.run(b, definitions.get("agent", "fake", ROOT), name="chat", **how)
-        with self.assertRaisesRegex(run.Refused, "opens none"):
-            run.run(b, o, name="elsewhere", **how)
-        for n in (0, 1, 2):
-            self.assertEqual(ledger.Ledger(rerun._ledger_path(job_dir, n)).paced(), 7000, n)
-        self.assertEqual(self.read(job_dir, "config.json")["standard"]["tokens_per_minute"], 7000)
-        got = [t for t in os.listdir(job_dir) if t.startswith("model__")]
-        self.assertEqual(self.read(job_dir, got[0], "result.json")["standard"]["waited_seconds"], 2.5)
 
     def test_a_task_that_failed_then_passes(self):
         job_dir = self.job()
