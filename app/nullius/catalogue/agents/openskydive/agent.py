@@ -22,6 +22,7 @@ from port import Port, PortError  # noqa: E402
 
 START_SECONDS = 170.0
 QUIET_SECONDS = 20.0
+SETTLE_SECONDS = 45.0
 MODEL_EVENT, MODEL_EVENT_KEPT = b"INFO llm: ", 300
 TASK = "t1"
 ENDS = ("done", "failed", "stopped")
@@ -39,7 +40,7 @@ ADJUSTMENTS = (
     {"what": "a driver call over 16 seconds", "product": "one call",
      "here": "one more counted step for each further 16 seconds", "why": "the port answers nothing else during a step"},
     {"what": "a driver call whose answer was lost", "product": "no such case",
-     "here": "asked for again, up to three times; then the model reads that it is not known whether the call ran",
+     "here": "asked for again, twice at most; then the model reads that it is not known whether the call ran",
      "why": "a step's answer can be lost on its way"},
     {"what": "the desktop's last step", "product": "no limit on them", "here": "the product is stopped after it",
      "why": "it can do nothing more, and each further model call would be paid for"},
@@ -354,7 +355,7 @@ class Trial:
         return impossible, words
 
     def _settle(self):
-        until, seen, since = time.monotonic() + QUIET_SECONDS, self.desk.steps, time.monotonic()
+        until, seen, since = time.monotonic() + SETTLE_SECONDS, self.desk.steps, time.monotonic()
         while time.monotonic() < until and time.monotonic() - since < 1.0:
             time.sleep(0.1)
             if self.desk.lock.locked() or self.desk.steps != seen:
@@ -381,6 +382,8 @@ class Trial:
             except (OSError, subprocess.TimeoutExpired):
                 self.bridge.kill()
             self.logging.join(timeout=5)
+        if self.desk is not None and self.record["started"]:
+            self.save()
         if self.port is not None:
             self.port.close()
         shutil.rmtree(self.private, ignore_errors=True)

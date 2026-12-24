@@ -94,6 +94,9 @@ for line in sys.stdin:
     code = str(m.get("params", {}).get("arguments", {}).get("code"))
     if code == "die":
         sys.exit(3)
+    if code == "asks":
+        print(json.dumps({"jsonrpc": "2.0", "id": "q", "method": "ping"}), flush=True)
+        code = json.loads(sys.stdin.readline())["result"]
     if code == "late":
         time.sleep(4)
         log.write('"acted"\\n')
@@ -209,6 +212,21 @@ elif words == "leaves":
     use("late", wait=False)
     time.sleep(1)
     os._exit(1)
+elif words == "is cut off":
+    import time
+    use("late", wait=False)
+    time.sleep(0.5)
+    driver.kill()
+    os._exit(1)
+elif words == "answers":
+    use("asks", wait=False)
+    question = json.loads(driver.stdout.readline())
+    print(json.dumps({"jsonrpc": "2.0", "id": question["id"], "result": "fine"}), file=driver.stdin, flush=True)
+    say("done", summary=json.loads(driver.stdout.readline())["result"]["said"], steps=1)
+elif words == "runs out":
+    use("late", wait=False)
+    assert json.loads(sys.stdin.readline())["type"] == "stop"
+    say("stopped", steps=1)
 elif words == "takes back":
     import time
     use("click")
@@ -492,7 +510,8 @@ class AgentTests(unittest.TestCase):
 
     def exchanged(self, number, words, late=0.0):
         code = desk.EXCHANGE.format(folder=str(self.root), sent=base64.b64encode(words.encode()).decode(), at=0,
-                                    idents=[1], number=number, seconds=0.0, answer=f"{self.root}/said-{number}")
+                                    idents=[1], number=number, seconds=0.0, last=[],
+                                    answer=f"{self.root}/said-{number}")
         delivery = "    try:\n        _o.link"
         self.assertEqual(code.count(delivery), 1)
         code = code.replace(delivery, f"    _t.sleep({late})\n{delivery}")
@@ -516,8 +535,11 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((self.root / "starts").read_text(), "started\n")
 
     def short_steps(self):
-        text = (self.root / "entry/desk.py").read_text()
-        (self.root / "entry/desk.py").write_text(text.replace("WAIT_SECONDS = 16.0", "WAIT_SECONDS = 1.0"))
+        for name, was, now in (("desk.py", "WAIT_SECONDS = 16.0", "WAIT_SECONDS = 1.0"),
+                               ("guest.py", "END_SECONDS = 7.0", "END_SECONDS = 1.0")):
+            text = (self.root / "entry" / name).read_text()
+            self.assertIn(was, text)
+            (self.root / "entry" / name).write_text(text.replace(was, now))
 
     def test_a_driver_started_again_finds_the_one_before_ended(self):
         self.short_steps()
@@ -533,6 +555,85 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((turn.text, result["desktop"]["by_kind"]),
                          ("the bridge ended during the task", {"agent": 1, "end": 1}))
         self.assertNotIn("acted", self.driver())
+
+    def test_an_action_is_ended_when_the_bridge_and_its_door_are_gone(self):
+        self.short_steps()
+        result = self.run_task("is cut off")[1]
+        time.sleep(3)
+        self.assertEqual(result["desktop"]["by_kind"], {"agent": 1, "end": 1})
+        self.assertNotIn("acted", self.driver())
+
+    def test_an_action_still_running_at_the_last_step_is_ended_in_it(self):
+        self.short_steps()
+        result = self.run_task("runs out", steps=1)[1]
+        time.sleep(3)
+        self.assertEqual((result["limit_reached"], result["desktop"]["by_kind"]), ("desktop_steps", {"agent": 1}))
+        self.assertNotIn("acted", self.driver())
+
+    def test_an_answer_to_the_driver_goes_at_once(self):
+        self.short_steps()
+        self.assertEqual(self.run_task("answers")[0].text, "fine")
+
+    def test_a_step_the_port_counted_and_refused_is_counted(self):
+        class Port:
+            about, left = {"folder": str(self.root), "steps_left": 2}, 2
+
+            def call(self, tool, arguments, seconds=0):
+                if tool == "info":
+                    return {"steps_left": self.left}
+                self.left -= 1
+                raise desk.PortError("the step was not run to its end")
+
+        spent = []
+        here = desk.Desk(Port(), "root", lambda event, **fields: None)
+        here.given.set()
+        here.spent = lambda: spent.append(here.steps)
+        for _ in range(2):
+            with self.assertRaises(desk.PortError):
+                here.run(["true"])
+        self.assertEqual((here.steps, here.left, here.kinds, spent), (2, 0, {"run": 2}, [2]))
+
+    def test_ending_a_driver_that_hangs_spares_the_programs_it_opened(self):
+        guest = (ENTRY / "guest.py").read_text()
+        (self.root / "guest.py").write_text(guest.replace("END_SECONDS = 7.0", "END_SECONDS = 1.0"))
+        (self.root / "hung.py").write_text(textwrap.dedent("""
+            import subprocess, sys, time
+            sleep = [sys.executable, "-c", "import time; time.sleep(60)"]
+            worker = subprocess.Popen([*sleep, "computer_use_mcp.runtime"], start_new_session=True)
+            helper = subprocess.Popen(["sh", "-c", "sleep 60 & echo $!; wait"], start_new_session=True,
+                                      stdout=subprocess.PIPE, text=True)
+            print(worker.pid, int(helper.stdout.readline()), flush=True)
+            time.sleep(60)
+        """))
+        folder = self.root / "driver-1"
+        code = desk.START.format(folder=str(folder), answer=str(self.root / "said"), variables={}, before=["true"],
+                                 command=[sys.executable, str(self.root / "guest.py"), str(folder), sys.executable,
+                                          str(self.root / "hung.py")])
+        subprocess.run([sys.executable, "-c", code], check=True)
+        until = time.monotonic() + 10
+        while time.monotonic() < until and not ((folder / "out").exists() and (folder / "out").read_text()):
+            time.sleep(0.05)
+        worker, program = map(int, (folder / "out").read_text().split())
+        self.addCleanup(self.killed, program)
+        subprocess.run([sys.executable, str(self.root / "guest.py"), "--end", str(folder)], check=True, timeout=20)
+        time.sleep(0.5)
+        self.assertEqual((self.alive(worker), self.alive(program), self.alive(int((folder / "pid").read_text()))),
+                         (False, True, False))
+        self.assertTrue((folder / "ended").exists())
+
+    @staticmethod
+    def killed(pid):
+        try:
+            os.killpg(os.getpgid(pid), signal.SIGKILL)
+        except OSError:
+            pass
+
+    @staticmethod
+    def alive(pid):
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+        except OSError:
+            return False
 
     def test_a_call_taken_back_is_told_to_the_driver_without_a_next_call(self):
         turn, result = self.run_task("takes back")

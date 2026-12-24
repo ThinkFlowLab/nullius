@@ -13,6 +13,7 @@ from port import PortError
 WAIT_SECONDS = 16.0
 WINDOW_SECONDS = 100.0
 HOLD_SECONDS = 1.0
+END_SECONDS = 30
 LOST_MOST = 3
 UNKNOWN = ("The desktop did not answer this call: it is not known whether it ran, and its input may have been sent. "
            "Look at the screen before acting again.")
@@ -48,7 +49,7 @@ with open({answer!r} + '.part', 'w') as _f:
 _o.replace({answer!r} + '.part', {answer!r})
 """
 
-EXCHANGE = """import base64 as _b, json as _j, os as _o, time as _t
+EXCHANGE = """import base64 as _b, json as _j, os as _o, subprocess as _s, time as _t
 _d, _sent, _at, _ids = {folder!r}, _b.b64decode({sent!r}), {at!r}, {idents!r}
 if _sent:
     _p = _d + '/part-%d-%d' % ({number!r}, _o.getpid())
@@ -79,6 +80,8 @@ while True:
     if _over or _t.monotonic() > _end or any(_i in _ids for _i in _found):
         break
     _t.sleep(0.01)
+if {last!r} and not any(_i in _ids for _i in _found):
+    _s.run({last!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, timeout=30)
 with open({answer!r} + '.part', 'w') as _f:
     _j.dump({{'lines': _lines, 'at': _at, 'answered': _found, 'over': _over}}, _f)
 _o.replace({answer!r} + '.part', {answer!r})
@@ -204,6 +207,7 @@ class Desk:
     def _driver(self, connection, lines, args, variables):
         self.rooms += 1
         guest, folder = f"{self.folder}/guest.py", f"{self.folder}/driver-{self.rooms}"
+        end = ["python3", guest, "--end", folder]
         earlier = [f"{self.folder}/driver-{number}" for number in range(1, self.rooms)]
         self.act(START, "start", folder=folder, variables={**self.variables, **variables},
                  before=["python3", guest, "--end", *earlier],
@@ -212,10 +216,19 @@ class Desk:
         asked, closed = queue.Queue(), threading.Event()
 
         def read():
-            for line in lines:
-                asked.put((line.decode(), json.loads(line)))
+            try:
+                for line in lines:
+                    asked.put((line.decode(), json.loads(line)))
+            except (OSError, ValueError):
+                pass
             closed.set()
             asked.put(None)
+
+        def tell(words):
+            try:
+                connection.sendall(words.encode())
+            except OSError:
+                closed.set()
 
         threading.Thread(target=read, daemon=True).start()
         waiting, calls, loose, urgent, tools, at, number = [], {}, set(), False, None, 0, 0
@@ -237,7 +250,7 @@ class Desk:
                 method, ident = message.get("method"), message.get("id")
                 if method == "tools/list" and tools is not None:
                     answer = json.dumps({"jsonrpc": "2.0", "id": ident, "result": tools})
-                    connection.sendall(answer.encode() + b"\n")
+                    tell(answer + "\n")
                     continue
                 waiting.append(line)
                 if method == "notifications/cancelled":
@@ -252,7 +265,8 @@ class Desk:
                     if method == "notifications/initialized" and not self.given.is_set():
                         number += 1
                         said = self.exchange("protocol", "".join(waiting) + json.dumps(TOOLS) + "\n", folder=folder,
-                                             at=at, idents=[TOOLS["id"]], number=number, seconds=WINDOW_SECONDS)
+                                             at=at, idents=[TOOLS["id"]], number=number, last=[],
+                                             seconds=WINDOW_SECONDS)
                         waiting.clear()
                         at, tools = said["at"], next((m["result"] for m in map(json.loads, said["lines"])
                                                       if m.get("id") == TOOLS["id"] and "result" in m), None)
@@ -271,19 +285,20 @@ class Desk:
             sent, urgent = "".join(waiting), False
             waiting.clear()
             window = WAIT_SECONDS if self.given.is_set() else WINDOW_SECONDS
+            last = end if self.given.is_set() and self.left == 1 and calls else []
             try:
                 said = self.exchange(step, sent, lambda: not asked.empty(), folder=folder, at=at, idents=list(calls),
-                                     number=number, seconds=window if calls else 0.0)
+                                     number=number, seconds=window if calls else 0.0, last=last)
             except Lost:
                 if any(kind == "protocol" for kind, _, _ in calls.values()):
                     raise
                 result = {"content": [{"type": "text", "text": UNKNOWN}], "isError": True}
                 for ident in list(calls):
-                    connection.sendall(json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}).encode() + b"\n")
+                    tell(json.dumps({"jsonrpc": "2.0", "id": ident, "result": result}) + "\n")
                     over(ident, False)
                 continue
             at = said["at"]
-            connection.sendall("".join(said["lines"]).encode())
+            tell("".join(said["lines"]))
             for ident in said["answered"]:
                 loose.discard(ident)
                 if ident in calls:
@@ -293,7 +308,7 @@ class Desk:
             if said["over"] and calls:
                 raise PortError("the driver in the desktop has ended")
         if loose and self.given.is_set() and not self.closing:
-            self.run(["python3", guest, "--end", folder], kind="end", seconds=14)
+            self.run(end, kind="end", seconds=END_SECONDS)
 
     @staticmethod
     def _kind(message):

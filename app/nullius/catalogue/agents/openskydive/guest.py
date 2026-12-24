@@ -5,7 +5,8 @@ import sys
 import threading
 import time
 
-END_SECONDS = 2.0
+END_SECONDS = 7.0
+WORKER = b"computer_use_mcp.runtime"
 
 
 def environment():
@@ -29,6 +30,14 @@ def processes():
         yield int(name), int(parent), int(group)
 
 
+def works(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as said:
+            return WORKER in said.read().split(b"\0")
+    except OSError:
+        return False
+
+
 def end(folder):
     ended, until = os.path.join(folder, "ended"), time.monotonic() + END_SECONDS
     try:
@@ -41,7 +50,8 @@ def end(folder):
             leader = int(said.read())
         now = list(processes())
         ours = {pid for pid, _, group in now if group == leader}
-        for group in {group for _, parent, group in now if parent in ours} | ({leader} if ours else set()):
+        workers = {group for pid, parent, group in now if parent in ours and works(pid)}
+        for group in workers | ({leader} if ours else set()):
             try:
                 os.killpg(group, signal.SIGKILL)
             except OSError:
