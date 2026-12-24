@@ -14,7 +14,8 @@ import time
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.join(HERE, "runtime")]
+DRIVER, IDENTITY = (os.path.join(HERE, name) for name in ("driver.py", "runtime/identity.py"))
+sys.path[:0] = [HERE, os.path.dirname(IDENTITY)]
 
 from desk import Desk  # noqa: E402
 from port import Port, PortError  # noqa: E402
@@ -160,6 +161,7 @@ class Trial:
         self.port = Port(server, self.log, self.began + START_SECONDS)
         root = f"{self.port.about['folder']}/runtime"
         self.desk = Desk(self.port, root, self.note)
+        self.desk.spent = lambda: self.events.put({"type": "spent"})
         self.record["product"] = {"commit": built["openskydive"]["commit"], "driver": built["driver"]}
         self.record["asked"] = {"streaming": given["OSD_STREAMING"], "agent": given["OSD_AGENT"],
                                 "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"]}
@@ -198,7 +200,7 @@ class Trial:
         self.listener = self.desk.listen(door)
         python = os.path.join(self.private, "python")
         with open(python, "w", encoding="utf-8") as script:
-            script.write(f'#!/bin/sh\nexec "{sys.executable}" -I "{HERE}/driver.py" "{door}" "$@"\n')
+            script.write(f'#!/bin/sh\nexec "{sys.executable}" -I "{DRIVER}" "{door}" "$@"\n')
         os.chmod(python, 0o700)
         kept = {k: v for k, v in os.environ.items()
                 if not k.startswith("OSD_") and k not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -269,15 +271,30 @@ class Trial:
         self.tell("answer", task=TASK, id=event["id"], allow=allowed)
 
     def run(self, text):
-        self.desk.given.set()
-        self.note("task")
-        self.save(model=None)
-        self.tell_or_note("start", text=text, mode="act")
-        shown, last = 0, None
+        try:
+            if self.bridge.poll() is not None or self.desk.failed:
+                raise NotStarted(self.desk.failed or f"the bridge ended with {self.bridge.returncode} before the task")
+            self.desk.given.set()
+            self.note("task")
+            self.save(model=None)
+            self.tell("start", task=TASK, text=text, mode="act")
+        except (NotStarted, OSError) as error:
+            why = f"giving the task: {type(error).__name__}: {error}"[:2000]
+            self.save(started=False, why=why)
+            raise NotStarted(why) from error
+        shown, last, until = 0, None, None
         while last is None:
-            event = self.events.get()
+            try:
+                event = self.events.get(timeout=until and max(0.0, until - time.monotonic()))
+            except queue.Empty:
+                event = {"type": "stopped", "task": TASK}
             kind = event["type"]
-            if kind == "gone":
+            if kind == "spent":
+                if until is None:
+                    until = time.monotonic() + QUIET_SECONDS
+                    self.note("steps_used_up")
+                    self.tell_or_note("stop")
+            elif kind == "gone":
                 last = ({"type": "cancelled", "gone": True} if self.closing or self.record["cancelled"] else
                         {"type": "failed", "reason": "the bridge ended during the task", "gone": True})
             elif event.get("task") != TASK:
@@ -342,6 +359,8 @@ class Trial:
         if self.record["started"] and "end" not in self.record and not self.closing:
             self.closing = True
             self.save(cancelled=True)
+        if self.desk is not None:
+            self.desk.closing = True
         if self.bridge is not None:
             try:
                 self.bridge.stdin.close()

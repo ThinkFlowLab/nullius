@@ -1,8 +1,11 @@
 import os
+import signal
 import subprocess
 import sys
 import threading
 import time
+
+END_SECONDS = 2.0
 
 
 def environment():
@@ -15,6 +18,44 @@ def environment():
     session = dict(line.split("=", 1) for line in said.splitlines() if "=" in line and "=$'" not in line)
     return {**session, **{k: v for k, v in here.items() if k.startswith("COMPUTER_USE_")}} if session else here
 
+
+def processes():
+    for name in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as stat:
+                parent, group = stat.read().rpartition(")")[2].split()[1:3]
+        except (OSError, ValueError):
+            continue
+        yield int(name), int(parent), int(group)
+
+
+def end(folder):
+    ended, until = os.path.join(folder, "ended"), time.monotonic() + END_SECONDS
+    try:
+        open(os.path.join(folder, "stop"), "w").close()
+        while not os.path.exists(ended) and time.monotonic() < until:
+            time.sleep(0.02)
+        if os.path.exists(ended):
+            return
+        with open(os.path.join(folder, "pid")) as said:
+            leader = int(said.read())
+        now = list(processes())
+        ours = {pid for pid, _, group in now if group == leader}
+        for group in {group for _, parent, group in now if parent in ours} | ({leader} if ours else set()):
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except OSError:
+                pass
+        with open(ended, "w") as said:
+            said.write("killed")
+    except (OSError, ValueError):
+        pass
+
+
+if sys.argv[1] == "--end":
+    for earlier in sys.argv[2:]:
+        end(earlier)
+    sys.exit()
 
 folder, command = sys.argv[1], sys.argv[2:]
 with open(os.path.join(folder, "server.err"), "ab") as errors:
@@ -31,18 +72,26 @@ def read():
 reader = threading.Thread(target=read, daemon=True)
 reader.start()
 number = 1
-while server.poll() is None:
-    path = os.path.join(folder, f"in-{number}")
-    if not os.path.exists(path):
-        later = [int(name[3:]) for name in os.listdir(folder) if name.startswith("in-") and int(name[3:]) > number]
-        if later and not os.path.exists(path):
-            number = min(later)
-        time.sleep(0.01)
-        continue
-    with open(path, "rb") as source:
-        server.stdin.write(source.read())
-    server.stdin.flush()
-    number += 1
-reader.join(5)
-with open(os.path.join(folder, "ended"), "w") as end:
-    end.write(str(server.returncode))
+try:
+    while server.poll() is None:
+        if os.path.exists(os.path.join(folder, "stop")):
+            server.stdin.close()
+            server.wait()
+            break
+        path = os.path.join(folder, f"in-{number}")
+        if not os.path.exists(path):
+            later = [int(name[3:]) for name in os.listdir(folder) if name.startswith("in-") and int(name[3:]) > number]
+            if later and not os.path.exists(path):
+                number = min(later)
+            time.sleep(0.01)
+            continue
+        with open(path, "rb") as source:
+            server.stdin.write(source.read())
+        server.stdin.flush()
+        number += 1
+except OSError:
+    pass
+finally:
+    reader.join(5)
+    with open(os.path.join(folder, "ended"), "w") as said:
+        said.write(str(server.poll()))

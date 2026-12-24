@@ -17,6 +17,7 @@ import urllib.parse
 from pathlib import Path
 
 from nullius.standard.protocols import acp
+from nullius.standard.runner import payload
 
 ENTRY = Path(__file__).resolve().parents[1] / "nullius/catalogue/agents/openskydive"
 sys.path.insert(0, str(ENTRY))
@@ -63,7 +64,7 @@ def call(tool, a):
     answer = {n: None for n in answer} if used in unsaid else answer
     answer = {n: v[:8] for n, v in answer.items()} if used in torn else answer
     time.sleep(pause)
-    return {"steps_left": steps - used, "files": answer}
+    return {"steps_left": steps - used, "done": used >= steps, "files": answer}
 
 for line in sys.stdin:
     m = json.loads(line)
@@ -93,6 +94,9 @@ for line in sys.stdin:
     code = str(m.get("params", {}).get("arguments", {}).get("code"))
     if code == "die":
         sys.exit(3)
+    if code == "late":
+        time.sleep(4)
+        log.write('"acted"\\n')
     time.sleep(float(code[6:]) if code.startswith("sleep ") else 0)
     result = {"tools": ["listed"]} if m["method"] == "tools/list" else {"said": code}
     print(json.dumps({"jsonrpc": "2.0", "id": m["id"], "result": result}), flush=True)
@@ -109,10 +113,18 @@ if os.environ["OPENSKYDIVE_MODEL"] == "broken":
 python = os.environ["OPENSKYDIVE_DRIVER_PYTHON"]
 assert subprocess.run([python, "-c", "print(6 * 7)"], capture_output=True, text=True).stdout == "42\\n"
 assert subprocess.run([python, "-c", "raise SystemExit(5)"]).returncode == 5
-driver = subprocess.Popen([python, "-m", "computer_use_mcp", "--allow-global-input"],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-                          env={**os.environ, "COMPUTER_USE_PRESTART_WORKER": "1"})
 number = 0
+
+def open_driver():
+    global driver
+    driver = subprocess.Popen([python, "-m", "computer_use_mcp", "--allow-global-input"],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+                              env={**os.environ, "COMPUTER_USE_PRESTART_WORKER": "1"})
+
+open_driver()
+
+def note(method, **params):
+    print(json.dumps({"jsonrpc": "2.0", "method": method, "params": params}), file=driver.stdin, flush=True)
 
 def ask(method, wait=True, **params):
     global number
@@ -128,7 +140,7 @@ def say(kind, **fields):
     print(json.dumps({"dir": "event", "type": kind, "task": "t1", **fields}), flush=True)
 
 ask("initialize")
-print(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}), file=driver.stdin, flush=True)
+note("notifications/initialized")
 start = json.loads(sys.stdin.readline())
 words = start["text"].split("\\n")[0]
 logged = ["INFO llm: " + "e" * 400000, "ERROR llm: " + "f" * 5000, "INFO session: ready"]
@@ -183,6 +195,32 @@ elif words == "cut":
     driver.stdout.readline()
     driver.stdout.readline()
     say("done", summary="cut", steps=1)
+elif words == "restarts":
+    import time
+    use("late", wait=False)
+    time.sleep(1)
+    driver.kill()
+    open_driver()
+    ask("initialize")
+    note("notifications/initialized")
+    say("done", summary=use("again")["said"], steps=2)
+elif words == "leaves":
+    import time
+    use("late", wait=False)
+    time.sleep(1)
+    os._exit(1)
+elif words == "takes back":
+    import time
+    use("click")
+    note("notifications/cancelled", requestId=number)
+    time.sleep(2.5)
+    say("done", summary="taken back", steps=1)
+elif words in ("goes on", "is deaf"):
+    use("one")
+    use("two")
+    assert json.loads(sys.stdin.readline())["type"] == "stop"
+    if words == "goes on":
+        say("stopped", steps=2)
 elif words == "impossible":
     say("failed", reason="No such device", detail="nothing changed", impossible=True)
 elif words == "iterations":
@@ -351,9 +389,10 @@ class AgentTests(unittest.TestCase):
         session = self.session(client)
         os.kill(int((self.root / "home/bridge.pid").read_text()), signal.SIGKILL)
         time.sleep(1)
-        turn = client.prompt(session, "use", timeout=30)
-        self.assertEqual(turn.text, "the bridge ended during the task")
-        self.assertEqual((self.result()["ended"], self.result()["end"]), (False, "failed"))
+        with self.assertRaisesRegex(acp.AgentFailed, "before the task"):
+            client.prompt(session, "use", timeout=30)
+        self.assertEqual((self.result()["started"], self.result()["ended"]), (False, False))
+        self.assertIn("giving the task", self.result()["why"])
 
     def cut_off(self, client):
         session = self.session(client)
@@ -445,7 +484,7 @@ class AgentTests(unittest.TestCase):
 
     def exchanged(self, number, words, late=0.0):
         code = desk.EXCHANGE.format(folder=str(self.root), sent=base64.b64encode(words.encode()).decode(), at=0,
-                                    ident=1, number=number, seconds=0.0, answer=f"{self.root}/said-{number}")
+                                    idents=[1], number=number, seconds=0.0, answer=f"{self.root}/said-{number}")
         delivery = "    try:\n        _o.link"
         self.assertEqual(code.count(delivery), 1)
         code = code.replace(delivery, f"    _t.sleep({late})\n{delivery}")
@@ -462,11 +501,45 @@ class AgentTests(unittest.TestCase):
 
     def test_a_driver_is_started_once_however_often_the_desktop_is_told(self):
         code = desk.START.format(folder=str(self.root / "driver-1"), answer=str(self.root / "said"), variables={},
-                                 command=["sh", "-c", f"echo started >> {self.root}/starts"])
+                                 before=["true"], command=["sh", "-c", f"echo started >> {self.root}/starts"])
         for _ in range(3):
             subprocess.run([sys.executable, "-c", code], check=True)
         time.sleep(1)
         self.assertEqual((self.root / "starts").read_text(), "started\n")
+
+    def short_steps(self):
+        text = (self.root / "entry/desk.py").read_text()
+        (self.root / "entry/desk.py").write_text(text.replace("WAIT_SECONDS = 16.0", "WAIT_SECONDS = 1.0"))
+
+    def test_a_driver_started_again_finds_the_one_before_ended(self):
+        self.short_steps()
+        turn, result = self.run_task("restarts")
+        time.sleep(3)
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]["start"]), ("again", 1))
+        self.assertNotIn("acted", self.driver())
+
+    def test_an_action_the_bridge_left_running_is_ended(self):
+        self.short_steps()
+        turn, result = self.run_task("leaves")
+        time.sleep(3)
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]),
+                         ("the bridge ended during the task", {"agent": 1, "end": 1}))
+        self.assertNotIn("acted", self.driver())
+
+    def test_a_call_taken_back_is_told_to_the_driver_without_a_next_call(self):
+        turn, result = self.run_task("takes back")
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]), ("taken back", {"agent": 1, "cancel": 1}))
+        self.assertEqual(self.driver()[-1], "notifications/cancelled")
+
+    def test_the_product_is_stopped_once_the_steps_are_used_up(self):
+        text = (self.root / "entry/agent.py").read_text()
+        (self.root / "entry/agent.py").write_text(text.replace("QUIET_SECONDS = 20.0", "QUIET_SECONDS = 2.0"))
+        for words in ("goes on", "is deaf"):
+            with self.subTest(words=words):
+                shutil.rmtree(self.root / "desk")
+                turn, result = self.run_task(words, steps=2)
+                self.assertEqual((result["end"], result["limit_reached"], result["desktop"]["steps"]),
+                                 ("stopped", "desktop_steps", 2))
 
     def test_a_step_under_way_is_in_the_record(self):
         self.pause = 20
@@ -520,8 +593,7 @@ class AgentTests(unittest.TestCase):
         self.assertFalse(self.result()["started"])
 
     def test_a_call_the_product_gave_up_is_not_waited_for(self):
-        text = (self.root / "entry/desk.py").read_text()
-        (self.root / "entry/desk.py").write_text(text.replace("WAIT_SECONDS = 16.0", "WAIT_SECONDS = 1.0"))
+        self.short_steps()
         turn, result = self.run_task("cut")
         self.assertEqual((turn.text, result["desktop"]["by_kind"]), ("cut", {"agent": 1, "reset": 1}))
         events = [json.loads(line) for line in (self.root / "work/openskydive/events.jsonl").read_text().splitlines()]
@@ -563,6 +635,13 @@ class AgentTests(unittest.TestCase):
         with socket.create_connection((parts.hostname, parts.port), timeout=10) as client:
             client.sendall(b"hello")
             self.assertEqual(client.recv(100), b"HELLO")
+
+    def test_another_machine_gets_every_file_the_agent_needs(self):
+        entry = json.loads((ENTRY / "agent.json").read_text())
+        sent = set(payload._entry(ENTRY))
+        for version in entry["versions"].values():
+            self.assertLessEqual(set(version["install"]["files"]), sent)
+        self.assertLessEqual({str(p.relative_to(ENTRY)) for p in ENTRY.rglob("*.py")}, sent)
 
     def test_the_entry_offers_the_computer_port_alone(self):
         entry = json.loads((ENTRY / "agent.json").read_text())
