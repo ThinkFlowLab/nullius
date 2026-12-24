@@ -220,7 +220,7 @@ EXPECT = {"nop": ("at_most", 0.0), "oracle": ("at_least", 1.0)}
 # own terms: variables of its environment, and files written into the home
 # it is given for the run, each a template with these slots: ``base`` is
 # ``base_url`` without its ``/v1``, for a client that adds it (Anthropic's).
-MODEL_SLOTS = {"base_url", "base", "key", "model", "home"}
+MODEL_SLOTS = {"base_url", "base", "live_url", "key", "model", "home"}
 _SEG = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")          # a segment of a path in the agent's own home: a dot folder is fine
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]{0,63}$")
 _TEMPLATE = re.compile(r"^(?:[A-Za-z0-9_./:=@+ -]|\{[a-z_]+\})*$")
@@ -311,6 +311,7 @@ def resolve(d: dict, version: Optional[str] = None) -> Optional[dict]:
         out["offers"] = offers_of(out)
     every = {x: dict(d, upstream=_version_upstream(d, x), _version=x) for x in vs if isinstance(vs[x], dict)}
     return _with_way(dict(out, _version=v, _versions=list(vs), _default=d.get("default"), _ref=f"{d.get('key')}@{v}",
+                          _held={x: sorted(vs[x].get("options") or {}) for x in vs if isinstance(vs[x], dict) and isinstance(vs[x].get("options") or {}, dict)},
                           _labels={x: version_label(e) for x, e in every.items()}, _origins={x: origin_of(e) for x, e in every.items()}))
 
 
@@ -736,6 +737,13 @@ def _options(d: dict) -> List[str]:
         wr = o.get("writes")
         if wr is not None and not ("values" in o and isinstance(wr, dict) and wr and all(k in o["values"] and isinstance(t, str) for k, t in wr.items())):
             bad.append(f"{w}.writes: {{value: the text its slot writes for it}}, for some of its values")
+        own = (d.get("model") or {}).get("apis") or [] if isinstance(d.get("model"), dict) else []
+        ap = o.get("apis")
+        if ap is not None and not ("values" in o and isinstance(ap, dict) and ap and all(
+                k in o["values"] and isinstance(vs, list) and vs and all(v in own for v in vs) for k, vs in ap.items())):
+            bad.append(f"{w}.apis: {{value: which of model.apis it speaks}}, for some of its values")
+        if d.get("schema") and not _when_valid(str(name), o.get("when") or {}, opts):
+            bad.append(f"{w}.when: another option -> the values of it that allow another value than its default")
     for where, n in _option_slots(d):
         if n not in opts:
             bad.append(f"{where}: {{opt_{n}}} is not an option (options.{n})")
@@ -965,13 +973,23 @@ def options_of(d: dict, given: Optional[dict] = None) -> Tuple[dict, List[str]]:
     defaults - and what is wrong with the given ones (a name it does not have,
     a value it does not allow)."""
     opts, given = d.get("options") or {}, given or {}
+    holds = lambda n: [f"{d['key']}@{v}" for v, names in (d.get("_held") or {}).items() if n in names]
     bad = [f"{d.get('label') or d.get('key')} has no option {n!r}" + (f" (its options: {', '.join(opts)})" if opts else "")
-           for n in given if n not in opts]
+           + (f"; {' and '.join(holds(n))} has it" if holds(n) else "") for n in given if n not in opts]
     for n, v in given.items():
         why = option_problem(opts[n], v) if n in opts else None
         if why:
             bad.append(f"option {n}: {why}")
-    return {n: given.get(n, o.get("default")) for n, o in opts.items()}, bad
+    values = {n: given.get(n, o.get("default")) for n, o in opts.items()}
+    for n, o in opts.items() if d.get("_kind") in ("agent", "module") else ():
+        if values[n] != o.get("default") and not _when_applies(o.get("when") or {}, opts, values):
+            bad.append(f"option {n}: {values[n]} works only with " + " and ".join(f"{k}={' or '.join(vs)}" for k, vs in o["when"].items()))
+    return values, bad
+
+
+def opens_live(d: dict, values: dict) -> bool:
+    env = ((d.get("model") or {}).get("env") or {}).values()
+    return any("{live_url}" in str(v) for v in env) and "gemini" in ((spoken_with(d, values).get("model") or {}).get("apis") or [])
 
 
 def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None, held: Optional[dict] = None) -> Tuple[dict, List[str]]:
@@ -993,6 +1011,14 @@ def agent_options_of(bench: dict, d: dict, given: Optional[dict] = None, held: O
                 bad.append(f"option {n}: {why}, and {who} runs every agent with {n}={v}")
             vals[n] = v
     return vals, bad
+
+
+def spoken_with(d: dict, values: dict) -> dict:
+    apis = list((d.get("model") or {}).get("apis") or [])
+    for n, o in (d.get("options") or {}).items():
+        only = (o.get("apis") or {}).get(values.get(n, o.get("default")))
+        apis = [a for a in apis if only is None or a in only]
+    return dict(d, model=dict(d["model"], apis=apis)) if apis else d
 
 
 def option_slots(d: dict, values: dict) -> Dict[str, str]:

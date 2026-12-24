@@ -42,7 +42,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
 from nullius import ondisk, prices as price_list, providers, settings
-from nullius.standard.calls import exchanges, ledger as ledgers, relay
+from nullius.standard.calls import exchanges, ledger as ledgers, live, relay
 from nullius.traces import calls as by_call
 
 SCHEMA = "nullius.replay/v1"
@@ -754,6 +754,8 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     env = os.environ if env is None else env
     if relay.named(src.path):
         raise Refused("a call of Gemini's own API names its model in its path: replay does not send it")
+    if src.path == live.CALL:
+        raise Refused("a turn of a live session is not a request of its own: replay does not send it")
     req, done = copy.deepcopy(src.request), []
     before = src.sent_sha256
     chosen = src.provider

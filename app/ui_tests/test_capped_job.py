@@ -147,7 +147,7 @@ class RunFactsOnTheJobPage(unittest.TestCase):
         jobs.mkdir()
         standard_job(str(jobs), "facts", [1.0, 0.0, None], budget={"max_usd": 0.5, "spent_usd": 0.1, "stopped": False, "cut_off": [], "not_run": []})
         standard_job(str(jobs), "named", [1.0], bench={k: v for k, v in VERSIONED.items() if k != "_version"} | {"key": "locomo", "_ref": "locomo"},
-                     bench_options={"retrieval": "dialog"}, options={}, served_by=None, timeouts=None, max_turns=None, max_calls=None, retries=0)
+                     bench_options={"retrieval": "dialog"}, options={}, served_by=None, timeouts=None, max_turns=None, max_calls=None, tokens_per_minute=None, retries=0)
         result = Path(standard_job(str(jobs), "unserved", [1.0], served_by=None)) / "result.json"      # a run that kept no serving record
         result.write_text(json.dumps({k: v for k, v in json.loads(result.read_text()).items() if k != "served"}))
         standard_job(str(jobs), "scored", [1.0, 0.5, 0.0, None], bench=SCORED)
@@ -198,7 +198,8 @@ class RunFactsOnTheJobPage(unittest.TestCase):
             "Benchmark": [("Temperature", "0.2")],
             "fake": [("Reasoning effort", "high"), ("Max tokens", "4096"), ("Api key", "[REDACTED]"), ("Note", "from [REDACTED]"),
                      ("Provider", "OpenRouter"), ("Requested", "deepinfra/fp8, together"), ("Answered by", "DeepInfra · 3 calls")],
-            "Trials": [("Concurrent", "3"), ("Retries", "2"), ("Turns", "30"), ("Model calls", "100"), ("Execution limit", "10 min")]})
+            "Trials": [("Concurrent", "3"), ("Retries", "2"), ("Turns", "30"), ("Model calls", "100"), ("Input tokens a minute", "65000"),
+                       ("Execution limit", "10 min")]})
         self.assertNotIn(SECRET, html)
         self.assertEqual(self.text(html, r'<div class="kv" id="run-cap".*?</div>'), "Spending cap $0.50")    # the cap stays under Run totals
         self.assertIn("Benchmark fakebench 2 Dataset All tasks", self.text(self.header(html), r".*"))             # the names on the cards
@@ -215,7 +216,7 @@ class RunFactsOnTheJobPage(unittest.TestCase):
         self.assertNotIn("dd-chev", self.header(self.page("harbor")))                                    # nothing recorded: no card opens
         self.assertEqual(self.cards(self.page("every"))["Trials"], [
             ("Concurrent", "2"), ("Attempts", "3"), ("Retries", "2"), ("Turns", "30"), ("Model calls", "100"),
-            ("Setup limit", "10 min"), ("Image limit", "60 min"), ("Execution limit", "120 min"), ("Verifier limit", "1.5 min"),
+            ("Input tokens a minute", "65000"), ("Setup limit", "10 min"), ("Image limit", "60 min"), ("Execution limit", "120 min"), ("Verifier limit", "1.5 min"),
             ("Score limit", "0.5 min")])
 
     def test_with_no_serving_record_the_provider_stays_and_requested_and_answered_by_go(self):

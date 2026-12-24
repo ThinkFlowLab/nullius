@@ -595,6 +595,8 @@ An agent or a Module may keep several versions in its one file: an older release
 | --- | --- |
 | Shape | A `summary`, `values` (or a `pattern`, with an optional `example`) and a `default`, the vendor's own; the summary says where it comes from. `names`: a name pages show for a value (`default` as On); runs and the CLI keep the value |
 | Reaches the agent | As `{opt_<name>}` in `model.env`, `env`, or a file `model.files` writes; `writes: {value: text}` puts other text there for a value (`off` as `"WebSearch", "WebFetch"`). `cli check` refuses a slot naming no option, and a default the option does not allow |
+| Speaks | `apis: {value: [...]}`: which of `model.apis` the agent speaks with that value. A provider serving none of them is refused before the run |
+| Applies | `when: {option: [values]}`: the other options' values this one needs. Under others only its default runs: another value is refused before the run, and the builder hides it |
 | Set | `cli run` and `cli conform` take `--option name=value` (repeatable) |
 | Recorded | Every value under `standard.options` in `config.json`, defaults included |
 | Fair by construction | A setting one agent has, every agent whose upstream has it declares under the same name (`reasoning_effort`; `web_tools`, `default` or `off`, for the agent's own web search and fetch). `default` leaves it unset where the vendor sends nothing; the relay records the effort each request asked for (`request.reasoning_effort`) |

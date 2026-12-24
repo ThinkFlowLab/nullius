@@ -552,6 +552,7 @@ class TheRun(WithUpstream):
                             (["--served-by", "m-1=bad slug"], "not a serving provider's slug"),
                             (["--served-by", "m-1="], "not a serving provider's slug"),
                             (["--served-by", "prov-a,prov-a"], "named twice"),
+                            (["--tokens-per-minute", "9"], "--tokens-per-minute"),
                             (["--served-by", "prov-a", "--served-by", "m-1=prov-b"], "m-1 twice")):
             with self.subTest(extra=extra), mock.patch.dict(os.environ, {"OPENAI_API_KEY": "sk-x", "OPENROUTER_API_KEY": "or-test"}):
                 out = io.StringIO()

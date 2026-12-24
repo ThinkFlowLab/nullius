@@ -145,6 +145,8 @@ class RelayPlacement(unittest.TestCase):
             # each task runs whole in its VM: a start on some of them is refused, nothing launched
             self.assertEqual(cli.main(command + ["--start-with", "1"]), 2)
             self.assertIn("--start-with", out.getvalue())
+            self.assertEqual(cli.main(command + ["--tokens-per-minute", "65000"]), 2)
+            self.assertIn("a machine of its own", out.getvalue())
             launch.assert_not_called()
             result = cli.main(command)
         self.assertEqual(result, 0)

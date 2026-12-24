@@ -507,7 +507,7 @@ def unfinished(job_dir: str, plan: Optional[List[tuple]] = None) -> Dict[str, di
 def interrupted(res: Optional[dict]) -> bool:
     """Whether a trial's result is its run's interruption, not a judgement: the run's spending cap cut it off,
     or a Stop ended it."""
-    return ((res or {}).get("exception_info") or {}).get("exception_type") in (ledgers.ERROR, run.CANCELLED)
+    return ((res or {}).get("exception_info") or {}).get("exception_type") in (ledgers.ERROR, ledgers.WAIT_ERROR, run.CANCELLED)
 
 
 def _kept(job_dir: str, name: str) -> int:
@@ -655,6 +655,7 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
                 max_usd=capped["left_usd"] if capped else None, max_usd_per_unit=(old.get("budget") or {}).get("unit_max_usd"),
                 prices_unreachable=prices_unreachable, constraints=std.get("constraints") or None,
                 timeouts=std.get("timeouts") or None, max_turns=std.get("max_turns"), max_calls=std.get("max_calls"),
+                tokens_per_minute=std.get("tokens_per_minute"),
                 served_by=std.get("served_by") or None, reasoning=std.get("reasoning") or None,
                 exchanges=std.get("exchanges") or exchange_store.DEFAULT, exchanges_max_mb=std.get("exchanges_max_mb") or exchange_store.MAX_MB,
                 judge_provider=std.get("judge_provider") or None, simulator_provider=std.get("simulator_provider") or None,
@@ -682,8 +683,8 @@ def _prepare(job_dir, ids, *, reason, concurrency, retries, max_usd, env, say, l
         work.append((i, unit, a))
     if every_unfinished:
         counts = [sum(name in empty for name in picked)]
-        counts += [sum(said(trials.get(name) or {}).get("error") == error for name in picked)
-                   for error in (ledgers.ERROR, run.CANCELLED)]
+        counts += [sum(said(trials.get(name) or {}).get("error") in errors for name in picked)
+                   for errors in ((ledgers.ERROR, ledgers.WAIT_ERROR), (run.CANCELLED,))]
         say(f"unfinished: {counts[0]} no result, {counts[1]} spending cap, {counts[2]} stopped")
     with r.name_held():
         return _again(r, job_dir, old, cfg, trials, picked, work, first_try, reason, t0=time.time(), fresh=fresh,
@@ -722,7 +723,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
     changes = list((pending[-1][1] if pending and pending[-1][1] else old.get("budget") or {}).get("changes") or [])
     if capped and capped["changed"]:
         changes.append({"at": job.iso(t0), "max_usd": capped["max_usd"], "was": capped["was"]})
-    if (r.max_usd is not None or r.unit_max_usd is not None) and r.base:
+    if (r.max_usd is not None or r.unit_max_usd is not None or r.tokens_per_minute) and r.base:
         # a ledger of its own, opened with what the job's cap has left and the replies its earlier runs had: theirs stay
         seen: Dict[str, list] = {}
         for k in [0, *numbers]:
@@ -739,7 +740,7 @@ def _again(r: "run.Run", job_dir: str, old: dict, cfg: dict, trials: Dict[str, d
         os.makedirs(os.path.join(job_dir, ".work", f"rerun-{n}"))
         ondisk.write_whole(os.path.join(job_dir, ".work", f"rerun-{n}", "budget.json"), json.dumps(before))
         r.ledger = ledgers.Ledger.create(_ledger_path(job_dir, n), r.max_usd,
-                                         r.unit_max_usd, seen=seen)
+                                         r.unit_max_usd, seen=seen, tokens_per_minute=r.tokens_per_minute)
     p = r.progress
     if r.cap_dropped:
         r.say(f"warning: {r.cap_dropped} ({r.cap_why})")

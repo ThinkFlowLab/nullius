@@ -34,7 +34,7 @@ DEFAULT_TRACE_NAME = "trace.json"
 # The shape this module produces. A workspace caches parsed Jobs keyed on it,
 # so bump it when a Trial or Job field is added, renamed or means something
 # new — otherwise a cache written by the old parse is read back as current.
-SCHEMA = "45"
+SCHEMA = "46"
 
 # What a rate-limit record in a Harbor agent's `agent/gateway.log` looks like. The agent's SDK
 # retries a 429 below the harness, so a limit the run survived leaves nothing in result.json —
@@ -1713,6 +1713,7 @@ def identity_of(cfg: dict, res: dict, agent_version: str = "") -> dict:
     limits = {"timeouts": {str(k): v for k, v in timeouts.items() if number(v)},
               "constraints": _options(std.get("constraints")),
               "max_turns": whole(std.get("max_turns")), "max_calls": whole(std.get("max_calls")),
+              "tokens_per_minute": whole(std.get("tokens_per_minute")),
               "repeat": whole(std.get("repeat")) if (whole(std.get("repeat")) or 0) > 1 else None,
               "retries": retries if type(retries) is int and retries >= 0 else None, "concurrency": whole(cfg.get("n_concurrent_trials")),
               "max_usd": budget.get("max_usd"), "unit_max_usd": budget.get("unit_max_usd")}

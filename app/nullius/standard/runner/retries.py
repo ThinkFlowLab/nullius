@@ -33,7 +33,7 @@ NOT_RETRIED = frozenset({
     "VerifierOutputParseError", "ApiUsageLimitError", "AgentSafetyRefusalError", "AgentAuthenticationError",
     "ModelNotFoundError",
     # this runner's own
-    "EnvironmentSecretMissingError", ledger.ERROR, ledger.UNIT_ERROR, relay.CALLS_ERROR, "CancelledError",
+    "EnvironmentSecretMissingError", ledger.ERROR, ledger.UNIT_ERROR, ledger.WAIT_ERROR, relay.CALLS_ERROR, "CancelledError",
     relay.CONTEXT_ERROR,
 })
 

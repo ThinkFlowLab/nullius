@@ -802,13 +802,13 @@ NOP = {"key": "nop", "_kind": "control", "_ref": "nop", "source": "nullius"}
 PIN = {"m-1": ["deepinfra/fp8", "together"]}
 FACTS = dict(model="m-1", provider="openrouter", concurrency=3, bench_options={"temperature": "0.2"},
              options={"reasoning_effort": "high", "max_tokens": 4096, "api_key": SECRET, "note": f"from {SECRET}"},
-             retries=2, timeouts={"agent": 600.0}, max_turns=30, max_calls=100, served_by=PIN)
+             retries=2, timeouts={"agent": 600.0}, max_turns=30, max_calls=100, tokens_per_minute=65000, served_by=PIN)
 # what the reader gives of a job written with FACTS and no cap
 IDENTITY = {"benchmark": "fakebench", "benchmark_version": "2", "benchmark_options": {"temperature": "0.2"},
             "agent": "fake@1.2", "agent_version": "1.2", "backend": "local",
             "agent_options": {"reasoning_effort": "high", "max_tokens": 4096, "api_key": "[REDACTED]", "note": "from [REDACTED]"},
             "model": "m-1", "provider": "openrouter", "served_by": PIN,
-            "limits": {"timeouts": {"agent": 600.0}, "max_turns": 30, "max_calls": 100, "retries": 2, "concurrency": 3}}
+            "limits": {"timeouts": {"agent": 600.0}, "max_turns": 30, "max_calls": 100, "tokens_per_minute": 65000, "retries": 2, "concurrency": 3}}
 
 
 def standard_job(root, name, scores, *, bench=BENCH, other=AGENT, budget=None, retried=(), shard_of=None, cost=None, narrowed=None,

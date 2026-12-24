@@ -50,7 +50,7 @@ from typing import Dict, List, Optional
 from nullius import ondisk
 from nullius.redact import redact
 from nullius.runs import artifacts, parse
-from nullius.standard.calls import exchanges, relay
+from nullius.standard.calls import exchanges, live, relay
 from nullius.traces import conversation, trajectory
 
 CALLS = os.path.join("agent", "calls.jsonl")
@@ -262,7 +262,8 @@ def prompt_series(trial_dir: str) -> list[dict]:
     records = sorted(_record(trial_dir, tag), key=lambda r: _number(r.get("t0")) or 0.0)
     series, number = [], 0
     for rec in records:
-        if rec.get("status") != 200 or not rec.get("model") or rec.get("side") or relay._free(str(rec.get("path") or "")):
+        if (rec.get("status") != 200 or not rec.get("model") or rec.get("side") or relay._free(str(rec.get("path") or ""))
+                or not live.answered(rec)):
             continue
         number += 1
         reply = rec.get("reply")
@@ -476,11 +477,41 @@ class _Reader:
         return {"recorded": True, "items": items, "rewritten": rewritten, "dropped": len(had - now)}
 
 
+def _live_sent(messages: list, picture) -> dict:
+    items = []
+
+    def add(kind, value, **more):
+        texts, pictures = [], []
+        _walk(value, texts, pictures, picture)
+        text = "\n".join(t for t in texts if t)
+        if text or pictures:
+            items.append({"kind": kind, "text": text, "pictures": pictures, **more})
+
+    for m in messages:
+        setup, heard = live.pick(m, "setup"), live.pick(m, "realtimeInput")
+        add("system", live.pick(setup, "systemInstruction"))
+        tools = live.pick(setup, "tools")
+        if isinstance(tools, list) and tools:
+            items.append({"kind": "tools", "names": [n for t in tools for n in _tool_names(t)],
+                          "text": json.dumps(tools, indent=1, ensure_ascii=False), "pictures": []})
+        for name in ("video", "audio", "mediaChunks", "text"):
+            add("user", live.pick(heard, name))
+        add("user", live.pick(live.pick(m, "clientContent"), "turns"))
+        answers = live.pick(live.pick(m, "toolResponse"), "functionResponses")
+        for a in answers if isinstance(answers, list) else []:
+            call = live.pick(a, "id")
+            add("tool result", {k: v for k in ("response", "parts") if (v := live.pick(a, k)) is not None}, **({"tool_call_id": call} if isinstance(call, str) else {}))
+    return {"recorded": True, "items": items, "rewritten": [], "dropped": 0}
+
+
 def _answer_of_line(line: dict) -> Optional[dict]:
     reply = line.get("reply") if isinstance(line.get("reply"), dict) else {}
     body = reply.get("body")
     if reply.get("status") != 200 or not isinstance(body, str):
         return None
+    if line.get("path") == live.CALL:
+        got = live.answer_of(body)
+        return got and {**got, "end": None, "served_by": None, "error": None, "id": None, "timing": _timing(None)}
     raw, streamed, path = body.encode("utf-8", "replace"), bool(reply.get("streamed")), str(line.get("path") or "")
     try:
         got = relay.read_reply(path, raw, streamed, reasoning=True, whole=True)
@@ -543,7 +574,7 @@ def view(trial_dir: str, traj=None) -> dict:
     for i in order:
         rec = records[i]
         path = str(rec.get("path") or "")
-        answered = rec.get("status") == 200 and bool(rec.get("model")) and not relay._free(path)
+        answered = rec.get("status") == 200 and bool(rec.get("model")) and not relay._free(path) and live.answered(rec)
         counted += answered
         usage = ((rec.get("reply") or {}).get("usage") or {}) if isinstance(rec.get("reply"), dict) else {}
         t0, t1 = _number(rec.get("t0")), _number(rec.get("t1"))
@@ -565,6 +596,8 @@ def view(trial_dir: str, traj=None) -> dict:
             call["answer"] = _answer_of_record(rec) if rec.get("status") == 200 else None
         else:
             call["answer"] = _answer_of_line(line) or (_answer_of_record(rec) if rec.get("status") == 200 else None)
+            if path == live.CALL and call["answer"] is not None:
+                call["answer"]["end"] = rec["reply"].get("end") if isinstance(rec.get("reply"), dict) else None
             if line.get("cut"):
                 call["sent"] = {"recorded": False, "note": "Not kept: " + str(line["cut"])}
             elif "sent_body" in line:
@@ -576,7 +609,8 @@ def view(trial_dir: str, traj=None) -> dict:
             else:
                 side = bool(rec.get("side"))
                 try:
-                    call["sent"] = reader.sent(line, before.get(side))
+                    call["sent"] = (_live_sent(line["sent"].get("live") or [], reader.picture) if path == live.CALL
+                                    else reader.sent(line, before.get(side)))
                 except (exchanges.Missing, KeyError, TypeError, AttributeError) as e:
                     call["sent"] = {"recorded": False, "unreadable": True, "note": f"Unreadable: {e}"}
                 before[side] = line                  # what the next one is new against: its hashes, read or not

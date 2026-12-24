@@ -423,8 +423,10 @@ def _other_page(o: dict) -> dict:
                      for p in o.get("offers") or [] for r in [definitions.kit_result(o, p)] if r},
             "options": {n: {"label": x.get("label") or n.replace("_", " ").capitalize(),
                             "summary": x.get("summary", ""), "default": x.get("default"),
-                            **({"values": list(x["values"]), **({"names": dict(x["names"])} if x.get("names") else {})} if "values" in x
-                               else {"pattern": x.get("pattern"), "example": x.get("example")})}
+                            **({"values": list(x["values"]), **({"names": dict(x["names"])} if x.get("names") else {}),
+                                **({"apis": dict(x["apis"])} if x.get("apis") else {})} if "values" in x
+                               else {"pattern": x.get("pattern"), "example": x.get("example")}),
+                            **({"when": dict(x["when"])} if x.get("when") else {})}
                         for n, x in (o.get("options") or {}).items()},
             **({"fidelity": {k: o["proven"]["fidelity"].get(k) for k in ("verdict", "model")}}
                if isinstance((o.get("proven") or {}).get("fidelity"), dict) else {}),
@@ -619,6 +621,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
             boat_unusable: Optional[Callable[[], Optional[str]]] = None,
             boat_size_problem: Optional[Callable[[str], Optional[str]]] = None,
             unpriced: Optional[Callable[[List[str]], List[str]]] = None,
+            unheard: Optional[Callable[[str], List[str]]] = None,
             endpoint_outside: Optional[Callable[[str], Optional[str]]] = None) -> dict:
     """{errors, notes, review, jobs, confirm, script, parts, model}
     for one recipe; errors name the step
@@ -650,7 +653,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     whole to every job that calls a model.
     ``unpriced``: asked, for a recipe with a cap, which of the models it
     names have no price in the user's list (``nullius.prices``): a run
-    with a cap is refused without one.
+    with a cap is refused without one; ``unheard``: which of the prices of
+    pictures and sound a live session's model lacks there.
 
     ``endpoint_outside``: asked, for an Offline run on this machine, why the
     endpoint of a provider it calls (a choice, as ``providers.choice`` names
@@ -674,7 +678,7 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     suite = suites.find(str(recipe.get("benchmark") or "")) if recipe.get("benchmark") else None
     if suite:
         return _suite(recipe, suite, d, docker_unusable=docker_unusable, boat_unusable=boat_unusable,
-                      boat_size_problem=boat_size_problem, unpriced=unpriced)
+                      boat_size_problem=boat_size_problem, unpriced=unpriced, unheard=unheard)
     errors, notes = [], []
     # each problem once; shown: the step already says it elsewhere, so only Review lists it; field: the input it is about; unset: nothing is
     # chosen yet, which the Model step does not say before its field is used
@@ -992,7 +996,8 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
     # what each part asks of the provider, as the builder reads it (command-builder-core.js, consumersOf): an agent its
     # apis, a setup its own (chat by default); a judged benchmark's judge its own (``apis``, chat by default)
     for pk in picks if provider in PROVIDERS else ():
-        apis = None if pk["control"] else (pk["o"].get("model") or {}).get("apis") or ["chat"]
+        speaking = pk["o"] if pk["control"] else definitions.spoken_with(pk["o"], pk.get("opts") or {})
+        apis = None if pk["control"] else (speaking.get("model") or {}).get("apis") or ["chat"]
         if apis and provider not in providers.offered(apis):
             who = (pk.get("agent") or pk["o"])["label"]
             if pk.get("setup"):
@@ -1230,6 +1235,11 @@ def compile(recipe: dict, defs: Optional[Dict[str, List[dict]]] = None, *,
         missing = unpriced([m for m in dict.fromkeys(called) if isinstance(m, str) and m])
         if missing:
             add("limits", f"A spending cap needs a price for {', '.join(missing)}: update the price list in Settings, or set a price there.")
+        lacks = unheard(model) if unheard is not None and model and model not in missing and any(
+            not p["control"] and not p.get("setup") and definitions.opens_live(p["o"], p.get("opts") or {}) for p in picks) else []
+        if lacks:
+            add("limits", f"A spending cap needs the prices of pictures and sound for {model}: run nullius prices set {model} INPUT OUTPUT "
+                          "--image-input X --audio-input X --audio-output X.")
     try:
         for t in targets:
             limits.of(t)
@@ -1801,7 +1811,7 @@ def again(job: str, trials: List[str], *, reason: str = "", max_usd: Optional[fl
 
 #: how a job of the standard records the tasks it listed, by its config's key: a recipe rebuilt from it is given none
 _LISTED = (("task_set", "its task set"), ("units_file", "its file of tasks"), ("start_with", "its start on part of its plan"),
-           ("shard", "its shard of a launch"))
+           ("shard", "its shard of a launch"), ("tokens_per_minute", "its limit of input tokens a minute"))
 
 
 def like(cfg: dict, budget: Optional[dict] = None) -> Optional[dict]:
@@ -1819,8 +1829,9 @@ def like(cfg: dict, budget: Optional[dict] = None) -> Optional[dict]:
     first = lambda key: next((x for x in (cfg.get(key) if isinstance(cfg.get(key), list) else []) if isinstance(x, dict)), {})
     setup = std.get("setup") if isinstance(std.get("setup"), dict) else {}
     sent = {"model": word(first("agents").get("model_name")), "judge": word(std.get("judge")), "simulator": word(std.get("simulator"))}
-    listed = [name for key, name in _LISTED if std.get(key)]
-    lost = listed + (["its machine's limits"] if std.get("constraints") else [])
+    lost = [name for key, name in _LISTED if std.get(key)]
+    listed = any(std.get(key) for key, _ in _LISTED if key != "tokens_per_minute")
+    lost = lost + (["its machine's limits"] if std.get("constraints") else [])
     clean = lambda v: [word(x) for x in v if isinstance(x, str)] if isinstance(v, list) else word(v)
     timeouts = std.get("timeouts") if isinstance(std.get("timeouts"), dict) else {}
     recipe = {"version": 1, "harness": "standard", "benchmark": word(std.get("benchmark_ref")) or word(std.get("benchmark")),
@@ -1865,7 +1876,7 @@ def conformance(kind: str, key: str, *, model: str, provider: str, unsandboxed: 
         errors.append(f"{o['label']} has no CLI to check: prove its ACP.")
     if provider not in PROVIDERS:
         errors.append(CHOOSE_PROVIDER)
-    elif provider not in providers.offered((o.get("model") or {}).get("apis") or ["chat"]):
+    elif provider not in providers.offered((definitions.spoken_with(o, {}).get("model") or {}).get("apis") or ["chat"]):
         errors.append(f"{providers.label(provider)} does not serve what {o['label']} speaks: choose another provider.")
     if not _MODEL.match(model or ""):
         errors.append("Choose a model or enter its ID.")

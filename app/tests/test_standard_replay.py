@@ -23,7 +23,7 @@ from pathlib import Path
 from unittest import mock
 
 from nullius.standard import cli as standard_cli
-from nullius.standard.calls import exchanges, ledger, relay
+from nullius.standard.calls import exchanges, ledger, live, relay
 from nullius.standard.runner import replay
 
 APP = Path(__file__).resolve().parents[1]
@@ -458,6 +458,10 @@ class Changes(ReplayCase):
 
 
 class Sends(ReplayCase):
+    def test_a_turn_of_a_live_session_is_refused(self):
+        with self.assertRaisesRegex(replay.Refused, "a turn of a live session"):
+            replay.prepare(mock.Mock(path=live.CALL, request={}), [])
+
     def test_a_dearer_cached_rate_refuses_a_send_above_the_cap(self):
         Upstream.body = {"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
                          "usage": {"prompt_tokens": 1000, "completion_tokens": 1,

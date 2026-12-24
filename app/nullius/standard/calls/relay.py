@@ -94,7 +94,7 @@ from typing import Callable, Dict, List, Optional
 
 from nullius import ondisk, prices as price_list
 from nullius.redact import redact
-from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers
+from nullius.standard.calls import exchanges as exchange_store, ledger as ledgers, live
 
 PLACEHOLDER_KEY = "nullius-relay"
 _TAG = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -1288,6 +1288,8 @@ class Relay:
         self._writer = None
         self.numbered: Dict[str, int] = {}       # the calls each agent route was sent, for the record's n
         self.answered: Dict[str, int] = {}       # the calls each agent route had answered, for max_calls
+        self.contexts: Dict[str, Dict[str, int]] = {}
+        self.pacing, self.paced, self.paced_since, self.paced_at = 0, 0.0, None, 0.0
         self.serving = {m: list(s) for m, s in (serving or {}).items()}
         self.reasoning = dict(reasoning or {})
         self.routed, self.facts = self.upstream.routed, self.upstream.facts
@@ -1843,7 +1845,10 @@ class Relay:
                 with relay.landed:
                     relay.flying += 1
                 try:
-                    relay._forward(self)
+                    if self.command == "GET" and live.asked(self):
+                        live.serve(relay, self)
+                    else:
+                        relay._forward(self)
                 finally:
                     with relay.landed:
                         relay.flying -= 1
@@ -1997,6 +2002,8 @@ def failure(calls: List[dict], words: bool = True, agent: bool = False) -> Optio
     last = calls[-1]
     s = last.get("status")
     said = (last.get("error") or "") if words else f"the endpoint answered {s} (provider text not kept: gated benchmark)"
+    if last.get("refused") == "wait":
+        return ledgers.WAIT_ERROR, last.get("error") or ""
     if s == 429:
         # OpenAI's spent credit comes as a 429 too: a usage limit, no pace mends it
         return ("ApiUsageLimitError" if last.get("error_code") == "insufficient_quota" else "RateLimitError"), said

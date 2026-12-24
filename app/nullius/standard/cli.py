@@ -7,7 +7,7 @@
     PYTHONPATH=app python3 -m nullius.standard.cli new benchmark|agent|module KEY [--family F] [--port P]
     PYTHONPATH=app python3 -m nullius.standard.cli new version KEY VERSION
     PYTHONPATH=app python3 -m nullius.standard.cli conform AGENT|MODULE --model M [--provider P] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--port PORT ...] [--attempts K] [--option NAME=VALUE ...] [--unsandboxed | --backend container | --backend boat]
-    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
+    PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] AGENT|MODULE --model M [--provider P] [--units FILE] [--limit N] [-j N] [--option NAME=VALUE ...] [--bench-option NAME=VALUE ...] [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...] ...] [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS ...] [--max-turns N] [--max-calls N] [--tokens-per-minute N] [--constraint KEY=VALUE ...] [--served-by [MODEL=]SLUG[,SLUG...] ...] [--exchanges whole|text|off] [--exchanges-max-mb N] [--unsandboxed | --backend container [--network offline|model|allowlist [--allow HOST[:PORT] ...]] | --backend boat [--boat-size SIZE]]
     PYTHONPATH=app python3 -m nullius.standard.cli run BENCHMARK[@VERSION] nop|oracle [--dataset D] [--units FILE] [--limit N]
     PYTHONPATH=app python3 -m nullius.standard.cli run SUITE[@VERSION] AGENT|MODULE|nop|oracle [--model M] [--launch ID] ...
     PYTHONPATH=app python3 -m nullius.standard.cli prove BENCHMARK[@VERSION] [--dataset D] [--units FILE] [--limit N] [--bench-option NAME=VALUE ...] [--job nop|oracle=JOB_DIR ...]
@@ -593,7 +593,7 @@ def constraint_values(pairs) -> dict:
 
 
 def prices(given) -> dict:
-    """``--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]``, repeatable: this run's own prices, over the user's list."""
+    """``--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]``, repeatable: this run's own prices, over the user's list."""
     out = {}
     for p in given or []:
         try:
@@ -836,6 +836,7 @@ def cmd_run(a):
                       prices=prices(a.price), max_usd=a.max_usd, max_usd_per_unit=a.max_usd_per_unit, prices_unreachable=unreachable,
                       constraints=given,
                       timeouts=timeouts(a.timeout), max_turns=a.max_turns, max_calls=a.max_calls,
+                      tokens_per_minute=a.tokens_per_minute,
                       exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
                       **({"units_file": run.units_file(a.units)} if a.units is not None else
                          {"units_file": a.suite_units} if getattr(a, "suite_units", None) else {}),
@@ -943,6 +944,10 @@ def _boat_units(a, b, other) -> int:
     from nullius.standard.runner import boat_units
     if a.units or a.shard or a.start_with is not None:
         print("refused: whole-task Boat runs do not accept --units, --shard or --start-with; choose a dataset and --limit")
+        return 2
+    if a.tokens_per_minute is not None:
+        print("refused: --tokens-per-minute holds one machine to the provider's limit, and on Boat each unit has a machine of its own: "
+              "run it on one machine")
         return 2
     ds = a.dataset or b["datasets"][0]["id"]
     vals, bad = definitions.bench_options_of(b, ds, options(a.bench_option),
@@ -1834,7 +1839,7 @@ def main(argv=None):
             p.add_argument("--launch", help="the launch id every shard records (default: the day, the benchmark, the agent, the model)")
             p.add_argument("--bench-option", action="append", metavar="NAME=VALUE",
                            help="one of the benchmark's own options (repeatable: a search, a mode); the rest keep their defaults")
-            p.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
+            p.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]",
                            help="this run's price for a model in USD per million tokens, over your price list; after each /, the rates of a prompt over TOKENS (repeatable; nullius prices)")
             p.add_argument("--max-usd", type=float, metavar="USD",
                            help="the run's spending cap: no call goes out once the spend plus the calls in flight would pass it")
@@ -1854,6 +1859,9 @@ def main(argv=None):
             p.add_argument("--max-calls", type=int, metavar="N",
                            help="the most model calls a unit's agent may make, the whole unit through: past it the relay refuses "
                                 "the next call and the unit is the agent's error, as a timeout is")
+            p.add_argument("--tokens-per-minute", type=int, metavar="N",
+                           help="the input tokens a minute the provider allows a live session's model, over a run on one machine: a turn "
+                                "that does not fit waits, and its wait is not counted in the time limit of an agent over ACP")
             p.add_argument("--exchanges", default=exchanges.DEFAULT, choices=exchanges.MODES,
                            help="what each unit's relay keeps of its agent's calls: the request as sent and the reply as it "
                                 "arrived (whole, the default), the same without the pictures' bytes (text), or the call record alone (off)")
@@ -2000,7 +2008,7 @@ def main(argv=None):
                     help="on OpenRouter, only these serving providers, in this order; an empty value: no pin")
     rp.add_argument("--provider", choices=sorted(providers.PROVIDERS),
                     help="another provider than the job's; one that does not route to serving providers takes no pin")
-    rp.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
+    rp.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]",
                     help="a price in USD per million tokens, over the job's and your price list (repeatable)")
     rp.add_argument("--read", metavar="CMD",
                     help="the reading rule: a command that reads one reply's body on stdin and prints its label "
@@ -2027,7 +2035,7 @@ def main(argv=None):
     sy.add_argument("--times", type=int, metavar="K", help="sends of each target under each arm")
     sy.add_argument("--max-usd", type=float, metavar="USD",
                     help="the study's spending cap, over all its starts, each send booked at the most it can cost; a new one above the spend replaces it")
-    sy.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]",
+    sy.add_argument("--price", action="append", metavar="MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]",
                     help="a price in USD per million tokens, over the job's and your price list (repeatable)")
     sy.add_argument("--read", metavar="CMD",
                     help="the reading rule: a command that reads one answer as JSON on stdin and prints its label "
