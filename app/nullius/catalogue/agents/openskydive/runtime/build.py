@@ -32,6 +32,8 @@ MICROMAMBA = (
     "73ffc9f5294c552c6abf3c647a014e3076a19e6dccd01286302e923a1cba9d1d",
 )
 DRIVER_LOCKS = ("toolchain.conda", "toolchain.pip")
+OWN = ("openjiuwen-computeruse", "openskydive-bridge")
+PARTICIPANT_LOCKS = ("bridge", "backend")
 DESKTOP_LOCKS = ("desktop.conda", "desktop.pip", "pack.conda")
 DESKTOP_FILES = ("python", "computer-use-mcp", "setup")
 UNUSED = (
@@ -135,6 +137,8 @@ def published(root, kind, key):
     target.parent.mkdir(parents=True, exist_ok=True)
     with open(target.parent / f"{key}.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        for left in target.parent.glob(f".{key}-*"):
+            remove(left)
         if (target / "record.json").is_file():
             yield target, None
             return
@@ -175,6 +179,12 @@ class Conda:
         records = [read_json(path) for path in (prefix / "conda-meta").glob("*.json")]
         if {record["url"]: record["sha256"] for record in records} != pinned:
             raise BuildFailed(f"the packages of {lock} are not the pinned ones")
+
+
+def checkout(repository, commit, target, given):
+    run(["git", "init", "-q", target], given)
+    run(["git", "-C", target, "fetch", "-q", "--depth", "1", repository, commit], given)
+    run(["git", "-C", target, "checkout", "-q", "FETCH_HEAD"], given)
 
 
 def source_facts(source):
@@ -218,19 +228,17 @@ def driver(cache, facts):
 
 
 def build_driver(work, facts, key):
-    checkout, tools, given = work / "computer-use", work / "tools", variables(work / "home")
-    run(["git", "init", "-q", checkout], given)
-    run(["git", "-C", checkout, "fetch", "-q", "--depth", "1", facts["repo"], facts["ref"]], given)
-    run(["git", "-C", checkout, "checkout", "-q", "FETCH_HEAD"], given)
-    run([sys.executable, "-I", facts["tool"], "apply", checkout], given)
-    tree = run(["git", "-C", checkout, "rev-parse", "refs/openskydive/patched^{tree}"], given, capture=True)
+    code, tools, given = work / "computer-use", work / "tools", variables(work / "home")
+    checkout(facts["repo"], facts["ref"], code, given)
+    run([sys.executable, "-I", facts["tool"], "apply", code], given)
+    tree = run(["git", "-C", code, "rev-parse", "refs/openskydive/patched^{tree}"], given, capture=True)
     Conda(work).create(tools, "toolchain.conda")
     python, compiler = tools / "bin/python", tools / "bin/x86_64-conda-linux-gnu-cc"
     given = variables(work / "home", PATH=f"{tools}/bin:/usr/local/bin:/usr/bin:/bin", CARGO_HOME=work / "cargo",
                       COMPUTER_USE_PYTHON=python, CC=compiler, CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=compiler)
     run([python, "-m", "pip", "install", "-q", "--require-hashes", "--only-binary=:all:", "-r",
          LOCKS / "toolchain.pip"], given)
-    run([python, "-m", "build", "--wheel", "--no-isolation", "--outdir", work / "wheel", checkout], given)
+    run([python, "-m", "build", "--wheel", "--no-isolation", "--outdir", work / "wheel", code], given)
     wheels = list((work / "wheel").glob("openjiuwen_computeruse-*.whl"))
     if len(wheels) != 1:
         raise BuildFailed("the driver build made no single wheel")
@@ -325,29 +333,42 @@ def pack(stage, archive):
             tar.add(path, arcname=path.relative_to(stage).as_posix(), recursive=False, filter=plain)
 
 
+def pinned_in(names):
+    return dict(line.split()[0].split("==") for name in names
+                for line in (LOCKS / f"{name}.pip").read_text(encoding="utf-8").splitlines() if "==" in line)
+
+
 def participant(install, source, driver_dir, driver_record, extras):
-    python, given = install / ".venv/bin/python", variables(install)
-    if not python.exists():
-        run(["uv", "venv", "--quiet", "--python-preference", "only-managed", "--python", PYTHON, install / ".venv"],
-            given)
-    pip = ["uv", "pip", "install", "--quiet", "--compile-bytecode", "--python", python]
-    for name in ("bridge", *extras):
-        run([*pip, "--require-hashes", "-r", LOCKS / f"{name}.pip"], given)
-    run([*pip, "--no-deps", "--reinstall", driver_dir / driver_record["wheel"]], given)
-    run([*pip, "--no-deps", "-e", source / "bridge"], given)
+    folder, given, locks = install / ".venv", variables(install), (*PARTICIPANT_LOCKS, *extras)
+    python, pip = folder / "bin/python", ["uv", "pip", "install", "--quiet", "--no-deps", "--no-index"]
+    if folder.exists():
+        remove(folder)
+    run(["uv", "venv", "--quiet", "--python-preference", "only-managed", "--python", PYTHON, folder], dict(os.environ))
+    run(["uv", "pip", "sync", "--quiet", "--compile-bytecode", "--require-hashes", "--only-binary", ":all:",
+         "--python", python, *(LOCKS / f"{name}.pip" for name in locks)], given)
+    run([*pip, "--compile-bytecode", "--python", python, driver_dir / driver_record["wheel"]], given)
+    run([*pip, "--no-build-isolation", "--python", python, "-e", source / "bridge"], given)
     run([python, "-I", "-m", "compileall", "-q", source / "bridge/openskydive_bridge"], given)
     run(["uv", "pip", "check", "--python", python], given)
     run([python, "-I", "-c", BRIDGE_CHECK, *extras], given)
     listed = json.loads(run(["uv", "pip", "list", "--python", python, "--format", "json"], given, capture=True))
-    return {item["name"]: item["version"] for item in listed}
+    versions = {item["name"]: item["version"] for item in listed}
+    if {name: version for name, version in versions.items() if name not in OWN} != pinned_in(locks):
+        raise BuildFailed("the packages of the bridge's environment are not the pinned ones")
+    return versions
 
 
 def build(options):
     started = time.monotonic()
-    install, source = Path(options.install).resolve(), Path(options.source).resolve()
+    install = Path(options.install).resolve()
+    source = Path(options.source).resolve() if options.source else install / "src"
     cache, out = Path(options.cache or install / ".runtime-cache").resolve(), install / "runtime"
     if (sys.platform, platform.machine()) != ("linux", "x86_64"):
         raise BuildFailed("the runtime is built on Linux x86_64 only")
+    if not options.source:
+        if source.exists():
+            remove(source)
+        checkout(options.repository, options.commit, source, dict(os.environ, GIT_TERMINAL_PROMPT="0"))
     facts, extras = source_facts(source), sorted(set(options.extra))
     if options.commit and options.commit != facts["commit"]:
         raise BuildFailed(f"the checkout is at {facts['commit']}, not at {options.commit}")
@@ -372,12 +393,16 @@ def build(options):
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="build.py")
     parser.add_argument("--install", required=True)
-    parser.add_argument("--source", required=True)
+    parser.add_argument("--source")
+    parser.add_argument("--repository")
     parser.add_argument("--commit")
     parser.add_argument("--cache")
     parser.add_argument("--extra", action="append", default=[], choices=EXTRAS)
+    options = parser.parse_args(argv)
+    if not options.source and not (options.repository and options.commit):
+        parser.error("--source, or --repository with --commit")
     try:
-        build(parser.parse_args(argv))
+        build(options)
     except (BuildFailed, OSError) as error:
         say(f"failed: {error}")
         return 1

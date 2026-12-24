@@ -106,6 +106,29 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(manifest["extras"], ["live"])
         self.assertEqual(build.sha256(out / manifest["desktop"]["file"]), manifest["desktop"]["sha256"])
 
+    def test_the_source_is_fetched_at_its_commit(self):
+        commit, target = git(self.source, "rev-parse", "HEAD"), self.root / "install/src"
+        target.mkdir(parents=True)
+        (target / "left").write_text("over")
+        given = ["--install", str(self.root / "install"), "--cache", str(self.cache), "--repository", str(self.source)]
+        with tempfile.TemporaryFile("w") as log, redirect_stderr(log):
+            self.assertEqual(build.main([*given, "--commit", commit]), 0)
+        self.assertEqual(git(target, "rev-parse", "HEAD"), commit)
+        self.assertFalse((target / "left").exists())
+        with self.assertRaises(SystemExit):
+            build.main(given)
+
+    def test_what_a_stopped_build_left_is_removed(self):
+        self.run_build()
+        target, = (path for path in (self.cache / "driver").iterdir() if path.is_dir())
+        mine, other = target.with_name(f".{target.name}-dead"), target.with_name(".other-dead")
+        for folder in (mine, other):
+            (folder / "out").mkdir(parents=True)
+        self.assertEqual(self.run_build("other"), 0)
+        self.assertEqual(self.made, ["participant"])
+        self.assertFalse(mine.exists())
+        self.assertTrue(other.exists())
+
     def test_a_failed_build_is_not_kept(self):
         def fails(work, _driver_dir, _driver_record, _key):
             (work / "out" / "desktop.tar.gz").write_text("half")
@@ -220,6 +243,17 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.run_build("other"), 0)
         self.assertEqual(self.made, ["desktop", "participant"])
 
+    def test_the_entry_builds_the_commit_it_names(self):
+        entry = json.loads((RUNTIME.parent / "agent.json").read_text())
+        for version in entry["versions"].values():
+            install, upstream = version["install"], version["upstream"]
+            self.assertNotIn("project", install)
+            command, = install["commands"]
+            self.assertEqual(command[command.index("--commit") + 1], upstream["tested"])
+            self.assertEqual(command[command.index("--repository") + 1], upstream["repository"])
+            self.assertEqual({name for name in install["files"] if "/locks/" in name},
+                             {f"runtime/locks/{path.name}" for path in build.LOCKS.iterdir()})
+
     def test_the_locks_pin_every_package(self):
         for path in build.LOCKS.glob("*.conda"):
             for line in path.read_text().splitlines()[1:]:
@@ -227,6 +261,49 @@ class RuntimeTest(unittest.TestCase):
         for path in build.LOCKS.glob("*.pip"):
             text = path.read_text()
             self.assertGreaterEqual(text.count("--hash=sha256:"), text.count("=="))
+
+
+class ParticipantTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.ran, self.given = [], []
+        self.listed = dict(build.pinned_in(("bridge", "backend", "live")), **{name: "1" for name in build.OWN})
+        self.enterContext(mock.patch.object(build, "run", self.fake_run))
+
+    def fake_run(self, command, given, capture=False):
+        self.ran.append([str(word) for word in command])
+        self.given.append(given)
+        return json.dumps([{"name": n, "version": v} for n, v in self.listed.items()]) if capture else ""
+
+    def install(self):
+        return build.participant(self.root / "install", self.root / "src", self.root, {"wheel": "d.whl"}, ["live"])
+
+    def test_only_the_locks_come_from_the_network(self):
+        old = self.root / "install/.venv/old"
+        old.mkdir(parents=True)
+        self.assertEqual(self.install(), self.listed)
+        self.assertFalse(old.exists())
+        sync, = (words for words in self.ran if words[:3] == ["uv", "pip", "sync"])
+        self.assertIn("--require-hashes", sync)
+        self.assertEqual(sync[sync.index("--only-binary") + 1], ":all:")
+        self.assertEqual(sync[-3:], [str(build.LOCKS / f"{name}.pip") for name in ("bridge", "backend", "live")])
+        installs = [words for words in self.ran if words[:3] == ["uv", "pip", "install"]]
+        self.assertEqual(len(installs), 2)
+        for words in installs:
+            self.assertIn("--no-index", words)
+            self.assertIn("--no-deps", words)
+        self.assertIn("--no-build-isolation", installs[1])
+
+    def test_the_python_is_found_where_the_installer_keeps_it(self):
+        with mock.patch.dict(os.environ, {"HOME": "/theirs", "UV_PYTHON_DOWNLOADS": "never"}):
+            self.install()
+        self.assertEqual(self.ran[0][:2], ["uv", "venv"])
+        self.assertEqual((self.given[0]["HOME"], self.given[0]["UV_PYTHON_DOWNLOADS"]), ("/theirs", "never"))
+
+    def test_a_package_outside_the_locks_is_refused(self):
+        self.listed["extra"] = "1"
+        with self.assertRaises(build.BuildFailed):
+            self.install()
 
 
 if __name__ == "__main__":
