@@ -38,10 +38,17 @@ ADJUSTMENTS = (
      "why": "the port is the desktop's only door"},
     {"what": "a driver call over 16 seconds", "product": "one call",
      "here": "one more counted step for each further 16 seconds", "why": "the port answers nothing else during a step"},
+    {"what": "a driver call whose answer was lost", "product": "no such case",
+     "here": "asked for again, up to three times; then the model reads that it is not known whether the call ran",
+     "why": "a step's answer can be lost on its way"},
+    {"what": "the desktop's last step", "product": "no limit on them", "here": "the product is stopped after it",
+     "why": "it can do nothing more, and each further model call would be paid for"},
     {"what": "the driver's Python", "product": "the bridge's own", "here": "named by OPENSKYDIVE_DRIVER_PYTHON",
      "why": "it runs in the desktop"},
     {"what": "the driver's working folder and environment", "product": "the bridge's own",
      "here": "the desktop user's home and session", "why": "the programs it opens get them"},
+    {"what": "the overlay's replies about keys, pointer and hands", "product": "the overlay gives them",
+     "here": "given at once", "why": "there is no overlay"},
     {"what": "permission questions", "product": "a person answers", "here": "the client answers, each one recorded",
      "why": "nobody is there to ask"},
 )
@@ -90,7 +97,11 @@ def through_loopback(url):
 
 def settings(given):
     streaming, name, model = given["OSD_STREAMING"], given["OSD_AGENT"], given["OSD_MODEL"]
-    chosen = {"OPENSKYDIVE_AGENT": name}
+    chosen, effort = {"OPENSKYDIVE_AGENT": name}, given["OSD_REASONING"]
+    if effort != "default":
+        if streaming == "end-to-end" or given["OSD_PROVIDER"] != "openrouter":
+            raise NotStarted("reasoning_effort works with model_settings=openrouter in the cascaded mode only")
+        chosen["OPENSKYDIVE_REASONING"] = effort
     if streaming == "end-to-end":
         if name != "jiuwen":
             raise NotStarted("the shared live session runs with the jiuwen agent only")
@@ -164,12 +175,14 @@ class Trial:
         self.desk.spent = lambda: self.events.put({"type": "spent"})
         self.record["product"] = {"commit": built["openskydive"]["commit"], "driver": built["driver"]}
         self.record["asked"] = {"streaming": given["OSD_STREAMING"], "agent": given["OSD_AGENT"],
-                                "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"]}
+                                "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"],
+                                "reasoning_effort": given["OSD_REASONING"]}
         self.record["limits"] = {"desktop_steps": self.port.about.get("steps"),
                                  "pause_seconds": self.port.about.get("pause")}
         if self.port.about.get("pause"):
             self.record["adjustments"].append({
-                "what": "the time of one driver call", "product": "15 seconds to send input, 5 to confirm a reset",
+                "what": "the time of one driver call",
+                "product": "15 seconds to send input, 60 to read, 5 to confirm a reset",
                 "here": f"{self.port.about['pause']:g} seconds of each go to the pause after a step",
                 "why": "the benchmark pauses after every step"})
         self._desktop(install, built, root)

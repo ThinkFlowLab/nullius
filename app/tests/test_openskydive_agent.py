@@ -280,7 +280,7 @@ class AgentTests(unittest.TestCase):
                "PYTHONDONTWRITEBYTECODE": "1",
                "OSD_INSTALL": str(self.root / "install"), "OSD_STREAMING": "cascaded", "OSD_AGENT": "jiuwen",
                "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1",
-               "OSD_KEY": "k", **changed}
+               "OSD_KEY": "k", "OSD_REASONING": "default", **changed}
         client = acp.Client([sys.executable, str(self.root / "entry/agent.py")], env, str(self.root / "agent.log"),
                             cwd=str(self.root / "work"), grant=self.grant if grant is None else grant).start()
         self.addCleanup(client.close)
@@ -339,6 +339,14 @@ class AgentTests(unittest.TestCase):
         self.assertEqual({k: v for k, v in given.items() if not k.startswith(others)}, {
             "OPENSKYDIVE_AGENT": "jiuwen", "OPENSKYDIVE_PROVIDER": "openrouter", "OPENSKYDIVE_MODEL": "m",
             "OPENSKYDIVE_GATEWAY_URL": "http://127.0.0.1:9/u/v1", "OPENROUTER_API_KEY": "k"})
+
+    def test_the_reasoning_effort_reaches_the_product_where_it_has_one(self):
+        result = self.run_task("use", OSD_REASONING="low")[1]
+        given = json.loads((self.root / "home/bridge.json").read_text())
+        self.assertEqual((given["OPENSKYDIVE_REASONING"], result["asked"]["reasoning_effort"]), ("low", "low"))
+        self.setUp()
+        with self.assertRaisesRegex(acp.AgentFailed, "reasoning_effort works with"):
+            self.session(self.client(OSD_REASONING="low", OSD_PROVIDER="custom"))
 
     def test_a_proxy_never_stands_between_the_bridge_and_loopback(self):
         self.run_task("use", HTTP_PROXY="http://proxy:1", NO_PROXY="relay")

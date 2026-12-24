@@ -27,6 +27,7 @@ openSkydive's desktop agent, started by its own bridge on a written task.
 |---|---|---|---|
 | `agent` | **`jiuwen` (Jiuwen)**, `classic` (Classic) | Which of the product's agents runs: `jiuwen`, its default, or `classic`. | every version |
 | `model_settings` | **`openrouter` (OpenRouter)**, `custom` (Custom server) | The product's settings for the model's server: `openrouter`, its default provider, or `custom` for another OpenAI-compatible server. | every version |
+| `reasoning_effort` | **`default`**, `none`, `minimal`, `low`, `medium`, `high`, `xhigh` | The reasoning effort asked of the model, with the OpenRouter model settings only; `default` leaves the product's own choice. | every version |
 | `streaming` | **`cascaded` (Cascaded)** | How the product joins speech and desktop control: `cascaded` gives the task to a separate task model. | every version |
 
 ## Benchmarks it fits

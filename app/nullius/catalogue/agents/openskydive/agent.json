@@ -24,7 +24,8 @@
       "OSD_MODEL": "{model}",
       "OSD_STREAMING": "{opt_streaming}",
       "OSD_AGENT": "{opt_agent}",
-      "OSD_PROVIDER": "{opt_model_settings}"
+      "OSD_PROVIDER": "{opt_model_settings}",
+      "OSD_REASONING": "{opt_reasoning_effort}"
     }
   },
   "options": {
@@ -64,6 +65,19 @@
         "openrouter": "OpenRouter",
         "custom": "Custom server"
       }
+    },
+    "reasoning_effort": {
+      "summary": "The reasoning effort asked of the model, with the OpenRouter model settings only; `default` leaves the product's own choice.",
+      "values": [
+        "default",
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default": "default"
     }
   },
   "default": "e4a7bbe",
@@ -81,6 +95,7 @@
       },
       "upstream": {
         "repository": "https://github.com/ThinkFlowLab/openSkydive",
+        "origin": "experiment",
         "tested": "e4a7bbebdf94393c8dd5d5573394b4ec22641b49",
         "tested_date": "2026-12-23",
         "license": "Apache-2.0"
