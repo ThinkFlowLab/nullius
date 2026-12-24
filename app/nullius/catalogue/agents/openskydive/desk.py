@@ -110,7 +110,7 @@ class Desk:
         self.steps, self.kinds, self.slowest, self.in_flight = 0, {}, 0.0, None
         self.rooms = self.answers = 0
         self.spent, self.refused, self.loose = lambda: None, False, set()
-        self.stopped = 0
+        self.stopped, self.finished = 0, False
         self.lock = threading.Lock()
         self.variables = {"DISPLAY": ":0"}
 
@@ -150,6 +150,7 @@ class Desk:
     def finish(self, words):
         with self.lock:
             self._counted("done", self.port.call("done", {"message": words}).get("steps_left", self.left))
+            self.finished = True
 
     def _counted(self, kind, left):
         self.steps, self.left = self.steps + 1, left
@@ -218,6 +219,9 @@ class Desk:
                     said = self.run([f"{self.root}/python", *asked["args"]], asked["env"], kind="question")
                     connection.sendall(json.dumps(said).encode() + b"\n")
             except (PortError, OSError, ValueError, KeyError) as error:
+                if self.finished:
+                    self.note("after_the_end", why=str(error)[:600])
+                    return
                 self.failed = f"{type(error).__name__}: {error}"
                 self.note("driver_failed", why=self.failed[:600])
             finally:

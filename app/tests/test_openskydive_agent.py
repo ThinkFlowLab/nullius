@@ -56,6 +56,8 @@ def call(tool, a):
         return {"files": run(a)}
     if used >= steps:
         raise ValueError("the steps are used up")
+    if os.path.exists(root + "/done"):
+        raise ValueError("the task has ended (done)")
     used += 1
     if tool == "done":
         open(root + "/done", "w").write(a["message"])
@@ -159,6 +161,12 @@ if words == "use":
     said = said.get("said") or said["content"][0]["text"]
     ask("tools/call", name="computer_use_reset", arguments={})
     say("done", summary="It said " + said, steps=1)
+elif words == "late reset":
+    use("click")
+    say("done", summary="Clicked.", steps=1)
+    import time
+    time.sleep(2.5)
+    ask("tools/call", False, name="computer_use_reset", arguments={})
 elif words == "ask":
     say("confirm", id="c1", question="Send it?", allow="Send")
     say("done", summary=json.dumps(json.loads(sys.stdin.readline())["allow"]), steps=0)
@@ -419,6 +427,15 @@ class AgentTests(unittest.TestCase):
         self.setUp()
         self.run_task("iterations")
         self.assertFalse((self.root / "desk/done").exists())
+
+    def test_what_the_product_does_after_the_end_is_no_failure(self):
+        client = self.client()
+        session = self.session(client)
+        (self.root / "desk/given").touch()
+        self.assertEqual(client.prompt(session, "late reset", timeout=60).text, "Clicked.")
+        self.until(lambda: "after_the_end" in self.events())
+        self.assertNotIn("driver_failed", self.events())
+        self.assertIsNone(self.result().get("why"))
 
     def test_the_products_call_ceiling_is_told_apart(self):
         turn, result = self.run_task("iterations")
