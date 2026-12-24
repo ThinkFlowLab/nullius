@@ -65,7 +65,12 @@
         "high",
         "xhigh"
       ],
-      "default": "default"
+      "default": "default",
+      "when": {
+        "model_settings": [
+          "openrouter"
+        ]
+      }
     }
   },
   "default": "e4a7bbe",
@@ -124,6 +129,182 @@
             "e4a7bbebdf94393c8dd5d5573394b4ec22641b49",
             "--cache",
             "{cache}"
+          ]
+        ]
+      }
+    },
+    "16a17a4": {
+      "lacks": {
+        "acp": [
+          "agent.task/v1",
+          "agent.workspace/v1",
+          "agent.tools/v1",
+          "agent.conversation/v1",
+          "agent.search/v1",
+          "agent.browser/v1"
+        ]
+      },
+      "model": {
+        "apis": [
+          "chat",
+          "gemini"
+        ],
+        "env": {
+          "OSD_BASE_URL": "{base_url}",
+          "OSD_KEY": "{key}",
+          "OSD_MODEL": "{model}",
+          "OSD_STREAMING": "{opt_streaming}",
+          "OSD_AGENT": "{opt_agent}",
+          "OSD_PROVIDER": "{opt_model_settings}",
+          "OSD_LIVE_URL": "{live_url}",
+          "OSD_LIVE_REOPEN": "{opt_live_reopen_at}",
+          "OSD_REASONING": "{opt_reasoning_effort}"
+        }
+      },
+      "options": {
+        "streaming": {
+          "label": "Streaming",
+          "summary": "How the product joins speech and desktop control: `cascaded` gives the task to a separate task model, `end-to-end` gives it to the live session's own model (`gemini-4-live`).",
+          "values": [
+            "cascaded",
+            "end-to-end"
+          ],
+          "default": "cascaded",
+          "names": {
+            "cascaded": "Cascaded",
+            "end-to-end": "End-to-end"
+          },
+          "apis": {
+            "cascaded": [
+              "chat"
+            ],
+            "end-to-end": [
+              "gemini"
+            ]
+          }
+        },
+        "agent": {
+          "label": "Agent",
+          "summary": "Which of the product's agents runs: `jiuwen`, its default, or `classic`.",
+          "values": [
+            "jiuwen",
+            "classic"
+          ],
+          "default": "jiuwen",
+          "names": {
+            "jiuwen": "Jiuwen",
+            "classic": "Classic"
+          },
+          "when": {
+            "streaming": [
+              "cascaded"
+            ]
+          }
+        },
+        "model_settings": {
+          "label": "Model settings",
+          "summary": "The product's settings for the model's server: `openrouter`, its default provider, or `custom` for another OpenAI-compatible server.",
+          "values": [
+            "openrouter",
+            "custom"
+          ],
+          "default": "openrouter",
+          "names": {
+            "openrouter": "OpenRouter",
+            "custom": "Custom server"
+          },
+          "when": {
+            "streaming": [
+              "cascaded"
+            ]
+          }
+        },
+        "live_reopen_at": {
+          "label": "Live context",
+          "summary": "The context in tokens past which the live session goes on in a new conversation, end-to-end only. `product` leaves the product's own value; a lower one costs less and keeps earlier results in short.",
+          "values": [
+            "product",
+            "70000"
+          ],
+          "default": "product",
+          "names": {
+            "product": "Product's own",
+            "70000": "70,000 tokens"
+          },
+          "when": {
+            "streaming": [
+              "end-to-end"
+            ]
+          }
+        },
+        "reasoning_effort": {
+          "summary": "The reasoning effort asked of the model, with the OpenRouter model settings in the cascaded mode only; `default` leaves the product's own choice.",
+          "values": [
+            "default",
+            "none",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ],
+          "default": "default",
+          "when": {
+            "streaming": [
+              "cascaded"
+            ],
+            "model_settings": [
+              "openrouter"
+            ]
+          }
+        }
+      },
+      "upstream": {
+        "repository": "https://github.com/ThinkFlowLab/openSkydive",
+        "origin": "experiment",
+        "tested": "16a17a41a3c5c51ce9fc193f8ba4dbe8d5e8f866",
+        "tested_date": "2026-12-23",
+        "license": "Apache-2.0"
+      },
+      "install": {
+        "python": "3.12",
+        "files": [
+          "runtime/build.py",
+          "runtime/desktop/computer-use-mcp",
+          "runtime/desktop/python",
+          "runtime/desktop/setup",
+          "runtime/locks/backend.pip",
+          "runtime/locks/bridge.pip",
+          "runtime/locks/desktop.conda",
+          "runtime/locks/desktop.pip",
+          "runtime/locks/live.pip",
+          "runtime/locks/pack.conda",
+          "runtime/locks/toolchain.conda",
+          "runtime/locks/toolchain.pip"
+        ],
+        "commands": [
+          [
+            "uv",
+            "run",
+            "--quiet",
+            "--no-project",
+            "--python-preference",
+            "only-managed",
+            "--python",
+            "3.12",
+            "python",
+            "-I",
+            "{install}/files/runtime/build.py",
+            "--install",
+            "{install}",
+            "--repository",
+            "https://github.com/ThinkFlowLab/openSkydive",
+            "--commit",
+            "16a17a41a3c5c51ce9fc193f8ba4dbe8d5e8f866",
+            "--cache",
+            "{cache}",
+            "--extra",
+            "live"
           ]
         ]
       }

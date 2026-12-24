@@ -66,6 +66,7 @@ OPENAI_BASE_PATH: chat/completions
 | `{home}` | The agent's home |
 | `{base_url}` | The relay's endpoint |
 | `{base}` | The same without `/v1`, for a client that adds its version (Anthropic's `/v1`, Google's `/v1beta`) |
+| `{live_url}` | The relay's address for a Gemini Live session |
 | `{key}` | The relay's placeholder credential |
 | `{model}` | The selected model |
 

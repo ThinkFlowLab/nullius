@@ -108,12 +108,25 @@ def through_loopback(url):
     return urllib.parse.urlunsplit(parts._replace(netloc=f"127.0.0.1:{listener.getsockname()[1]}"))
 
 
+def asked(given):
+    streaming = given.get("OSD_STREAMING", "cascaded")
+    return {"streaming": streaming, "agent": given["OSD_AGENT"], "model": given["OSD_MODEL"],
+            "provider": given["OSD_PROVIDER"] if streaming == "cascaded" else None,
+            "reasoning_effort": given["OSD_REASONING"], "live_reopen_at": given.get("OSD_LIVE_REOPEN", "product")}
+
+
 def settings(given):
-    model, effort, chosen = given["OSD_MODEL"], given["OSD_REASONING"], {"OPENSKYDIVE_AGENT": given["OSD_AGENT"]}
+    streaming, name, model = given.get("OSD_STREAMING", "cascaded"), given["OSD_AGENT"], given["OSD_MODEL"]
+    chosen, effort = {"OPENSKYDIVE_AGENT": name}, given["OSD_REASONING"]
     if effort != "default":
-        if given["OSD_PROVIDER"] != "openrouter":
-            raise NotStarted("reasoning_effort works with model_settings=openrouter only")
         chosen["OPENSKYDIVE_REASONING"] = effort
+    if streaming == "end-to-end":
+        if not given.get("OSD_LIVE_URL"):
+            raise NotStarted("this Nullius has no live route for the model")
+        if given["OSD_LIVE_REOPEN"] != "product":
+            chosen["OPENSKYDIVE_LIVE_REOPEN_AT"] = given["OSD_LIVE_REOPEN"]
+        return {**chosen, "OPENSKYDIVE_BRAIN": "gemini-live", "OPENSKYDIVE_LIVE_MODEL": model,
+                "OPENSKYDIVE_GEMINI_URL": through_loopback(given["OSD_LIVE_URL"]), "GEMINI_API_KEY": given["OSD_KEY"]}
     base = through_loopback(given["OSD_BASE_URL"])
     if given["OSD_PROVIDER"] == "custom":
         return {**chosen, "OPENSKYDIVE_PROVIDER": "custom", "OPENSKYDIVE_MODEL": model, "OPENSKYDIVE_API_BASE": base,
@@ -181,9 +194,7 @@ class Trial:
         self.desk = Desk(self.port, root, self.note)
         self.desk.spent = lambda: self.events.put({"type": "spent"})
         self.record["product"] = {"commit": built["openskydive"]["commit"], "driver": built["driver"]}
-        self.record["asked"] = {"agent": given["OSD_AGENT"],
-                                "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"],
-                                "reasoning_effort": given["OSD_REASONING"]}
+        self.record["asked"] = asked(given)
         self.record["limits"] = {"desktop_steps": self.port.about.get("steps"),
                                  "pause_seconds": self.port.about.get("pause")}
         if self.port.about.get("pause"):
@@ -348,6 +359,7 @@ class Trial:
                 self.save()
             except PortError as error:
                 self.note("done_refused", why=str(error)[:300])
+        self.desk.finished = True
         if words:
             self.agent.update({"sessionUpdate": "agent_message_chunk", "messageId": "last",
                                "content": {"type": "text", "text": words}})

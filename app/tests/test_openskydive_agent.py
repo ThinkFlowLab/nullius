@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -15,9 +16,13 @@ import time
 import unittest
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
+from nullius import prices as price_list
+from nullius.standard.contract import definitions
+from nullius.standard.pages import recipe
 from nullius.standard.protocols import acp
-from nullius.standard.runner import payload
+from nullius.standard.runner import payload, run
 
 ENTRY = Path(__file__).resolve().parents[1] / "nullius/catalogue/agents/openskydive"
 sys.path.insert(0, str(ENTRY))
@@ -314,7 +319,8 @@ class AgentTests(unittest.TestCase):
                "PYTHONDONTWRITEBYTECODE": "1",
                "OSD_INSTALL": str(self.root / "install"), "OSD_AGENT": "jiuwen",
                "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1",
-               "OSD_KEY": "k", "OSD_REASONING": "default", **changed}
+               "OSD_KEY": "k", "OSD_REASONING": "default", "OSD_STREAMING": "cascaded",
+               "OSD_LIVE_REOPEN": "product", **changed}
         client = acp.Client([sys.executable, str(self.root / "entry/agent.py")], env, str(self.root / "agent.log"),
                             cwd=str(self.root / "work"), grant=self.grant if grant is None else grant).start()
         self.addCleanup(client.close)
@@ -393,9 +399,7 @@ class AgentTests(unittest.TestCase):
         result = self.run_task("use", OSD_REASONING="low")[1]
         given = json.loads((self.root / "home/bridge.json").read_text())
         self.assertEqual((given["OPENSKYDIVE_REASONING"], result["asked"]["reasoning_effort"]), ("low", "low"))
-        self.setUp()
-        with self.assertRaisesRegex(acp.AgentFailed, "reasoning_effort works with"):
-            self.session(self.client(OSD_REASONING="low", OSD_PROVIDER="custom"))
+        self.assertEqual(result["asked"]["provider"], "openrouter")
 
     def test_a_proxy_never_stands_between_the_bridge_and_loopback(self):
         self.run_task("use", HTTP_PROXY="http://proxy:1", NO_PROXY="relay")
@@ -410,6 +414,128 @@ class AgentTests(unittest.TestCase):
         self.assertIn("bytes left out", event)
         self.assertIn("ERROR llm: " + "f" * 5000, lines)
         self.assertIn("INFO session: ready", lines)
+
+    def test_end_to_end_gives_the_task_to_the_live_session(self):
+        for reopen, more in (("product", {}), ("70000", {"OPENSKYDIVE_LIVE_REOPEN_AT": "70000"})):
+            with self.subTest(reopen=reopen):
+                self.assertEqual(agent.settings({
+                    "OSD_STREAMING": "end-to-end", "OSD_AGENT": "jiuwen", "OSD_MODEL": "gemini-4-live", "OSD_KEY": "k",
+                    "OSD_LIVE_URL": "ws://127.0.0.1:9/u/live", "OSD_LIVE_REOPEN": reopen, "OSD_REASONING": "default",
+                    "OSD_PROVIDER": "openrouter"}), {
+                        "OPENSKYDIVE_AGENT": "jiuwen", "OPENSKYDIVE_BRAIN": "gemini-live",
+                        "OPENSKYDIVE_LIVE_MODEL": "gemini-4-live", "OPENSKYDIVE_GEMINI_URL": "ws://127.0.0.1:9/u/live",
+                        "GEMINI_API_KEY": "k", **more})
+
+    LIVE = "openskydive@16a17a4"
+    ALONE = (({"streaming": "end-to-end", "agent": "classic"}, "agent: classic works only with streaming=cascaded"),
+             ({"streaming": "end-to-end", "model_settings": "custom"}, "model_settings: custom works only with streaming=cascaded"),
+             ({"streaming": "end-to-end", "reasoning_effort": "low"},
+              "reasoning_effort: low works only with streaming=cascaded and model_settings=openrouter"),
+             ({"live_reopen_at": "70000"}, "live_reopen_at: 70000 works only with streaming=end-to-end"))
+
+    def test_a_setting_its_mode_cannot_use_is_refused_before_the_run(self):
+        ours = definitions.find(definitions.load("agent", every=True)[0], self.LIVE)
+        bench = next(d for d in definitions.load("benchmark")[0] if d["key"] == "osworld1")
+        for options, why in (*self.ALONE, ({"model_settings": "custom", "reasoning_effort": "low"}, "and model_settings=openrouter")):
+            provider = "google" if options.get("streaming") == "end-to-end" else "openrouter"
+            with self.subTest(options=options):
+                with self.assertRaisesRegex(run.Refused, why):
+                    run.Run(bench, ours, model="m", provider=provider, jobs_root=str(self.root), name="x", backend="container",
+                            options=options, env={"OPENROUTER_API_KEY": "k", "GOOGLE_API_KEY": "k"})
+                made = recipe.compile({"version": 1, "harness": "standard", "name": "x", "benchmark": "osworld1", "datasets": ["test_small"],
+                                       "others": [self.LIVE], "model": "m", "backend": "container", "provider": provider,
+                                       "options": {self.LIVE: options}})
+                self.assertTrue([e for e in made["errors"] if why in e["message"]], made["errors"])
+
+    def test_the_mode_that_works_today_stays_the_default_and_the_other_version_is_named(self):
+        every = definitions.load("agent", every=True)[0]
+        for ref in ("openskydive", "openskydive@e4a7bbe"):
+            entry = definitions.find(every, ref)
+            self.assertEqual((entry["_version"], entry["model"]["apis"]), ("e4a7bbe", ["chat"]))
+            self.assertNotIn("live", entry["install"]["commands"][0])
+            self.assertIn("openskydive@16a17a4 has it", definitions.options_of(entry, {"streaming": "end-to-end"})[1][0])
+        given = {"OSD_AGENT": "jiuwen", "OSD_MODEL": "m", "OSD_KEY": "k", "OSD_REASONING": "default", "OSD_PROVIDER": "openrouter",
+                 "OSD_BASE_URL": "http://127.0.0.1:9/v1"}
+        self.assertEqual((agent.asked(given)["provider"], agent.asked(given)["streaming"]), ("openrouter", "cascaded"))
+        self.assertIsNone(agent.asked({**given, "OSD_STREAMING": "end-to-end"})["provider"])
+        self.assertEqual(agent.settings(given), agent.settings({**given, "OSD_STREAMING": "cascaded", "OSD_LIVE_REOPEN": "product"}))
+        self.assertEqual(set(definitions.find(every, "openskydive")["model"]["env"]), {"OSD_BASE_URL", *(set(given) - {"OSD_BASE_URL"})})
+
+    def test_the_builder_asks_for_the_prices_a_live_session_needs(self):
+        base = {"version": 1, "harness": "standard", "name": "x", "benchmark": "osworld1", "datasets": ["test_small"], "others": [self.LIVE],
+                "model": "gemini-4-live", "backend": "container", "provider": "google", "max_usd": 5}
+        short = {"input": 0.75, "output": 4.5}
+        for options, row, said in (({"streaming": "end-to-end"}, short, True), ({"streaming": "end-to-end"}, {**short, **dict.fromkeys(price_list.LIVE, 1.0)}, False),
+                                   ({}, short, False)):
+            with self.subTest(options=options, row=row):
+                made = recipe.compile({**base, "options": {self.LIVE: options}, **({} if options else {"provider": "openrouter"})},
+                                      unpriced=lambda models: [], unheard=lambda model: price_list.unheard(row))
+                self.assertEqual(any("prices of pictures and sound for gemini-4-live" in e["message"] for e in made["errors"]), said, made["errors"])
+
+    def test_a_live_run_with_a_cap_finds_googles_own_name_in_the_price_list(self):
+        ours = definitions.find(definitions.load("agent", every=True)[0], self.LIVE)
+        bench = next(d for d in definitions.load("benchmark")[0] if d["key"] == "osworld1")
+        listed = {"gemini/gemini-4-live": {"input": 0.75, "output": 4.5, "image_input": 1.0, "audio_input": 3.0, "audio_output": 12.0}}
+        with mock.patch.object(price_list, "load", lambda env=None: {"models": listed, "own": {}, "from": "x", "on": "y"}):
+            made = run.Run(bench, ours, model="gemini-4-live", provider="google", jobs_root=str(self.root), name="x", backend="container",
+                           options={"streaming": "end-to-end"}, env={"GOOGLE_API_KEY": "k"}, max_usd=5)
+            self.assertEqual(made.prices["gemini-4-live"], listed["gemini/gemini-4-live"])
+            self.assertEqual(made.prices_record()["models"]["gemini-4-live"]["source"], "list")
+
+    def test_a_price_of_ones_own_under_googles_name_is_said_to_be_ones_own(self):
+        whole = {"input": 1, "output": 2, "image_input": 1, "audio_input": 1, "audio_output": 1}
+        ours = definitions.find(definitions.load("agent", every=True)[0], self.LIVE)
+        bench = next(d for d in definitions.load("benchmark")[0] if d["key"] == "osworld1")
+        with mock.patch.object(price_list, "load", lambda env=None: {"models": {}, "own": {"gemini/gemini-4-live": whole}, "from": None, "on": None}):
+            made = run.Run(bench, ours, model="gemini-4-live", provider="google", jobs_root=str(self.root), name="x", backend="container",
+                           options={"streaming": "end-to-end"}, env={"GOOGLE_API_KEY": "k"}, max_usd=5)
+            self.assertEqual(made.prices_record()["models"]["gemini-4-live"]["source"], "own")
+
+    def test_proving_an_agents_ports_refuses_a_provider_its_first_mode_cannot_use(self):
+        for provider, fits in (("openrouter", True), ("google", False)):
+            made = recipe.conformance("agent", self.LIVE, model="m", provider=provider, unsandboxed=True, stamp="s")
+            self.assertEqual(not any("does not serve what" in e for e in made["errors"]), fits, made["errors"])
+
+    def test_only_a_priced_live_model_is_found_without_googles_prefix(self):
+        whole = {"input": 1, "output": 2, "image_input": 1, "audio_input": 1, "audio_output": 1}
+        listed = {"gemini/free": {"input": 0.0, "output": 0.0}, "gemini/free-live": dict.fromkeys(whole, 0.0), "gemini/chat": {"input": 1, "output": 2},
+                  "gemini/live": whole, "gemini/both": whole, "both": {"input": 3, "output": 4}}
+        with mock.patch.object(price_list, "load", lambda env=None: {"models": listed, "own": {}, "from": "x", "on": "y"}):
+            rows = price_list.table()
+        self.assertEqual(set(rows) - set(listed), {"live"})
+        self.assertEqual(rows["both"], listed["both"])
+
+    def test_each_mode_runs_only_on_a_provider_that_serves_it(self):
+        entry = definitions.find(definitions.load("agent", every=True)[0], self.LIVE)
+        env = {name: "k" for name in ("OPENROUTER_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY")}
+        for mode, serves, lacks in (("cascaded", "openrouter", "google"), ("end-to-end", "google", "openrouter")):
+            with self.subTest(mode=mode):
+                speaking = definitions.spoken_with(entry, {"streaming": mode})
+                run.key_header(serves, speaking, env)
+                with self.assertRaisesRegex(run.Refused, "does not serve"):
+                    run.key_header(lacks, speaking, env)
+
+    def test_the_builders_command_and_a_run_agree_on_each_modes_provider(self):
+        key = json.loads((ENTRY / "agent.json").read_text())["key"]
+        agents = [d["_ref"] for d in definitions.load("agent", every=True)[0] if d["_ref"] == self.LIVE]
+        self.assertEqual(len(agents), 1, key)
+        base = {"version": 1, "harness": "standard", "name": "x", "benchmark": "osworld1", "datasets": ["test_small"],
+                "others": agents, "model": "m", "backend": "container"}
+        for mode, serves, lacks in (("cascaded", "openrouter", "google"), ("end-to-end", "google", "openrouter")):
+            for provider, fits in ((serves, True), (lacks, False)):
+                with self.subTest(mode=mode, provider=provider):
+                    made = recipe.compile(dict(base, provider=provider, options={agents[0]: {"streaming": mode}}))
+                    refused = [e for e in made["errors"] if "does not serve what openSkydive" in e["message"]]
+                    self.assertEqual(not refused, fits, made["errors"])
+
+    def test_a_run_is_refused_before_it_starts_on_a_provider_its_mode_cannot_use(self):
+        ours = definitions.find(definitions.load("agent", every=True)[0], self.LIVE)
+        bench = next(d for d in definitions.load("benchmark")[0] if d["key"] == "osworld1")
+        keys = {"OPENROUTER_API_KEY": "k", "GOOGLE_API_KEY": "k"}
+        for mode, lacks in (("cascaded", "google"), ("end-to-end", "openrouter")):
+            with self.subTest(mode=mode), self.assertRaisesRegex(run.Refused, "does not serve what openskydive"):
+                run.Run(bench, ours, model="m", provider=lacks, jobs_root=str(self.root), name="x", backend="container",
+                        options={"streaming": mode}, env=keys)
 
     def test_a_question_is_put_to_the_client_and_its_answer_is_recorded(self):
         for self.grant in (True, False):
@@ -436,6 +562,13 @@ class AgentTests(unittest.TestCase):
         self.until(lambda: "after_the_end" in self.events())
         self.assertNotIn("driver_failed", self.events())
         self.assertIsNone(self.result().get("why"))
+        self.setUp()
+        client = self.client()
+        session = self.session(client, steps=1)
+        (self.root / "desk/given").touch()
+        client.prompt(session, "late reset", timeout=60)
+        self.until(lambda: "after_the_end" in self.events())
+        self.assertNotIn("driver_failed", self.events())
 
     def test_the_products_call_ceiling_is_told_apart(self):
         turn, result = self.run_task("iterations")
@@ -809,7 +942,7 @@ class AgentTests(unittest.TestCase):
     def test_what_fails_before_the_task_opens_no_session_and_says_why(self):
         for changed, runtime, why in (({"OSD_MODEL": "broken"}, "same", "the bridge ended with 4"),
                                       ({}, "other", "the desktop's driver differs"),
-                                      ({"OSD_REASONING": "low", "OSD_PROVIDER": "custom"}, "same", "reasoning_effort")):
+                                      ({"OSD_STREAMING": "end-to-end"}, "same", "no live route")):
             with self.subTest(why=why):
                 self.setUp()
                 self.pack({"driver": runtime})
@@ -849,6 +982,14 @@ class AgentTests(unittest.TestCase):
         for version in entry["versions"].values():
             self.assertLessEqual(set(version["install"]["files"]), sent)
         self.assertLessEqual({str(p.relative_to(ENTRY)) for p in ENTRY.rglob("*.py")}, sent)
+
+    def test_the_entry_gives_the_agent_every_setting_it_reads(self):
+        read = set(re.findall(r"""given(?:\.get\(|\[)"(OSD_\w+)\"""", (ENTRY / "agent.py").read_text()))
+        self.assertGreater(len(read), 5)
+        for entry in [d for d in definitions.load("agent", every=True)[0] if d["key"] == "openskydive"]:
+            lives = set() if entry["_ref"] == self.LIVE else {"OSD_STREAMING", "OSD_LIVE_REOPEN", "OSD_LIVE_URL"}
+            self.assertEqual(read - {*entry["env"], *entry["model"]["env"]}, lives)
+            self.assertEqual({f"{{opt_{name}}}" for name in entry["options"]} - set(entry["model"]["env"].values()), set())
 
     def test_the_entry_offers_the_computer_port_alone(self):
         entry = json.loads((ENTRY / "agent.json").read_text())

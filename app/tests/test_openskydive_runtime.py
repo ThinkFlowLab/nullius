@@ -76,20 +76,20 @@ class RuntimeTest(unittest.TestCase):
             "key": key, "driver": driver_record["id"], "file": archive.name, "sha256": build.sha256(archive),
             "bytes": archive.stat().st_size})
 
-    def fake_participant(self, _install, _source, _driver_dir, _driver_record):
-        self.made.append("participant")
+    def fake_participant(self, _install, _source, _driver_dir, _driver_record, extras):
+        self.made.append("participant" + "".join(f"+{name}" for name in extras))
         return {}
 
-    def run_build(self, install="install", commit=None):
+    def run_build(self, install="install", extra=(), commit=None):
         self.made.clear()
         return build.main(["--install", str(self.root / install), "--source", str(self.source), "--cache", str(self.cache),
-                           *(["--commit", commit] if commit else [])])
+                           *(["--commit", commit] if commit else []), *(w for x in extra for w in ("--extra", x))])
 
     def test_what_did_not_change_is_not_built_again(self):
         self.assertEqual(self.run_build(), 0)
         self.assertEqual(self.made, ["driver", "desktop", "participant"])
-        self.assertEqual(self.run_build("other"), 0)
-        self.assertEqual(self.made, ["participant"])
+        self.assertEqual(self.run_build("other", extra=["live"]), 0)
+        self.assertEqual(self.made, ["participant+live"])
         self.commit()
         self.assertEqual(self.run_build("third"), 0)
         self.assertEqual(self.made, ["participant"])
@@ -99,12 +99,13 @@ class RuntimeTest(unittest.TestCase):
         self.assertEqual(self.made, ["driver", "desktop", "participant"])
 
     def test_the_manifest_names_what_is_installed(self):
-        self.run_build(commit=git(self.source, "rev-parse", "HEAD"))
+        self.run_build(extra=["live"], commit=git(self.source, "rev-parse", "HEAD"))
         out = self.root / "install/runtime"
         manifest = identity.manifest(self.root / "install")
         self.assertEqual(manifest["openskydive"]["commit"], git(self.source, "rev-parse", "HEAD"))
         self.assertEqual(manifest["driver"]["ref"], REF)
         self.assertEqual([patch["name"] for patch in manifest["driver"]["patches"]], ["0002-one.patch"])
+        self.assertEqual(manifest["extras"], ["live"])
         self.assertEqual(build.sha256(out / manifest["desktop"]["file"]), manifest["desktop"]["sha256"])
 
     def test_the_source_is_fetched_at_its_commit(self):
@@ -246,7 +247,8 @@ class RuntimeTest(unittest.TestCase):
 
     def test_the_entry_builds_the_commit_it_names(self):
         entry = json.loads((RUNTIME.parent / "agent.json").read_text())
-        for version in entry["versions"].values():
+        for name, version in entry["versions"].items():
+            live = name == "16a17a4"
             install, upstream = version["install"], version["upstream"]
             self.assertNotIn("project", install)
             command, = install["commands"]
@@ -254,12 +256,12 @@ class RuntimeTest(unittest.TestCase):
             self.assertEqual(command[command.index("--repository") + 1], upstream["repository"])
             self.assertEqual(command[command.index("--install"):], [
                 "--install", "{install}", "--repository", upstream["repository"], "--commit", upstream["tested"],
-                "--cache", "{cache}"])
+                "--cache", "{cache}", *(("--extra", "live") if live else ())])
             self.assertEqual({path.name for path in build.LOCKS.iterdir()},
                              {Path(name).name for name in (*build.DRIVER_LOCKS, *build.DESKTOP_LOCKS)}
-                             | {f"{name}.pip" for name in build.PARTICIPANT_LOCKS})
+                             | {f"{name}.pip" for name in (*build.PARTICIPANT_LOCKS, *build.EXTRAS)})
             self.assertEqual({name for name in install["files"] if "/locks/" in name},
-                             {f"runtime/locks/{path.name}" for path in build.LOCKS.iterdir()})
+                             {f"runtime/locks/{path.name}" for path in build.LOCKS.iterdir() if live or path.name != "live.pip"})
 
     def test_the_locks_pin_every_package(self):
         for path in build.LOCKS.glob("*.conda"):
@@ -299,7 +301,7 @@ class ParticipantTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.ran, self.given = [], []
-        self.listed = dict(build.pinned_in(build.PARTICIPANT_LOCKS), **{name: "1" for name in build.OWN})
+        self.listed = dict(build.pinned_in(("bridge", "backend", "live")), **{name: "1" for name in build.OWN})
         self.enterContext(mock.patch.object(build, "run", self.fake_run))
 
     def fake_run(self, command, given, capture=False):
@@ -308,7 +310,7 @@ class ParticipantTest(unittest.TestCase):
         return json.dumps([{"name": n, "version": v} for n, v in self.listed.items()]) if capture else ""
 
     def install(self):
-        return build.participant(self.root / "install", self.root / "src", self.root, {"wheel": "d.whl"})
+        return build.participant(self.root / "install", self.root / "src", self.root, {"wheel": "d.whl"}, ["live"])
 
     def test_only_the_locks_come_from_the_network(self):
         old = self.root / "install/.venv/old"
@@ -318,7 +320,7 @@ class ParticipantTest(unittest.TestCase):
         sync, = (words for words in self.ran if words[:3] == ["uv", "pip", "sync"])
         self.assertIn("--require-hashes", sync)
         self.assertEqual(sync[sync.index("--only-binary") + 1], ":all:")
-        self.assertEqual(sync[-2:], [str(build.LOCKS / f"{name}.pip") for name in ("bridge", "backend")])
+        self.assertEqual(sync[-3:], [str(build.LOCKS / f"{name}.pip") for name in ("bridge", "backend", "live")])
         installs = [words for words in self.ran if words[:3] == ["uv", "pip", "install"]]
         self.assertEqual(len(installs), 2)
         for words in installs:
