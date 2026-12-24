@@ -44,12 +44,18 @@ ADJUSTMENTS = (
     {"what": "a driver call whose answer was lost", "product": "no such case",
      "here": "asked for again, twice at most; then the model reads that it is not known whether the call ran",
      "why": "a step's answer can be lost on its way"},
+    {"what": "an action nobody waits for", "product": "runs until the bridge ends it",
+     "here": "stopped once no step has asked for its answer for 10 seconds past the benchmark's pause",
+     "why": "a run can be cut off, or its desktop stand still"},
     {"what": "the desktop's last step", "product": "no limit on them", "here": "the product is stopped after it",
      "why": "it can do nothing more, and each further model call would be paid for"},
     {"what": "the driver's Python", "product": "the bridge's own", "here": "named by OPENSKYDIVE_DRIVER_PYTHON",
      "why": "it runs in the desktop"},
     {"what": "the driver's working folder and environment", "product": "the bridge's own",
      "here": "the desktop user's home and session", "why": "the programs it opens get them"},
+    {"what": "the end of a task", "product": "a word to the person",
+     "here": "also the port's done, with that word, when a step is left for it",
+     "why": "a benchmark may read the answer there"},
     {"what": "the overlay's replies about keys, pointer and hands", "product": "the overlay gives them",
      "here": "given at once", "why": "there is no overlay"},
     {"what": "permission questions", "product": "a person answers", "here": "the client answers, each one recorded",
@@ -60,6 +66,10 @@ MODEL_ADDRESS = {"what": "the model's address", "product": "the provider's own",
 
 
 class NotStarted(Exception):
+    pass
+
+
+class BridgeLost(Exception):
     pass
 
 
@@ -99,19 +109,11 @@ def through_loopback(url):
 
 
 def settings(given):
-    streaming, name, model = given["OSD_STREAMING"], given["OSD_AGENT"], given["OSD_MODEL"]
-    chosen, effort = {"OPENSKYDIVE_AGENT": name}, given["OSD_REASONING"]
+    model, effort, chosen = given["OSD_MODEL"], given["OSD_REASONING"], {"OPENSKYDIVE_AGENT": given["OSD_AGENT"]}
     if effort != "default":
-        if streaming == "end-to-end" or given["OSD_PROVIDER"] != "openrouter":
-            raise NotStarted("reasoning_effort works with model_settings=openrouter in the cascaded mode only")
+        if given["OSD_PROVIDER"] != "openrouter":
+            raise NotStarted("reasoning_effort works with model_settings=openrouter only")
         chosen["OPENSKYDIVE_REASONING"] = effort
-    if streaming == "end-to-end":
-        if name != "jiuwen":
-            raise NotStarted("the shared live session runs with the jiuwen agent only")
-        if not given.get("OSD_LIVE_URL"):
-            raise NotStarted("this Nullius has no live route for the model")
-        return {**chosen, "OPENSKYDIVE_BRAIN": "gemini-live", "OPENSKYDIVE_LIVE_MODEL": model,
-                "OPENSKYDIVE_GEMINI_URL": through_loopback(given["OSD_LIVE_URL"]), "GEMINI_API_KEY": given["OSD_KEY"]}
     base = through_loopback(given["OSD_BASE_URL"])
     if given["OSD_PROVIDER"] == "custom":
         return {**chosen, "OPENSKYDIVE_PROVIDER": "custom", "OPENSKYDIVE_MODEL": model, "OPENSKYDIVE_API_BASE": base,
@@ -155,7 +157,8 @@ class Trial:
                 self.record["desktop"] = {"steps": self.desk.steps, "steps_left": self.desk.left,
                                           "by_kind": dict(self.desk.kinds), "in_flight": self.desk.in_flight,
                                           "slowest_step_seconds": self.desk.slowest,
-                                          "unanswered_calls": len(self.desk.loose)}
+                                          "unanswered_calls": len(self.desk.loose),
+                                          "stopped_actions": self.desk.stopped}
             self.record["permissions"] = {"asked": len(self.asked), "allowed": sum(a["allowed"] for a in self.asked)}
             path = os.path.join(self.out, "result.json")
             with open(path + ".part", "w", encoding="utf-8") as result:
@@ -178,7 +181,7 @@ class Trial:
         self.desk = Desk(self.port, root, self.note)
         self.desk.spent = lambda: self.events.put({"type": "spent"})
         self.record["product"] = {"commit": built["openskydive"]["commit"], "driver": built["driver"]}
-        self.record["asked"] = {"streaming": given["OSD_STREAMING"], "agent": given["OSD_AGENT"],
+        self.record["asked"] = {"agent": given["OSD_AGENT"],
                                 "model": given["OSD_MODEL"], "provider": given["OSD_PROVIDER"],
                                 "reasoning_effort": given["OSD_REASONING"]}
         self.record["limits"] = {"desktop_steps": self.port.about.get("steps"),
@@ -336,28 +339,31 @@ class Trial:
         self.cut = until is not None
         self._ended(last, shown)
         self._settle()
-        impossible, words = self._ended(last, shown)
-        if impossible:
+        words = self._ended(last, shown)
+        if last.get("gone") and not (self.cut or self.desk.refused or self.closing or self.record["cancelled"]):
+            raise BridgeLost(words)
+        if last["type"] == "done" and self.desk.left != 0 and not self.record["cancelled"]:
             try:
-                self.port.call("fail", {"reason": words[:2000]})
-                self.note("fail_sent")
+                self.desk.finish(words)
+                self.save()
             except PortError as error:
-                self.note("fail_refused", why=str(error)[:300])
+                self.note("done_refused", why=str(error)[:300])
         if words:
             self.agent.update({"sessionUpdate": "agent_message_chunk", "messageId": "last",
                                "content": {"type": "text", "text": words}})
         return "end_turn"
 
     def _ended(self, last, shown):
-        impossible = last["type"] == "failed" and last.get("impossible") is True
         words = last.get("summary") if last["type"] == "done" else last.get("reason") or ""
         out_of_calls = last["type"] == "failed" and ITERATIONS.search(words)
         self.save(ended=not (last.get("gone") or last.get("silent")), end=last["type"], words=words,
                   shown_steps=last.get("steps", shown),
-                  impossible=impossible, seconds=round(time.monotonic() - self.began, 1),
+                  seconds=round(time.monotonic() - self.began, 1),
                   limit_reached=("desktop_steps" if self.cut or self.desk.refused else
                                  "agent_iterations" if out_of_calls else None))
-        return impossible, words
+        if self.desk.failed and last["type"] != "done":
+            self.save(why=self.desk.failed)
+        return words
 
     def _settle(self):
         until, seen, since = time.monotonic() + SETTLE_SECONDS, self.desk.steps, time.monotonic()

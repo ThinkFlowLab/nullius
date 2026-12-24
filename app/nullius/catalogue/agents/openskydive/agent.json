@@ -22,24 +22,12 @@
       "OSD_BASE_URL": "{base_url}",
       "OSD_KEY": "{key}",
       "OSD_MODEL": "{model}",
-      "OSD_STREAMING": "{opt_streaming}",
       "OSD_AGENT": "{opt_agent}",
       "OSD_PROVIDER": "{opt_model_settings}",
       "OSD_REASONING": "{opt_reasoning_effort}"
     }
   },
   "options": {
-    "streaming": {
-      "label": "Streaming",
-      "summary": "How the product joins speech and desktop control: `cascaded` gives the task to a separate task model.",
-      "values": [
-        "cascaded"
-      ],
-      "default": "cascaded",
-      "names": {
-        "cascaded": "Cascaded"
-      }
-    },
     "agent": {
       "label": "Agent",
       "summary": "Which of the product's agents runs: `jiuwen`, its default, or `classic`.",

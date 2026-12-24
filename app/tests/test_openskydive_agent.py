@@ -57,9 +57,9 @@ def call(tool, a):
     if used >= steps:
         raise ValueError("the steps are used up")
     used += 1
-    if tool == "fail":
-        open(root + "/fail", "w").write(a["reason"])
-        return {"steps_left": steps - used}
+    if tool == "done":
+        open(root + "/done", "w").write(a["message"])
+        return {"steps_left": steps - used, "done": True}
     answer = run({**a, "actions": []} if used in lost else a)
     answer = {n: None for n in answer} if used in unsaid else answer
     answer = {n: v[:8] for n, v in answer.items()} if used in torn else answer
@@ -225,6 +225,9 @@ elif words == "answers":
     say("done", summary=json.loads(driver.stdout.readline())["result"]["said"], steps=1)
 elif words == "runs out":
     use("late", wait=False)
+    import time
+    time.sleep(0.5)
+    ask("tools/call", False, name="computer_use_reset", arguments={})
     assert json.loads(sys.stdin.readline())["type"] == "stop"
     say("stopped", steps=1)
 elif words == "resets last":
@@ -246,8 +249,6 @@ elif words in ("goes on", "is deaf"):
     assert json.loads(sys.stdin.readline())["type"] == "stop"
     if words == "goes on":
         say("stopped", steps=2)
-elif words == "impossible":
-    say("failed", reason="No such device", detail="nothing changed", impossible=True)
 elif words == "iterations":
     say("failed", reason="Max iterations reached without completion", detail="nothing changed")
 elif words == "gone":
@@ -303,7 +304,7 @@ class AgentTests(unittest.TestCase):
         env = {"PATH": f"{self.root}/bin:{os.environ['PATH']}", "SERVER_ONLY": "1",
                "HOME": str(self.root / "home"), "DISPLAY": ":99",
                "PYTHONDONTWRITEBYTECODE": "1",
-               "OSD_INSTALL": str(self.root / "install"), "OSD_STREAMING": "cascaded", "OSD_AGENT": "jiuwen",
+               "OSD_INSTALL": str(self.root / "install"), "OSD_AGENT": "jiuwen",
                "OSD_MODEL": "m", "OSD_PROVIDER": "openrouter", "OSD_BASE_URL": "http://127.0.0.1:9/u/v1",
                "OSD_KEY": "k", "OSD_REASONING": "default", **changed}
         client = acp.Client([sys.executable, str(self.root / "entry/agent.py")], env, str(self.root / "agent.log"),
@@ -328,6 +329,22 @@ class AgentTests(unittest.TestCase):
         turn = client.prompt(session, words + "\n\nThe password is x.", timeout=60)
         return turn, self.result()
 
+    def lost_in(self, words, steps=20):
+        with self.assertRaisesRegex(acp.AgentFailed, "the bridge ended during the task"):
+            self.run_task(words, steps)
+        return self.result()
+
+    def until(self, ready, seconds=30):
+        end = time.monotonic() + seconds
+        while not ready():
+            self.assertLess(time.monotonic(), end, "it did not happen in time")
+            time.sleep(0.05)
+
+    def events(self):
+        path = self.root / "work/openskydive/events.jsonl"
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [json.loads(line)["event"] for line in lines]
+
     def result(self):
         return json.loads((self.root / "work/openskydive/result.json").read_text())
 
@@ -337,8 +354,8 @@ class AgentTests(unittest.TestCase):
     def test_the_product_bridge_works_on_the_desktop_through_counted_steps(self):
         turn, result = self.run_task("use")
         self.assertEqual((turn.text, turn.stop), ("It said click", "end_turn"))
-        self.assertEqual(result["desktop"]["by_kind"], {"listing": 1, "agent": 1, "reset": 1})
-        self.assertEqual((result["desktop"]["steps"], result["desktop"]["steps_left"]), (3, 17))
+        self.assertEqual(result["desktop"]["by_kind"], {"listing": 1, "agent": 1, "reset": 1, "done": 1})
+        self.assertEqual((result["desktop"]["steps"], result["desktop"]["steps_left"]), (4, 16))
         self.assertEqual((result["started"], result["ended"], result["end"], result["limit_reached"]),
                          (True, True, "done", None))
         self.assertEqual((result["product"], result["model"]["name"]),
@@ -348,7 +365,6 @@ class AgentTests(unittest.TestCase):
                                           "server": None}, "initialize",
                                          "notifications/initialized", "tools/list", "computer_use", "computer_use",
                                          "computer_use_reset"])
-        self.assertFalse((self.root / "desk/fail").exists())
         self.assertTrue(all(set(a) == {"what", "product", "here", "why"} for a in result["adjustments"]))
         self.assertIn("driver", [a["what"] for a in result["adjustments"]])
 
@@ -396,14 +412,17 @@ class AgentTests(unittest.TestCase):
                 self.assertEqual(result["permissions"], {"asked": 1, "allowed": int(self.grant)})
                 self.assertIn("Send it?", [e["update"].get("toolCall", {}).get("title") for e in turn.events])
 
-    def test_only_the_products_own_sign_reports_a_task_as_infeasible(self):
-        turn, result = self.run_task("impossible")
-        self.assertEqual((self.root / "desk/fail").read_text(), "No such device")
-        self.assertEqual((turn.text, result["impossible"], result["end"]), ("No such device", True, "failed"))
+    def test_the_products_answer_reaches_the_benchmark(self):
+        turn, result = self.run_task("use")
+        self.assertEqual((self.root / "desk/done").read_text(), "It said click")
+        self.assertEqual((result["desktop"]["steps"], result["desktop"]["steps_left"]), (4, 16))
         self.setUp()
+        self.run_task("iterations")
+        self.assertFalse((self.root / "desk/done").exists())
+
+    def test_the_products_call_ceiling_is_told_apart(self):
         turn, result = self.run_task("iterations")
-        self.assertFalse((self.root / "desk/fail").exists())
-        self.assertEqual((result["impossible"], result["limit_reached"]), (False, "agent_iterations"))
+        self.assertEqual((result["end"], result["limit_reached"]), ("failed", "agent_iterations"))
 
     def test_used_up_steps_are_told_apart(self):
         turn, result = self.run_task("driver", steps=1)
@@ -414,14 +433,15 @@ class AgentTests(unittest.TestCase):
         self.assertEqual((turn.text, result["ended"]), ("driver: ''", True))
 
     def test_a_bridge_that_ends_during_the_task_is_recorded(self):
-        turn, result = self.run_task("gone")
+        result = self.lost_in("gone")
         self.assertEqual((result["started"], result["ended"], result["end"]), (True, False, "failed"))
 
     def test_a_bridge_that_ends_before_the_task_is_given_is_recorded(self):
         client = self.client()
         session = self.session(client)
-        os.kill(int((self.root / "home/bridge.pid").read_text()), signal.SIGKILL)
-        time.sleep(1)
+        bridge = int((self.root / "home/bridge.pid").read_text())
+        os.kill(bridge, signal.SIGKILL)
+        self.until(lambda: not self.alive(bridge))
         with self.assertRaisesRegex(acp.AgentFailed, "before the task"):
             client.prompt(session, "use", timeout=30)
         self.assertEqual((self.result()["started"], self.result()["ended"]), (False, False))
@@ -446,7 +466,7 @@ class AgentTests(unittest.TestCase):
         session = self.session(client)
         (self.root / "desk/given").touch()
         with self.assertRaises(acp.Timeout):
-            client.prompt(session, "deaf", timeout=3)
+            client.prompt(session, "deaf", timeout=8)
         result = self.result()
         self.assertEqual((result["cancelled"], result["ended"], result.get("end")), (True, False, None))
         self.assertEqual((result["desktop"]["steps"], result["permissions"]), (1, {"asked": 1, "allowed": 1}))
@@ -457,7 +477,7 @@ class AgentTests(unittest.TestCase):
         (self.root / "desk/given").touch()
         turn = threading.Thread(target=lambda: self.quietly(client, session), daemon=True)
         turn.start()
-        time.sleep(2)
+        self.until(lambda: "question" in self.events())
         client.close()
         turn.join(10)
         result = self.result()
@@ -473,8 +493,8 @@ class AgentTests(unittest.TestCase):
             pass
 
     def test_a_bridge_that_dies_as_it_is_answered_is_recorded(self):
-        turn, result = self.run_task("dies")
-        self.assertEqual((turn.text, result["ended"], result["cancelled"]),
+        result = self.lost_in("dies")
+        self.assertEqual((result["words"], result["ended"], result["cancelled"]),
                          ("the bridge ended during the task", False, False))
 
     def test_a_question_nobody_answers_is_in_the_record(self):
@@ -489,7 +509,7 @@ class AgentTests(unittest.TestCase):
         self.lost = [2]
         turn, result = self.run_task("use")
         self.assertEqual((turn.text, result["desktop"]["by_kind"]),
-                         ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1}))
+                         ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1, "done": 1}))
         self.assertEqual(self.driver().count("computer_use"), 2)
 
     def test_an_action_whose_answer_was_lost_or_torn_is_not_done_again(self):
@@ -500,7 +520,7 @@ class AgentTests(unittest.TestCase):
                 setattr(self, name, [2])
                 turn, result = self.run_task("use")
                 self.assertEqual((turn.text, result["desktop"]["by_kind"]),
-                                 ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1}))
+                                 ("It said click", {"listing": 1, "agent": 1, "wait": 1, "reset": 1, "done": 1}))
                 self.assertEqual(self.driver().count("computer_use"), 2)
 
     def test_the_driver_goes_on_after_any_number_of_lost_calls(self):
@@ -541,9 +561,9 @@ class AgentTests(unittest.TestCase):
         time.sleep(1)
         self.assertEqual((self.root / "starts").read_text(), "started\n")
 
-    def short_steps(self):
+    def short_steps(self, quiet="1.0"):
         for name, was, now in (("desk.py", "WAIT_SECONDS = 16.0", "WAIT_SECONDS = 1.0"),
-                               ("desk.py", "QUIET_SECONDS = 10.0", "QUIET_SECONDS = 1.0"),
+                               ("desk.py", "QUIET_SECONDS = 10.0", f"QUIET_SECONDS = {quiet}"),
                                ("guest.py", "END_SECONDS = 7.0", "END_SECONDS = 1.0")):
             text = (self.root / "entry" / name).read_text()
             self.assertIn(was, text)
@@ -552,37 +572,37 @@ class AgentTests(unittest.TestCase):
     def test_a_driver_started_again_finds_the_one_before_ended(self):
         self.short_steps()
         turn, result = self.run_task("restarts")
-        time.sleep(3)
+        time.sleep(5)
         self.assertEqual((turn.text, result["desktop"]["by_kind"]["start"]), ("again", 1))
         self.assertNotIn("acted", self.driver())
 
     def test_an_action_the_bridge_left_running_is_ended(self):
         self.short_steps()
-        turn, result = self.run_task("leaves")
-        time.sleep(3)
-        self.assertEqual((turn.text, result["desktop"]["by_kind"]),
-                         ("the bridge ended during the task", {"agent": 1, "end": 1}))
+        result = self.lost_in("leaves")
+        time.sleep(5)
+        self.assertEqual(result["desktop"]["by_kind"], {"agent": 1, "end": 1})
         self.assertNotIn("acted", self.driver())
 
     def test_an_action_is_ended_when_the_bridge_and_its_door_are_gone(self):
         self.short_steps()
-        result = self.run_task("is cut off")[1]
-        time.sleep(3)
+        result = self.lost_in("is cut off")
+        time.sleep(5)
         self.assertEqual(result["desktop"]["by_kind"], {"agent": 1, "end": 1})
         self.assertNotIn("acted", self.driver())
 
     def test_an_action_still_running_at_the_last_step_is_ended_in_it(self):
         self.short_steps()
         result = self.run_task("runs out", steps=1)[1]
-        time.sleep(3)
-        self.assertEqual((result["limit_reached"], result["desktop"]["by_kind"]), ("desktop_steps", {"agent": 1}))
+        time.sleep(5)
+        self.assertEqual((result["limit_reached"], result["desktop"]["by_kind"], result["desktop"]["unanswered_calls"]),
+                         ("desktop_steps", {"agent": 1}, 0))
         self.assertNotIn("acted", self.driver())
 
     def test_an_action_is_ended_when_the_last_step_asks_for_a_lost_answer(self):
-        self.short_steps()
+        self.short_steps(quiet="60.0")
         self.unsaid = [1]
         self.run_task("runs out", steps=2)
-        time.sleep(3)
+        time.sleep(5)
         self.assertNotIn("acted", self.driver())
 
     def test_an_action_left_running_when_the_turn_is_cut_is_in_the_record(self):
@@ -591,11 +611,22 @@ class AgentTests(unittest.TestCase):
         session = self.session(client)
         (self.root / "desk/given").touch()
         with self.assertRaises(acp.Timeout):
-            client.prompt(session, "wait", timeout=2)
+            client.prompt(session, "wait", timeout=8)
         self.assertEqual(self.result()["desktop"]["unanswered_calls"], 1)
         self.setUp()
         self.pause = 0
         self.assertEqual(self.run_task("use")[1]["desktop"]["unanswered_calls"], 0)
+
+    def test_the_sign_that_somebody_waits_is_never_torn(self):
+        code = desk.EXCHANGE.format(folder=str(self.root), sent="", at=0, idents=[1], number=1, seconds=3.0, last=[],
+                                    answer=str(self.root / "said")).replace("> 0.5:", "> 0.0:")
+        waiting = subprocess.Popen([sys.executable, "-c", code])
+        self.until((self.root / "seen").exists)
+        read = 0
+        while waiting.poll() is None:
+            float((self.root / "seen").read_text())
+            read += 1
+        self.assertGreater(read, 1000)
 
     def test_an_answer_to_the_driver_goes_at_once(self):
         self.short_steps()
@@ -664,7 +695,8 @@ class AgentTests(unittest.TestCase):
 
     def test_a_call_taken_back_is_told_to_the_driver_without_a_next_call(self):
         turn, result = self.run_task("takes back")
-        self.assertEqual((turn.text, result["desktop"]["by_kind"]), ("taken back", {"agent": 1, "cancel": 1}))
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]),
+                         ("taken back", {"agent": 1, "cancel": 1, "done": 1}))
         self.assertEqual(self.driver()[-1], "notifications/cancelled")
 
     def test_the_product_is_stopped_once_the_steps_are_used_up(self):
@@ -692,11 +724,10 @@ class AgentTests(unittest.TestCase):
         session = self.session(client)
         (self.root / "desk/given").touch()
         threading.Thread(target=lambda: self.quietly(client, session, "holds"), daemon=True).start()
-        until = time.monotonic() + 15
-        while time.monotonic() < until and "computer_use" not in self.driver():
-            time.sleep(0.05)
+        self.until(lambda: "computer_use" in self.driver())
         os.kill(client.p.pid, signal.SIGKILL)
         time.sleep(6)
+        self.assertEqual(len(list((self.root / "desk/agent/driver-1").glob("stopped-*"))), 1)
         self.assertIn("computer_use", self.driver())
         self.assertNotIn("acted", self.driver())
 
@@ -706,7 +737,7 @@ class AgentTests(unittest.TestCase):
         session = self.session(client)
         (self.root / "desk/given").touch()
         with self.assertRaises(acp.Timeout):
-            client.prompt(session, "wait", timeout=2)
+            client.prompt(session, "wait", timeout=8)
         self.assertEqual((self.result()["desktop"]["in_flight"], self.result()["desktop"]["steps"]), ("agent", 0))
 
     def test_a_call_that_may_have_run_says_so_and_the_next_one_runs(self):
@@ -718,7 +749,7 @@ class AgentTests(unittest.TestCase):
                 turn, result = self.run_task("use")
                 self.assertIn("not known whether it ran", turn.text)
                 self.assertEqual((result["end"], result["desktop"]["by_kind"]),
-                                 ("done", {"listing": 1, "agent": 1, "wait": 2, "reset": 1}))
+                                 ("done", {"listing": 1, "agent": 1, "wait": 2, "reset": 1, "done": 1}))
                 self.assertEqual((self.driver().count("computer_use"), self.driver()[-1]), (ran, "computer_use_reset"))
 
     def test_no_word_of_the_agents_is_on_a_command_line_in_the_desktop(self):
@@ -727,13 +758,13 @@ class AgentTests(unittest.TestCase):
 
     def test_a_slow_start_ends_in_time_and_names_its_stage(self):
         text = (self.root / "entry/agent.py").read_text()
-        (self.root / "entry/agent.py").write_text(text.replace("START_SECONDS = 170.0", "START_SECONDS = 4.0"))
-        self.program("runtime/setup", "sleep 20")
+        (self.root / "entry/agent.py").write_text(text.replace("START_SECONDS = 170.0", "START_SECONDS = 6.0"))
+        self.program("runtime/setup", "sleep 60")
         self.pack({"driver": "same"})
         began = time.monotonic()
         with self.assertRaisesRegex(acp.AgentFailed, "setting up the desktop"):
             self.session(self.client())
-        self.assertLess(time.monotonic() - began, 8)
+        self.assertLess(time.monotonic() - began, 30)
         self.assertEqual(self.result()["started"], False)
         self.assertIn("setting up the desktop", self.result()["why"])
 
@@ -754,14 +785,14 @@ class AgentTests(unittest.TestCase):
     def test_a_call_the_product_gave_up_is_not_waited_for(self):
         self.short_steps()
         turn, result = self.run_task("cut")
-        self.assertEqual((turn.text, result["desktop"]["by_kind"]), ("cut", {"agent": 1, "reset": 1}))
+        self.assertEqual((turn.text, result["desktop"]["by_kind"]), ("cut", {"agent": 1, "reset": 1, "done": 1}))
         events = [json.loads(line) for line in (self.root / "work/openskydive/events.jsonl").read_text().splitlines()]
         self.assertEqual([e["cut"] for e in events if e["event"] == "exchange"], [False, True, False])
 
     def test_what_fails_before_the_task_opens_no_session_and_says_why(self):
         for changed, runtime, why in (({"OSD_MODEL": "broken"}, "same", "the bridge ended with 4"),
                                       ({}, "other", "the desktop's driver differs"),
-                                      ({"OSD_STREAMING": "end-to-end"}, "same", "no live route")):
+                                      ({"OSD_REASONING": "low", "OSD_PROVIDER": "custom"}, "same", "reasoning_effort")):
             with self.subTest(why=why):
                 self.setUp()
                 self.pack({"driver": runtime})

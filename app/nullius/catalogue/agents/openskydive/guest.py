@@ -77,7 +77,7 @@ if sys.argv[1] == "--end":
     sys.exit()
 
 folder, quiet, command = sys.argv[1], float(sys.argv[2]), sys.argv[3:]
-asked, looked = {}, time.monotonic()
+asked, looked, stopped = {}, time.monotonic(), 0
 with open(os.path.join(folder, "server.err"), "ab") as errors:
     server = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
                               cwd=os.path.expanduser("~"), env=environment())
@@ -123,8 +123,9 @@ try:
             server.wait()
             break
         if asked and time.monotonic() - looked > quiet and time.monotonic() - last_seen() > quiet:
-            kill(workers(os.getpgrp())[1])
-            looked = time.monotonic()
+            groups, looked, stopped = workers(os.getpgrp())[1], time.monotonic(), stopped + 1
+            open(os.path.join(folder, f"stopped-{stopped}"), "w").close()
+            kill(groups)
         path = os.path.join(folder, f"in-{number}")
         if not os.path.exists(path):
             later = [int(name[3:]) for name in os.listdir(folder) if name.startswith("in-") and int(name[3:]) > number]

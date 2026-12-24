@@ -66,8 +66,9 @@ _end, _lines, _found, _over, _seen = _t.monotonic() + {seconds!r}, [], [], False
 while True:
     if _t.monotonic() - _seen > 0.5:
         _seen = _t.monotonic()
-        with open(_d + '/seen', 'w') as _f:
+        with open(_d + '/seen.part', 'w') as _f:
             _f.write(repr(_seen))
+        _o.replace(_d + '/seen.part', _d + '/seen')
     _over = _o.path.exists(_d + '/ended')
     if _o.path.exists(_d + '/out'):
         with open(_d + '/out', 'rb') as _f:
@@ -90,7 +91,8 @@ _closed = bool({last!r}) and not any(_i in _ids for _i in _found)
 if _closed:
     _s.run({last!r}, stdin=_s.DEVNULL, stdout=_s.DEVNULL, stderr=_s.DEVNULL, timeout=30)
 with open({answer!r} + '.part', 'w') as _f:
-    _j.dump({{'lines': _lines, 'at': _at, 'answered': _found, 'closed': _closed, 'over': _over}}, _f)
+    _j.dump({{'lines': _lines, 'at': _at, 'answered': _found, 'closed': _closed,
+              'stopped': sum(_n.startswith('stopped-') for _n in _o.listdir(_d)), 'over': _over}}, _f)
 _o.replace({answer!r} + '.part', {answer!r})
 """
 
@@ -108,6 +110,7 @@ class Desk:
         self.steps, self.kinds, self.slowest, self.in_flight = 0, {}, 0.0, None
         self.rooms = self.answers = 0
         self.spent, self.refused, self.loose = lambda: None, False, set()
+        self.stopped = 0
         self.lock = threading.Lock()
         self.variables = {"DISPLAY": ":0"}
 
@@ -122,6 +125,10 @@ class Desk:
                 except PortError as error:
                     if "the task has been given" not in str(error):
                         raise
+            if self.left == 0:
+                self.refused = True
+                self.spent()
+                raise PortError("the steps are used up")
             self.in_flight = kind
             try:
                 said = self.port.call("step", {"actions": [code], "files": [path]})
@@ -139,6 +146,10 @@ class Desk:
             self.slowest = max(self.slowest, took)
             self.note("step", kind=kind, seconds=took, steps_left=self.left)
             return self._file(said, path)
+
+    def finish(self, words):
+        with self.lock:
+            self._counted("done", self.port.call("done", {"message": words}).get("steps_left", self.left))
 
     def _counted(self, kind, left):
         self.steps, self.left = self.steps + 1, left
@@ -243,9 +254,8 @@ class Desk:
                 closed.set()
 
         threading.Thread(target=read, daemon=True).start()
-        waiting, calls, urgent, tools, at, number = [], {}, False, None, 0, 0
-        loose = self.loose
-        loose.clear()
+        waiting, calls, urgent, tools, at, number, stopped = [], {}, False, None, 0, 0, 0
+        self.loose = loose = set()
 
         def over(ident, cut):
             kind, began, method = calls.pop(ident)
@@ -294,7 +304,8 @@ class Desk:
                         for cut in list(calls):
                             over(cut, True)
                     calls[ident] = (step, time.monotonic(), method)
-                    loose.add(ident)
+                    if step not in ("reset", "protocol"):
+                        loose.add(ident)
             number += bool(waiting)
             sent, urgent = "".join(waiting), False
             waiting.clear()
@@ -311,6 +322,10 @@ class Desk:
                     over(ident, False)
                 continue
             at = said["at"]
+            if said["stopped"] > stopped:
+                self.stopped += said["stopped"] - stopped
+                stopped = said["stopped"]
+                self.note("action_stopped", why="no exchange had asked for its answer")
             if said["closed"]:
                 loose.clear()
             tell("".join(said["lines"]))
