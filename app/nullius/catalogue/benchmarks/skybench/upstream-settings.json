@@ -1,0 +1,51 @@
+[
+  {
+    "entry": "skybench.py run",
+    "setting": "--challenge / --seed",
+    "values": "challenge and integer",
+    "default": "job-application / random",
+    "nullius": "fixed:platform splits - each unit identifies a challenge and seed"
+  },
+  {
+    "entry": "skybench.py run",
+    "setting": "--limit",
+    "values": "seconds",
+    "default": "600",
+    "nullius": "fixed:600 - challenge limit"
+  },
+  {
+    "entry": "skybench.py run",
+    "setting": "--cmd / --setup / --agent / --agent-version / --model",
+    "values": "command or agent settings",
+    "default": "manual",
+    "nullius": "not offered - Nullius starts the selected agent"
+  },
+  {
+    "entry": "skybench.py run",
+    "setting": "--browser / --no-open",
+    "values": "browser",
+    "default": "system",
+    "nullius": "fixed:Safari - Mac study"
+  },
+  {
+    "entry": "skybench.py run",
+    "setting": "--where / --billing / --helped / --video / --out",
+    "values": "run metadata",
+    "default": "local results",
+    "nullius": "not offered - Nullius records each trial"
+  },
+  {
+    "entry": "skybench.py run",
+    "setting": "cloud/run.sh steps",
+    "values": "positive integer",
+    "default": "200",
+    "nullius": "not offered - Linux unavailable"
+  },
+  {
+    "entry": "skybench.py run",
+    "setting": "cloud/app.py battle",
+    "values": "agents, models, seeds, each, challenge, pairs, small",
+    "default": "Modal",
+    "nullius": "not offered - local Mac only"
+  }
+]
