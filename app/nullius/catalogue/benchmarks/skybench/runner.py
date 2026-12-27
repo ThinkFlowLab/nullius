@@ -21,7 +21,7 @@ def image(log: Path) -> str:
     files = [Path(desktop.HERE) / name for name in ("session.py", "desktop-requirements.txt")]
     files.extend([HERE / "page.py", upstream / "skybench.py", upstream / "bench.js", upstream / "cloud/browser.sh"])
     with tempfile.TemporaryDirectory() as folder:
-        for path in [*files, HERE / "desktop.Dockerfile"]:
+        for path in [*files, HERE / "env/desktop.Dockerfile"]:
             shutil.copyfile(path, Path(folder) / path.name)
         env = dict(base=desktop.BASE, dockerfile="desktop.Dockerfile", files=[p.name for p in files])
         return container.env_image(dict(key="skybench", _here=folder, environments={"desktop": env}), "desktop", str(log))
