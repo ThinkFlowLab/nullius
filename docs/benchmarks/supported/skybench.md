@@ -2,7 +2,7 @@
 
 # SkyBench
 
-Read a fictional CV or booking request in Chromium and save a draft. SkyBench checks each field.
+Read a fictional CV in Safari and save a draft. SkyBench checks each field.
 
 <table>
 <tbody>
@@ -10,20 +10,21 @@ Read a fictional CV or booking request in Chromium and save a draft. SkyBench ch
 <tr><th>Category</th><td>Computer use</td></tr>
 <tr><th>Origin</th><td><a href="https://0xtigerclaw.github.io/skybench/readme.html">Official</a></td></tr>
 <tr><th>Runs on</th><td>Nullius</td></tr>
-<tr><th>Tasks</th><td>13</td></tr>
+<tr><th>Tasks</th><td>16</td></tr>
 <tr><th>Paper</th><td><a href="https://0xtigerclaw.github.io/skybench/readme.html">SkyBench: Full report and methodology</a>, GitHub Pages · 2026</td></tr>
-<tr><th>Needs</th><td><code>agent.<wbr>computer/<wbr>v1</code></td></tr>
+<tr><th>Needs</th><td>nothing</td></tr>
 </tbody></table>
 
 ## Datasets
 
 | Dataset | Key | Tasks | From | Verifier |
 |---|---|---|---|---|
-| Job Application practice | `practice` | 1 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
-| Job Application | `applications` | 5 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
-| Jump Desk practice | `jump-practice` | 1 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
-| Jump Desk | `bookings` | 5 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
-| Planted Line | `planted` | 1 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
+| Mac practice | `practice` | 1 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
+| Mac job applications | `mac-applications` | 3 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
+| Job Application (Linux unavailable) | `applications` | 5 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
+| Jump Desk practice (Linux unavailable) | `jump-practice` | 1 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
+| Jump Desk (Linux unavailable) | `bookings` | 5 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
+| Planted Line (Linux unavailable) | `planted` | 1 | GitHub [0xtigerclaw/skybench](https://github.com/0xtigerclaw/skybench/tree/9a0a27cf4cc5c65a6203036c614753c4d52b8614) | SkyBench grade and score |
 
 ## On the standard
 
@@ -36,17 +37,17 @@ Read a fictional CV or booking request in Chromium and save a draft. SkyBench ch
 
 | Version | Setups as published, whose model | Options |
 |---|---|---|
-| `skybench` | none | none |
+| `skybench` | openSkydive for macOS · Any of your choice | none |
 
 ## Good to know
 
-- Seed 1 is practice. Compare each challenge separately.
-- Each trial uses a disposable Linux desktop with Chromium at 1440 × 900. Docker or Podman is required.
+- Use a dedicated Mac login with Safari and openSkydive 0.3.3. Run one form at a time on the local backend.
+- Allow Accessibility and Screen Recording for Jiuwen CUA. Close private tabs. The agent can inspect Safari and send observations to the model.
 
 ## Nullius limitations
 
-- The computer port counts each acting call as one step. The clock starts after agent preparation.
-- The Linux tasks run locally. Modal runs, upstream agent launchers and manual Mac submissions are excluded.
+- Linux is unavailable. The Mac study uses seeds 2, 4 and 5. Seed 1 is practice.
+- Nullius starts a temporary openSkydive profile. Quit openSkydive before running.
 
 ## Cite
 

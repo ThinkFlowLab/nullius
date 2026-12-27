@@ -1,16 +1,17 @@
-import atexit
 import importlib.util
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
 from nullius.standard.protocols.jsonl import serve
 
-runner = importlib.import_module("runner" if not __package__ else ".runner", __package__)
+native = importlib.import_module("native" if not __package__ else ".native", __package__)
 
-SPLITS = {"practice": ("job-application", [1]), "applications": ("job-application", range(101, 106)),
+SPLITS = {"mac-applications": ("job-application", [2, 4, 5]),
+          "practice": ("job-application", [1]), "applications": ("job-application", range(101, 106)),
           "jump-practice": ("jump-desk", [1]), "bookings": ("jump-desk", range(201, 206)),
           "planted": ("planted-line", [301])}
 
@@ -60,53 +61,27 @@ def task(unit: str) -> Task:
     return Task(bench, info, data, expected, page, digest, planted)
 
 
-class Driver:
-    def __init__(self) -> None:
-        self.active = {}
+def setup(unit: str, **_: object) -> dict:
+    return {"prompt": task(unit).info["prompt"]}
 
-    def setup(self, unit: str, dir: str, **options: object) -> dict:
-        t = task(unit)
-        result = {"prompt": t.info["prompt"]}
-        if options.get("participant") == "agent":
-            session = runner.Session(Path(dir).resolve().parent)
-            try:
-                result.update(session.start(t.data, t.page, t.info["limit_seconds"]))
-            except BaseException:
-                session.close()
-                raise
-            self.active[unit] = session
-        return result
 
-    def given(self, unit: str, **_: object) -> dict:
-        self.active[unit].begin()
-        return {}
+def oracle(unit: str, **_: object) -> dict:
+    return {"answer": task(unit).reference()}
 
-    def oracle(self, unit: str, **_: object) -> dict:
-        return {"answer": task(unit).reference()}
 
-    def score(self, unit: str, answer: str, **_: object) -> dict:
-        try:
-            if unit in self.active:
-                record = self.active[unit].result()
-            else:
-                record = {"answer": json.loads(answer) if answer else None}
-            return task(unit).grade(record)
-        finally:
-            self.end(unit)
+def answer(unit: str, model: str, base_url: str, key: str, **_: object) -> dict:
+    if unit not in units("practice")["units"] + units("mac-applications")["units"]:
+        raise RuntimeError("Linux execution is disabled")
+    if sys.platform != "darwin":
+        raise RuntimeError("Use the local backend on macOS")
+    record = native.run(task(unit), model, base_url, key)
+    return {"answer": json.dumps({"draft": record})}
 
-    def end(self, unit: str, **_: object) -> dict:
-        if unit in self.active:
-            self.active.pop(unit).close()
-        return {}
 
-    def close(self) -> None:
-        for unit in list(self.active):
-            self.end(unit)
+def score(unit: str, answer: str, **_: object) -> dict:
+    value = json.loads(answer) if answer else {}
+    return task(unit).grade(value.get("draft", {"answer": value or None}))
 
 
 if __name__ == "__main__":
-
-    driver = Driver()
-    atexit.register(driver.close)
-    serve({"units": units, "setup": driver.setup, "task_given": driver.given,
-           "oracle": driver.oracle, "score": driver.score, "end": driver.end})
+    serve({"units": units, "setup": setup, "answer": answer, "oracle": oracle, "score": score})

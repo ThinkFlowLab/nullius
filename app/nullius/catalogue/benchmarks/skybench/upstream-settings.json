@@ -4,7 +4,7 @@
     "setting": "--challenge / --seed",
     "values": "challenge and integer",
     "default": "job-application / random",
-    "nullius": "fixed:Linux splits - each unit identifies a challenge and seed"
+    "nullius": "fixed:platform splits - each unit identifies a challenge and seed"
   },
   {
     "entry": "skybench.py run",
@@ -25,7 +25,7 @@
     "setting": "--browser / --no-open",
     "values": "browser",
     "default": "system",
-    "nullius": "fixed:Chromium - Linux protocol"
+    "nullius": "fixed:Safari - Mac study"
   },
   {
     "entry": "skybench.py run",
@@ -39,13 +39,13 @@
     "setting": "cloud/run.sh steps",
     "values": "positive integer",
     "default": "200",
-    "nullius": "fixed:200 - Linux protocol"
+    "nullius": "not offered - Linux unavailable"
   },
   {
     "entry": "skybench.py run",
     "setting": "cloud/app.py battle",
     "values": "agents, models, seeds, each, challenge, pairs, small",
     "default": "Modal",
-    "nullius": "not offered - use the Nullius computer port"
+    "nullius": "not offered - local Mac only"
   }
 ]
