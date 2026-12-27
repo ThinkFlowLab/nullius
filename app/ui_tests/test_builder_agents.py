@@ -98,7 +98,11 @@ class AgentGrid(unittest.TestCase):
                     with self.subTest(b["ref"]):
                         self.assertIn(b["procedure"], cards["original"])
                         # The default stays visible when an agent search or filter has no matches.
-                        self.assertLess(html.index('data-pick="original"'), html.index('id="nb-agents"'))
+                        if b["needs"]:
+                            self.assertLess(html.index('data-pick="original"'), html.index('id="nb-agents"'))
+                        else:
+                            self.assertEqual(list(cards), ["original"])
+                            self.assertNotIn('id="nb-agents"', html)
                 else:
                     self.assertNotIn("original", cards)
 
