@@ -1,4 +1,4 @@
-"""Run one Safari form through the installed app's local MCP connection."""
+"""Run one SkyBench form through the installed app's local MCP connection."""
 from __future__ import annotations
 
 import asyncio
@@ -11,7 +11,8 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager, contextmanager
 from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
@@ -102,7 +103,13 @@ async def operate(control: object, trial: Task, form: object) -> dict:
             await control.close()
 
 
-def play(trial: Task, location: Path) -> dict:
+@contextmanager
+def safari(url: str) -> Iterator[None]:
+    subprocess.run(["/usr/bin/open", "-a", "Safari", url], check=True, timeout=10)
+    yield
+
+
+def play(trial: Task, location: Path, open_page: Callable[[str], AbstractContextManager[None]]) -> dict:
     link = import_module("openskydive_bridge.app_link")
     remote = import_module("openskydive_bridge.remote_control")
     control = remote.RemoteControl(lambda: link.AppLink.open(link.read_endpoint(location)))
@@ -111,10 +118,10 @@ def play(trial: Task, location: Path) -> dict:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{server.server_port}/{form.token}/"
-            subprocess.run(["/usr/bin/open", "-a", "Safari", url], check=True, timeout=10)
-            if not form.loaded.wait(45):
-                raise TimeoutError("Safari did not load SkyBench")
-            return asyncio.run(operate(control, trial, form))
+            with open_page(url):
+                if not form.loaded.wait(45):
+                    raise TimeoutError("Browser did not load SkyBench")
+                return asyncio.run(operate(control, trial, form))
         finally:
             server.shutdown()
 
@@ -143,4 +150,4 @@ def run(trial: Task, model: str, url: str, key: str) -> dict:
 if __name__ == "__main__":
     data, page, info = json.load(sys.stdin)
     trial = SimpleNamespace(bench=import_module("skybench"), data=data, page=page, info=info)
-    print(json.dumps(play(trial, Path(sys.argv[1]))))
+    print(json.dumps(play(trial, Path(sys.argv[1]), safari)))
