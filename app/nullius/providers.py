@@ -48,8 +48,8 @@ PROTOCOLS = {
 # endpoints. A preset's endpoints are also the protocols it serves.
 PRESETS = {
     "openrouter": {"name": "OpenRouter", "base": "https://openrouter.ai/api/v1", "key": "OPENROUTER_API_KEY",
-                   "endpoints": {"chat": "/chat/completions", "responses": "/responses", "systemone": "/systemone",
-                                 "decisions": "https://openrouter.ai/api/alpha/decisions"}},
+                   "endpoints": {"chat": "/chat/completions", "responses": "/responses", "messages": "/messages",
+                                 "systemone": "/systemone", "decisions": "https://openrouter.ai/api/alpha/decisions"}},
     "openai": {"name": "OpenAI", "base": "https://api.openai.com/v1", "key": "OPENAI_API_KEY",
                "endpoints": {"chat": "/chat/completions", "responses": "/responses", "openai-decisions": "/decisions"}},
     "anthropic": {"name": "Anthropic", "base": "https://api.anthropic.com/v1", "key": "ANTHROPIC_API_KEY",
@@ -206,12 +206,19 @@ def protocol_for(choice: str, apis, env=None) -> str:
     return next((a for a in apis if serves(rec, a)), next((a for a in apis if serves(rec, a) is not False), apis[0]))
 
 
-def auth(protocol: str, key: str) -> dict:
-    """The headers that carry ``key`` in ``protocol``: a bearer header, Anthropic's ``x-api-key`` or Google's
-    ``x-goog-api-key``."""
-    if PROTOCOLS[protocol]["auth"] == "x-goog-api-key":
+def key_header(provider: str, protocol: str) -> str:
+    """OpenRouter takes its bearer key even on Anthropic's Messages endpoint."""
+    if provider == "openrouter" and protocol == "messages":
+        return "authorization"
+    return PROTOCOLS[protocol]["auth"]
+
+
+def auth(protocol: str, key: str, *, provider: str = "") -> dict:
+    """The headers that carry the provider's key for this protocol."""
+    header = key_header(provider, protocol)
+    if header == "x-goog-api-key":
         return {"x-goog-api-key": key}
-    if PROTOCOLS[protocol]["auth"] == "x-api-key":
+    if header == "x-api-key":
         from nullius.standard.calls.relay import ANTHROPIC_VERSION
         return {"x-api-key": key, "anthropic-version": ANTHROPIC_VERSION}
     return {"Authorization": "Bearer " + key} if key else {}
@@ -362,7 +369,7 @@ def _where(provider: str, endpoint: str, env) -> tuple:
     if parsed.scheme not in ("http", "https") or not parsed.netloc or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("The provider endpoint must be an HTTP or HTTPS base URL.")
     native = next((p for p in ("messages", "gemini") if serves(rec, p) and not serves(rec, "chat")), "chat")
-    return base.rstrip("/"), key, auth(native, key)
+    return base.rstrip("/"), key, auth(native, key, provider=provider)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

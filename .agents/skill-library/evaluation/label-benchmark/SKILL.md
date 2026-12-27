@@ -1,6 +1,6 @@
 ---
 name: label-benchmark
-description: Propose a benchmark's Leaderboard labels - which capabilities and domains each dataset and task counts for - as a labels.json for a person to accept. Use it after importing a benchmark, when a benchmark gets a new version, or when the user asks to label, tag or classify its tasks for the Leaderboard, or to review or update its labels. Never runs the benchmark.
+description: Propose a benchmark's Leaderboard labels - which capabilities and domains each dataset and task counts for - as a labels.json for a person to accept. Use it after importing a benchmark or a new version, or to label, tag, classify, review or update its tasks' Leaderboard labels. Never runs the benchmark.
 ---
 A contribution to the bundled catalogue needs a checkout of the Nullius repository, `REPO` below.
 
@@ -51,18 +51,13 @@ PY -c 'from nullius.catalogue import catalog; print(catalog.writable_dir("KEY"))
 
 ## The terms come first
 
-Before any task text, read at the pinned commit and where the data is hosted: the code's and the data's licences
-(`LICENSE*`, the README, the dataset card), a gate (terms or a form before the download), and a request against
-resharing or training on the data (a canary line in the README, the card or the data files). Data kept in the code
-repository with no card: each `LICENSE*` and README from the root down to the data's folder; a code licence silent on
-the data is reported as that. Put each in the report, quoted, with its place, or `none found` with those searched.
-Read the terms before the first `units` listing: it writes task text. A canary or a request against training alone is
-reported and changes nothing below: task ids and labels are not the data.
+Before any task text, run `/check-terms` on the source entry (the first command's folder; for a contribution, `ENTRY`
+with its `NULLIUS_CATALOGUE`) and stop on `differs` until the user applies or rejects its diff. Read the terms before the first `units` listing: it writes task text. A canary or a request against training
+alone changes nothing below: task ids and labels are not the data.
 
-Gated data, data its authors ask not to reshare, or records about real people (patients, clients): propose
-`units.redistribute: false` in the benchmark's definition, as a ```diff block for the user. Where the upstream
-repository itself publishes every task id (task files or folders, an id list, tracked at the pinned commit, not a
-gated download), propose `units.public_ids` in the same diff: the path where it does.
+Under `units.redistribute: false`, proposed or set, where the upstream repository itself publishes every task id (task
+files or folders, an id list, tracked at the pinned commit, not a gated download), propose `units.public_ids` as a
+```diff block for the user: the path where it does.
 
 - With `public_ids`: both steps run and `labels.json` may name tasks, but a state holds only what the upstream
   publishes openly: what its repository tracks at the pinned commit, or a file its README links that downloads with
@@ -253,7 +248,7 @@ PY -c 'import json; from nullius.standard.contract import definitions as d; from
 
 Then report in a few lines, in `WORK/report.md` and to the user:
 
-- the terms read, `units.redistribute` and `units.public_ids` as proposed, and `public_ids.py`'s counts; calls and
+- `/check-terms`' report, `units.public_ids` as proposed, and `public_ids.py`'s counts; calls and
   cost, every run counted;
 - per rule: the step or statement that gave it, and for step 2 the models and how many pairs agreed;
 - per axis: tasks labelled, disagreements left unlabelled, conflicts with a rule kept; the option values left out;

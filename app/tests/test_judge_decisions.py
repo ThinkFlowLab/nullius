@@ -86,8 +86,10 @@ class Protocols(unittest.TestCase):
         self.assertEqual(llm(both), ("chat", "https://gw.example/v1/custom/chat"))                 # unset: chat before messages
         self.assertEqual(llm(dict(both, LLM_JUDGE_PROTOCOL="messages")), ("messages", "https://gw.example/v1/custom/messages"))
         self.assertEqual(client.llm_providers(both)["custom:GW"]["listed"], ["chat", "messages"])
-        self.assertEqual(llm({"OPENROUTER_API_KEY": "k", "LLM_JUDGE_MODEL": "m", "LLM_JUDGE_PROTOCOL": "messages"}),
-                         ("chat", "https://openrouter.ai/api/v1/chat/completions"))                                 # not served: automatic
+        self.assertEqual(llm(router), ("chat", "https://openrouter.ai/api/v1/chat/completions"))
+        self.assertEqual(llm(dict(router, LLM_JUDGE_PROTOCOL="messages")), ("messages", "https://openrouter.ai/api/v1/messages"))
+        self.assertEqual(llm({"OPENAI_API_KEY": "k", "LLM_JUDGE_PROVIDER": "openai", "LLM_JUDGE_PROTOCOL": "messages"}),
+                         ("chat", "https://api.openai.com/v1/chat/completions"))  # not served: automatic
         for name, spoken in (("LLM_JUDGE_PROTOCOL", client.LLM_PROTOCOLS), ("DECISION_PROTOCOL", client.DECISION_PROTOCOLS)):
             var = settings.BY_NAME[name]
             self.assertEqual([p for p in client.providers.PROTOCOLS if var.validate(p) is None], list(spoken))   # what that judge speaks, no more
@@ -287,6 +289,13 @@ class OpenAIDecisions(unittest.TestCase):
 
 
 class LLMJudgeOnMessages(unittest.TestCase):
+    def test_openrouter_takes_a_bearer_key_for_messages(self):
+        env = {"OPENROUTER_API_KEY": "fixture-key", "LLM_JUDGE_PROTOCOL": "messages", "LLM_JUDGE_MODEL": "vendor/m"}
+        post, sent = fake(200, {"content": [{"type": "text", "text": '{"answers": {}}'}]})
+        client.ask("state", IDS, client.llm_judge(env), post=post)
+        self.assertEqual(sent[0]["auth"], {"Authorization": "Bearer fixture-key"})
+        self.assertIn("system", sent[0]["body"])
+
     def test_anthropic_is_asked_in_its_own_format_with_its_own_headers(self):
         env = {"ANTHROPIC_API_KEY": "sk-ant-1", "LLM_JUDGE_PROVIDER": "anthropic", "LLM_JUDGE_MODEL": "claude-x"}
         j = client.llm_judge(env)

@@ -181,6 +181,7 @@ def _check(kind: str, key: str):
     backend = definitions.names.backend(request.form.get("backend", "local"))
     stamp = time.strftime(conform.STAMP)
     got = standard_recipe.conformance(kind, f"{key}@{version}" if version else key, model=request.form.get("model", "").strip(), provider=provider,
+                                      served_by=request.form.get("served_by", ""),
                                       unsandboxed=request.form.get("unsandboxed") == "yes", stamp=stamp, backend=backend, way=way)
     problem = " ".join(got["errors"]) or execute.provider_problem(provider, endpoint)
     if not problem and backend == "container":

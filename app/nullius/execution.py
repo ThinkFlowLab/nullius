@@ -2837,6 +2837,16 @@ def _deletable(name: str, root: Optional[str]) -> tuple:
     return path, rec, ex
 
 
+def refused_roots(names: List[str], root: Optional[str], holding: Callable) -> None:
+    """ValueError when a workspace that holds one of the runs *names* has roots that are not all paths:
+    they could not be written without the run's, so ``deletion`` refuses. ``holding``: a run folder's
+    ``workspace.holding``."""
+    for n in dict.fromkeys(names):
+        for ws, _ in holding(run_folder(n, root)):
+            if not workspace.path_list(ws.roots):
+                raise ValueError(f"{n} is in workspace {ws.name}, whose roots are not all paths: repair its workspace.json")
+
+
 def deletable(names: List[str], root: Optional[str] = None) -> None:
     """Raise as ``deletion`` would for the runs *names*, without working out what goes."""
     for n in dict.fromkeys(names):
@@ -2967,10 +2977,7 @@ def deletion(names: List[str], home: str, root: Optional[str] = None, holding: O
         if path not in memo:
             memo[path] = holding(path)
         return memo[path]
-    for n in dict.fromkeys(names):           # every run first: a refusal writes nothing
-        for ws, _ in held(run_folder(n, root)):
-            if not workspace.path_list(ws.roots):    # its roots could not be written without the run's: nothing goes
-                raise ValueError(f"{n} is in workspace {ws.name}, whose roots are not all paths: repair its workspace.json")
+    refused_roots(names, root, held)         # every run first: a refusal writes nothing
     ends = run_ends()
     runs = [_run_deletion(n, home, root, held, ends, final) for n in dict.fromkeys(names)]
     copies: Dict[str, int] = {}

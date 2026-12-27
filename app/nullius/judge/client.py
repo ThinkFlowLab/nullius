@@ -529,8 +529,9 @@ def ask_chat(state: str, ids, judge: Judge, truncated: bool = False, post: Optio
     post = post or http_post
     status, data = 0, {}
     started = time.monotonic()
+    headers = providers.auth("messages", judge.key, provider=judge.provider) if messages else None
     for attempt in range(retries + 1):
-        status, data = post(judge.url, body, judge.key, auth=providers.auth("messages", judge.key)) if messages else post(judge.url, body, judge.key)
+        status, data = post(judge.url, body, judge.key, auth=headers) if messages else post(judge.url, body, judge.key)
         if status in (429, 502, 503, 529) and attempt < retries:
             sleep(backoff(attempt, data))
             continue

@@ -171,7 +171,12 @@ prints the writable folder under the active user catalogue. Work there, then:
   MCP server on the machine"). A project with a lock file installs at its
   pins: `driver.install.locked`. Say in `score.says` and the entry's limitations whatever
   differs from the paper. `score` replies `{reward, detail}`, plus `passed`
-  for a pass/fail benchmark;
+  for a pass/fail benchmark. The upstream's official grading model is
+  `score.judge`; its route reaches `score`, and `turn` or `answer` where the
+  upstream grades as it runs: point that model's client at it there and return
+  the verdict from `score`, never grading twice. If the upstream has not
+  graded the unit yet, its grading script runs from `score`, once per unit. A
+  grader with no model needs no judge;
 - every dataset the upstream publishes for evaluation, each a dataset here
   (its default task set where it has splits; a domain or split loaded by the
   upstream's own loader is a dataset with no file); what is left out - a
@@ -195,9 +200,10 @@ prints the writable folder under the active user catalogue. Work there, then:
     pipeline with another model is the `model` setup; a pipeline the paper
     measures as a memory or retriever is also offered as a reference Module,
     so other Modules compare with it. Models the upstream's code asks
-    besides the answerer (an extraction or summary model) are the original's
-    `side_models`, sent as the provider names them (`served_as`), never as
-    the reader;
+    in the answerer's pipeline (an extraction or summary model; never a
+    grader, `score.judge`, nor the `simulator` every agent meets) are the
+    original's `side_models`, sent as the provider names them (`served_as`),
+    never as the reader;
   - **a choice a run makes that changes what is measured** (a search, a
     retriever, a top-k, a reading method, a mode, a batch, a model list) is a
     benchmark option (`options` in `standard.json`: `values`, `default`, the
@@ -251,8 +257,8 @@ prints the writable folder under the active user catalogue. Work there, then:
   `"provider": "huggingface"` (a `value` to the driver, set in Settings → Data
   providers), other credentials are set in Settings → Custom keys
   (`docs/standard.md`, "Per-task environments");
-- data that may not be redistributed (a gated dataset):
-  `units.redistribute: false`, so `cli prove` records no unit id;
+- the data's terms: run `/check-terms` and apply its diff with the user's yes
+  (`units.redistribute: false` makes `cli prove` record no unit id);
 - tasks that are containers (each its own Dockerfile and `FROM`, the task
   the container's state): one environment with `"image": "own"`; `setup`
   names the unit's `image` (`build`, a folder of the upstream, or `pull` by
@@ -281,7 +287,8 @@ prints the writable folder under the active user catalogue. Work there, then:
   the scratchpad, diff it against the pinned upstream (`git diff
   <tested>..<fork commit> --stat`, then what changed in the code the driver
   calls) and say what the fork changes; hash each dataset again (its own
-  `datasets` when they differ); run `cli check` and `cli prove KEY@NAME`. Keep the published version pinned to upstream behavior;
+  `datasets` when they differ); under `units.share_changes: false`, run `/check-terms` again: the fork needs its
+  `upstream.data_unchanged: true`, else it is refused and stays local; run `cli check` and `cli prove KEY@NAME`. Keep the published version pinned to upstream behavior;
 - add `benchmark.json` with `standard` in `harness` (copy a standard
   benchmark's entry for the fields `catalog.validate` requires: `category`,
   `origin`, `citation`, the nested dataset). A benchmark's files name no other

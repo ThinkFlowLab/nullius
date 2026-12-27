@@ -9,6 +9,7 @@ import io
 import json
 import os
 import subprocess
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -215,6 +216,21 @@ class Write(Catalogue):
         self.assertEqual(definitions.problems(dict(raw, _here=os.path.dirname(self.root)), "agent"), [])
         self.assertEqual(match.fit(BENCH, definitions.get("agent", "flat", self.root)), [])
 
+    def test_a_versions_word_on_its_data_stays_its_own(self):
+        for key in ("bot", "flat"):
+            path = os.path.join(self.root, "agents", key, "agent.json")
+            with open(path) as f:
+                d = json.load(f)
+            block = d["versions"][d["default"]] if "versions" in d else d
+            block["upstream"] = dict(block.get("upstream") or {}, data_unchanged=True)
+            with open(path, "w") as f:
+                json.dump(d, f)
+            self.new_version(key, "9.9.9")
+            raw = self.read(key, user=True)
+            self.assertNotIn("data_unchanged", raw["versions"]["9.9.9"].get("upstream") or {})
+            self.assertTrue(raw["versions"][raw["default"]]["upstream"]["data_unchanged"])
+            self.assertNotIn("data_unchanged", raw["upstream"])
+
     def test_new_version_is_not_stopped_by_a_leftover_temporary_name(self):
         self.new_version("bot", "1.1.0")
         path = os.path.join(self.user, "agents", "bot", "agent.json")
@@ -334,6 +350,28 @@ class BenchmarkVersions(unittest.TestCase):
         self.assertIn("hard", raw["versions"]["2"]["proven"])                           # its own block
         self.assertEqual(raw["versions"]["1"]["proven"], TOY["versions"]["1"]["proven"])
         self.assertNotIn("proven", raw)
+
+    def test_a_new_version_of_restricted_data_says_its_own_origin(self):
+        said = "upstream.origin: official or experiment, said by each version, since units.share_changes is false"
+        flat = {k: v for k, v in TOY.items() if k not in ("versions", "default")}
+        flat.update(key="flatbench", upstream={"license": "MIT", "version": "1", "origin": "official"})
+        toy = dict(TOY, versions=dict(TOY["versions"], **{"1": dict(TOY["versions"]["1"], upstream={"origin": "official"})}))
+        for key, d in (("toy", toy), ("flatbench", flat)):
+            with self.subTest(key=key):
+                here = os.path.join(self.root, "benchmarks", key)
+                os.makedirs(here, exist_ok=True)
+                for name in ("driver.py", "driver2.py"):
+                    if key != "toy":
+                        shutil.copy(os.path.join(self.root, "benchmarks", "toy", name), here)
+                with open(os.path.join(here, "standard.json"), "w") as f:
+                    json.dump(dict(d, units=dict(d["units"], share_changes=False)), f)
+                with patch.object(definitions, "CATALOGUE", self.root), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(cli.main(["new", "version", key, "9"]), 0)
+                with open(os.path.join(self.user, "benchmarks", key, "standard.json")) as f:
+                    raw = json.load(f)
+                self.assertNotIn("origin", raw["versions"]["9"].get("upstream") or {})        # never copied: its author says it
+                self.assertEqual(raw["versions"]["1"]["upstream"]["origin"], "official")
+                self.assertIn(f"versions.9: {said}", definitions.problems(raw, "benchmark"))
 
     def test_new_version_of_a_benchmark(self):
         with patch.object(definitions, "CATALOGUE", self.root), contextlib.redirect_stdout(io.StringIO()):
