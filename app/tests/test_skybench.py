@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import platform
 import plistlib
 import sys
 import tempfile
@@ -88,8 +89,10 @@ def score(checks):
             with patch.object(driver.native.subprocess, "run", return_value=Mock(stdout=json.dumps(flags))):
                 with self.assertRaisesRegex(RuntimeError, "Jiuwen CUA"):
                     driver.native.permissions(self.home)
-        with patch.object(driver.native.subprocess, "run", return_value=Mock(stdout=json.dumps(dict.fromkeys(flags, True)))):
+        with patch.object(driver.native.subprocess, "run", return_value=Mock(stdout=json.dumps(dict.fromkeys(flags, True)))) as check:
             driver.native.permissions(self.home)
+            self.assertTrue(check.call_args.kwargs["text"])
+            self.assertEqual(check.call_args.kwargs["timeout"], 15)
 
     def test_profile(self):
         native = driver.native
@@ -98,6 +101,7 @@ def score(checks):
                 settings = json.loads(location.with_name("settings.json").read_text())
                 self.assertEqual(settings["model"], {"provider": "openrouter", "model": "qwen"})
                 self.assertTrue(settings["privateMode"])
+                self.assertTrue(settings["setupDone"])
                 self.assertEqual(settings["privateApp"], "Safari")
                 self.assertTrue(settings["confirmRisky"])
                 self.assertTrue(settings["mcpEnabled"])
@@ -130,8 +134,11 @@ def score(checks):
             control.task_status.side_effect = [{}, {"phase": phase}]
             form = Mock(lock=threading.Lock(), began=100, ended=None, answer=None, events=[])
             form.done = threading.Event()
+            form.done.wait = Mock(return_value=False)
             with patch.object(driver.native.time, "monotonic", return_value=100 + elapsed):
                 result = asyncio.run(driver.native.operate(control, driver.task(self.unit), form))
+            if elapsed < 600:
+                form.done.wait.assert_called_once_with(min(2, 600 - elapsed))
             self.assertTrue(form.done.is_set())
             self.assertEqual(result["seconds"], elapsed)
             self.assertIsNone(result["answer"])
@@ -156,6 +163,7 @@ def score(checks):
             control = AsyncMock()
             control.task_status.side_effect = [{}, {"phase": phase, "failure": "bad link"}]
             form = Mock(began=driver.native.time.monotonic(), done=threading.Event())
+            form.done.wait = Mock(return_value=False)
             with self.assertRaisesRegex(RuntimeError, "bad link"):
                 asyncio.run(driver.native.operate(control, driver.task(self.unit), form))
             control.close.assert_awaited_once()
@@ -181,7 +189,8 @@ def score(checks):
     def test_native_launch(self):
         native = driver.native
         path = self.home / "Applications/openSkydive.app/Contents"
-        self.assertRaises(RuntimeError, native.bundle)
+        with patch.object(Path, "is_dir", return_value=False):
+            self.assertRaises(RuntimeError, native.bundle)
         path.mkdir(parents=True)
         self.assertEqual(native.bundle(), path)
         self.enterContext(patch.object(native, "fcntl", create=True))
@@ -204,6 +213,8 @@ def score(checks):
         record = run()
         self.assertEqual(record["seconds"], 8)
         self.assertEqual(record["model"], "qwen")
+        self.assertEqual(record["os"], platform.mac_ver()[0])
+        self.assertEqual(record["architecture"], platform.machine())
         self.assertEqual(record["browser"], "Safari")
         self.assertEqual(record["agent_version"], "0.3.3")
         allow.assert_called_once_with(path / "Resources/bridge")
@@ -211,5 +222,24 @@ def score(checks):
         cmd = launch.call_args
         self.assertTrue(str(cmd.args[0][0]).endswith("runtime/bin/python"))
         self.assertTrue(cmd.kwargs["check"])
+        self.assertTrue(cmd.kwargs["text"])
         self.assertEqual(cmd.kwargs["timeout"], 680)
         self.assertEqual(json.loads(cmd.kwargs["input"]), [task.data, task.page, task.info])
+
+    def test_submit_arrives_after_agent_exit(self):
+        for phase in ("done", "stopped", "failed", "lost"):
+            control = AsyncMock()
+            control.task_status.side_effect = [{}, {"phase": phase, "failure": "gone"}]
+            form = Mock(lock=threading.Lock(), began=20, answer=None, ended=None, events=[])
+            form.done = threading.Event()
+            def submit(timeout):
+                self.assertEqual(timeout, 2)
+                form.answer = {"code": "private"}
+                form.ended = 25
+                form.done.set()
+                return True
+            form.done.wait = submit
+            with patch.object(driver.native.time, "monotonic", return_value=24):
+                result = asyncio.run(driver.native.operate(control, driver.task(self.unit), form))
+            self.assertEqual(result["answer"], {"code": "private"})
+            self.assertEqual(result["seconds"], 5)

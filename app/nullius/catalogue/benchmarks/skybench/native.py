@@ -81,11 +81,14 @@ async def operate(control: object, trial: Task, form: object) -> dict:
     form.start()
     try:
         await control.run_task(trial.info["prompt"], "act", wait=False)
-        while not form.done.is_set() and time.monotonic() - form.began < trial.info["limit_seconds"]:
+        deadline = form.began + trial.info["limit_seconds"]
+        while not form.done.is_set() and time.monotonic() < deadline:
             status = await control.task_status()
-            if status["phase"] in ("failed", "lost"):
-                raise RuntimeError(status["failure"])
-            if status["phase"] in ("done", "stopped"):
+            if status["phase"] in ("done", "stopped", "failed", "lost"):
+                # Safari's asynchronous Save draft POST can arrive after the agent exits.
+                saved = form.done.wait(min(2, deadline - time.monotonic()))
+                if not saved and status["phase"] in ("failed", "lost"):
+                    raise RuntimeError(status["failure"])
                 break
             await asyncio.sleep(0.2)
         with form.lock:
