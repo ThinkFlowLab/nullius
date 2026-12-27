@@ -37,6 +37,10 @@ class Shown(unittest.TestCase):
         self.assertEqual(t.pop("extra"), {"shown": self.SAID})
         self.assertEqual(t, self.trajectory(spoke, spoke, shown=None))
 
+    def test_a_cut_display_field_says_so(self):
+        t = self.trajectory(shown={"answer": "x" * (job.REPLY_CHARS + 1)})
+        self.assertTrue(t["extra"]["shown"]["answer"].endswith("[truncated]"))
+
     def test_the_question_and_answer_survive_without_calls(self):
         t = self.trajectory()
         self.assertEqual(t["extra"]["shown"], self.SAID)

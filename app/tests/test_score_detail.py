@@ -30,6 +30,11 @@ class ScoreDetail(unittest.TestCase):
                           ("gone", "none"), ("names", "a, 2, none"), ("empty", "none"), ("blank", "none")])
         self.assertEqual(got["groups"], [])
 
+    def test_only_text_shown_in_case_details_is_skipped(self):
+        self.detail({"overview": {"reason": "Mismatch", "matched": 2}})
+        group, = parse.score_detail(self.dir, omit_overview_text=True)["groups"]
+        self.assertEqual([x["name"] for x in group["flags"]], ["matched"])
+
     def test_an_object_of_plain_values_is_a_list_of_flags(self):
         got = self.detail({"first": 1, "checks": {"b": True, "a": False, "c": "not taken", "d": None}})
         self.assertEqual([f["name"] for f in got["fields"]], ["first"])

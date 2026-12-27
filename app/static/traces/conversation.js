@@ -102,6 +102,21 @@
   const reader = document.getElementById('conversation-reader');
   const casePanel = reader?.querySelector('#case-details');
   const caseButton = reader?.querySelector('[data-kind="case"]');
+  function showCase(open) {
+    if (!casePanel) return false;
+    casePanel.hidden = !open;
+    caseButton.setAttribute('aria-pressed', String(open));
+    const current = new URL(location.href);
+    if (open) {
+      reader.removeAttribute('aria-busy');
+      reader.querySelectorAll('[data-kind]:not([data-kind="case"])').forEach(node => node.setAttribute('aria-pressed', 'false'));
+      current.searchParams.set('c_kind', 'case');
+    } else if (current.searchParams.get('c_kind') === 'case') {
+      current.searchParams.delete('c_kind');
+    } else return false;
+    history.replaceState(null, '', current);
+    return open;
+  }
   let conversationStarted = false;
   let loadConversation = () => {};
   if (reader?.querySelector('.reader-layout')) {
@@ -237,18 +252,7 @@
     loadConversation = async () => {
       conversationStarted = true;
       controller?.abort();
-      if (casePanel) {
-        casePanel.hidden = state.kind !== 'case';
-        caseButton.setAttribute('aria-pressed', String(!casePanel.hidden));
-        if (!casePanel.hidden) {
-          reader.removeAttribute('aria-busy');
-          reader.querySelectorAll('[data-kind]:not([data-kind="case"])').forEach(node => node.setAttribute('aria-pressed', 'false'));
-          const current = new URL(location.href);
-          current.searchParams.set('c_kind', 'case');
-          history.replaceState(null, '', current);
-          return;
-        }
-      }
+      if (showCase(state.kind === 'case')) return;
       controller = new AbortController();
       const signal = controller.signal;
       let row = null, key = null;
@@ -329,10 +333,8 @@
     reader.querySelector('.reader-jump').addEventListener('submit', event => { event.preventDefault(); const value = event.currentTarget.querySelector('input').value.trim(); if (value) change({step: value, position: null, section: null, chunk: 0}); });
     pages.querySelectorAll('[data-page]').forEach(node => node.addEventListener('click', () => { if (latest) change({page: latest.page + (node.dataset.page === 'next' ? 1 : -1), position: null, section: null, chunk: 0}); }));
   } else if (casePanel) {
-    caseButton.addEventListener('click', () => {
-      casePanel.hidden = !casePanel.hidden;
-      caseButton.setAttribute('aria-pressed', String(!casePanel.hidden));
-    });
+    showCase(new URL(location.href).searchParams.get('c_kind') === 'case');
+    caseButton.addEventListener('click', () => showCase(casePanel.hidden));
   }
 
   const tabs = Array.from(document.querySelectorAll('.trial-tabs [role=tab]'));

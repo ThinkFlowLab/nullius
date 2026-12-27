@@ -193,13 +193,20 @@ def score_overview(trial_dir: str, *, detail=None) -> list:
     return [(redact(k).replace("_", " ").capitalize(), redact(v)) for k, v in said.items() if isinstance(v, str) and v]
 
 
-def score_detail(trial_dir: str, leave_out=(), shown=None) -> dict | None:
+def case_details(trial_dir: str, traj, *, detail=None) -> list:
+    """The conversation's display fields, followed by score evidence, even without a trajectory."""
+    fields = traj.shown if traj is not None and not traj.error else {}
+    return [(k.capitalize(), v) for k, v in fields.items()] + score_overview(trial_dir, detail=detail)
+
+
+def score_detail(trial_dir: str, leave_out=(), shown=None, *, detail=None, omit_overview_text=False) -> dict | None:
     """Redacted score evidence for display. Nested objects become named groups,
     structured lists become numbered groups; no object is rendered as raw JSON.
     ``leave_out`` excludes top-level metadata; ``shown`` suppresses duplicate numbers
     by their full path. Long text keeps a preview and its full value."""
-    detail = read_detail(trial_dir)
     if detail is None:
+        detail = read_detail(trial_dir)
+    if not detail:
         return None
     fields, groups = [], []
 
@@ -212,6 +219,8 @@ def score_detail(trial_dir: str, leave_out=(), shown=None) -> dict | None:
         flags = []
         for name, value in values.items():
             full = f"{path}.{name}" if path else str(name)
+            if omit_overview_text and path == "overview" and isinstance(value, str) and value:
+                continue
             if (not path and name in leave_out) or (
                     isinstance(value, (int, float)) and not isinstance(value, bool)
                     and value in (shown or {}).get(full, ())):

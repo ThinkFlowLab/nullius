@@ -121,6 +121,28 @@ class TrialCalls(unittest.TestCase):
                 self.assertLess(reader.index(fields[1]), reader.index(fields[2]))
             self.assertNotIn('data-kind="case"', self.tab("kept__u0001")[0])
 
+    def test_score_only_case_details_reach_the_page_api_and_trial_commands(self):
+        from nullius.runs import cli
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        name = "score__u0030"
+        folder = Path(trial(Path(self.temp.name) / "calls-run", name, []))
+        (folder / "agent" / "trajectory.json").unlink()
+        write_json(folder / "verifier" / "score.json", {"detail": {"overview": {"reason": "Mismatch", "matched": 2}}})
+        job = parse.parse_job(str(folder.parent))
+        t = next(t for t in job.trials if t.trial_name == name)
+        self.assertEqual(cli.trial_detail(job, t)["case_details"], [("Reason", "Mismatch")])
+        with patch.object(workspace, "load_jobs", return_value=[job]):
+            self.assertIn("Mismatch", self.tab(name)[0])
+        for flags in ([], ["--json"], ["--calls"]):
+            with redirect_stdout(StringIO()) as out:
+                self.assertEqual(cli.main(["show", self.temp.name, "calls-run", name, *flags]), 0)
+            if flags:
+                self.assertEqual(json.loads(out.getvalue())["case_details"], [["Reason", "Mismatch"]])
+            else:
+                self.assertIn("Reason: Mismatch", out.getvalue())
+
     def test_the_three_kinds_of_trial(self):
         kept, _ = self.tab("kept__u0001")
         self.assertIn('data-default-kind="calls"', kept)
@@ -213,6 +235,8 @@ click(dialog, dialog); assert.ok(!dialog.open);        // outside it, on the bac
         if not node:
             self.skipTest("Node is required for the conversation reader")
         script = (Path(__file__).resolve().parents[1] / "static/traces/conversation.js").read_text(encoding="utf-8")
+        toggle = script[script.index("  function showCase"):script.index("  let conversationStarted")]
+        score_only = script.split("  } else if (casePanel) {", 1)[1].split("\n  }", 1)[0]
         load = script[script.index("    loadConversation = async () => {"):script.index("    search.addEventListener('submit'")]
         program = r"""
 const assert = require('node:assert/strict');
@@ -224,7 +248,7 @@ const control = (name, cls, dataset = {}) => ({name, dataset, matches: s => s.sp
 let rows = [], answer = {positions: [], open: null}, release;
 const reader = {dataset: {endpoint: '/c'}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [], contains: e => e !== body && e.name !== 'elsewhere'};
 const indexHost = {querySelector: s => rows.find(r => s === `[data-position="${r.dataset.position}"]` || s === '[aria-current=true]' && r.open) || null};
-const pages = {querySelector: () => null}, status = {}, location = {href: 'http://x/t'}, history = {replaceState() {}};
+const pages = {querySelector: () => null}, status = {}, location = {href: 'http://x/t'}, history = {replaceState(_state, _title, url) { location.href = url.href; }};
 // the open step as the answer draws it: its controls by key in their groups, '!' for a disabled one, '#' for one without a key
 let pane = [];
 const selectedHost = {contains: e => pane.includes(e), querySelector: s => pane.find(c => s === `[data-key="${c.dataset.key}"]`) || null};
@@ -238,13 +262,32 @@ const readJSON = () => new Promise(done => { release = () => done({view: 'calls'
 const renderCalls = () => { if (rows.includes(document.activeElement)) document.activeElement = body;       // a removed row loses the focus
   rows = answer.positions.map(p => Object.assign(control('row ' + p, '.reader-row', {position: String(p)}), {open: p === answer.open}));
   drawPane(); };
-const casePanel = null;
+const casePanel = {hidden: true};
+let toggleClick;
+const caseButton = {setAttribute(k, v) { this[k] = v; }, addEventListener(k, fn) { toggleClick = fn; }};
+""" + toggle + r"""
 let state = {}, latest, controller, conversationStarted, loadConversation;
 """ + load + r"""
 const got = [];
 const load = async (on, next, before = () => {}) => { document.activeElement = on; answer = next; const done = loadConversation(); before(); release(); await done; got.push(document.activeElement.name); };
 (async () => {
+  state.kind = 'case';
+  await loadConversation();
+  assert.equal(casePanel.hidden, false);
+  assert.equal(caseButton['aria-pressed'], 'true');
+  assert.equal(new URL(location.href).searchParams.get('c_kind'), 'case');
+  casePanel.hidden = true;
+  """ + score_only + r"""
+  assert.equal(casePanel.hidden, false);
+  toggleClick();
+  assert.equal(casePanel.hidden, true);
+  assert.equal(new URL(location.href).searchParams.has('c_kind'), false);
+  toggleClick();
+  assert.equal(new URL(location.href).searchParams.get('c_kind'), 'case');
+  state.kind = 'calls';
   await load(body, {positions: [0, 1, 2], open: 0});
+  assert.equal(casePanel.hidden, true);
+  assert.equal(new URL(location.href).searchParams.get('c_kind'), 'calls');
   await load(rows[1], {positions: [0, 1, 2], open: 1});                                                   // Enter on a row
   await load(rows[1], {positions: [0, 1, 2], open: 1}, () => { document.activeElement = rows[2]; });     // Tab before the answer
   await load(rows[2], {positions: [12, 13], open: 12});                                                   // a row no longer listed

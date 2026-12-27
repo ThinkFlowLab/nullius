@@ -228,7 +228,8 @@ def trajectory_from_exchanges(exchanges: List[dict], calls: List[dict], module: 
             if isinstance(c.get("cost_usd"), (int, float)):
                 st["metrics"]["cost_usd"] = c["cost_usd"]
         steps.append(st)
-    fields = {k: v[:REPLY_CHARS] for k, v in traj.case_fields(shown).items()}
+    fields = {k: v if len(v) <= REPLY_CHARS else v[:REPLY_CHARS] + "\n[truncated]"
+              for k, v in traj.case_fields(shown).items()}
     return {"schema_version": "ATIF-v1.6", "session_id": session,
             **({"extra": {"shown": fields}} if fields else {}),
             "agent": {"name": module.get("key"), "version": "", "model_name": model},

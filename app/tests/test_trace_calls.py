@@ -335,6 +335,15 @@ class UnknownFormat(Base):
         self.assertEqual(calls.page(view, query="select-file")["matches"], 2)
         self.assertEqual(calls.page(view, query="-marker")["matches"], 0)
 
+    def test_structured_input_keeps_the_tool_and_the_searchable_task(self):
+        req = {"state": {"task": "select-file"}, "messages": [],
+               "tools": [{"type": "function", "function": {"name": "lookup", "parameters": {}}}]}
+        view = load(self.trial([{"req": req, "body": chat_reply("ready")}]))
+        items = view["calls"][0]["sent"]["items"]
+        self.assertIn("lookup", str(items))
+        self.assertIn("task: select-file", str(items))
+        self.assertEqual(calls.page(view, query="select-file")["matches"], 1)
+
     def test_structured_request_counts_distinct_parts_dropped_from_the_previous_call(self):
         task = {"req": {"state": {"task": "select-file", "Cookie": "cookie-marker"}, "messages": []},
                 "body": chat_reply("ready")}

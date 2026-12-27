@@ -451,11 +451,6 @@ class _Reader:
         """A call's Sent: its items, and the folded line of what the call before held that it does not."""
         held = _held(line)
         items: List[dict] = []
-        if not held and line.get("sent"):
-            fields = {k: v for k, v in line["sent"].items() if k not in exchanges.PART_FIELDS}
-            if fields:
-                text = "\n".join(_outline(relay._clean(fields)))
-                items.append({"kind": "other", "text": text, "pictures": []})
         for k, h in held:
             if (k, h) not in self.checked:
                 try:
@@ -464,6 +459,11 @@ class _Reader:
                     self.checked[k, h] = e
             if isinstance(self.checked[k, h], exchanges.Missing):
                 raise self.checked[k, h]
+        if not any(k in _SAID and self.checked[k, h]["kind"] != "system" for k, h in held) and line.get("sent"):
+            fields = {k: v for k, v in line["sent"].items() if k not in exchanges.PART_FIELDS}
+            if fields:
+                text = "\n".join(_outline(relay._clean(fields)))
+                items.append({"kind": "other", "text": text, "pictures": []})
         new = set(exchanges.new_parts(line, before))
         if before is None:                       # the first: the system text and the tools, folded, then all of it
             tools = [self.checked[k, h] for k, h in held if k == "tools"]

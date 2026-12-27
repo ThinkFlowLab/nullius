@@ -9,7 +9,7 @@
 #case-details th{width:150px;vertical-align:top;white-space:normal;overflow-wrap:anywhere}
 #case-details td{white-space:pre-wrap}
 @media(max-width:600px){
-  .reader-filters:has([data-kind="case"]){display:grid;grid-template-columns:repeat(3,1fr)}
+  .reader-filters{display:grid;grid-template-columns:repeat(3,1fr)}
   #case-details :is(th,td){display:block;width:auto}
   #case-details th{border-bottom:0;padding-bottom:0}
 }
