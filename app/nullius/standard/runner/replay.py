@@ -670,6 +670,10 @@ class Prepared:
     most_output: Optional[int] = None            # the output tokens that bound it
     route_paths: Optional[dict] = None
 
+    @property
+    def destination_path(self) -> str:
+        return (self.route_paths or {}).get("agent", self.source.path)
+
     def unbounded(self, change: str = "--param {}=N") -> str:
         """Why the most a send can cost is unknown, and what bounds it: ``change``, the request's own limit set
         (``{}`` its field), or the model's output limit in the price list."""
@@ -699,7 +703,7 @@ class Prepared:
                            "model": self.source.model, "provider": self.source.provider, "cost_usd": recorded_cost},
                 "changes": self.changes,
                 "request": {"sha256": self.sha256, "bytes": len(self.raw), "unchanged": self.sha256 == self.source.sent_sha256,
-                            "path": self.source.path, "model": self.model, "provider": self.provider, "endpoint": self.endpoint,
+                            "path": self.destination_path, "model": self.model, "provider": self.provider, "endpoint": self.endpoint,
                             "served_by": self.serving.get(self.model), "key_setting": self.key_setting,
                             "key_header": self.key_header, "fields": relay.request_fields(self.request)},
                 "price": self.price, "times": times, "max_usd": max_usd,

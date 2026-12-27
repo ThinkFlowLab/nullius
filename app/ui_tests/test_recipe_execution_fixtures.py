@@ -39,6 +39,10 @@ class StandardProviderRoutes(unittest.TestCase):
                 self.assertIn("--provider custom", plans[0].script)
                 self.assertIn("--from-run", plans[0].script)
                 sent = execution.Execution(plans[0], env=env)._stdin()
+                judge = replace(plans[0], roles={"judge": execute.credentials_for("custom", "TEAM")})
+                inputs = execution.Execution(judge, env=env)._stdin().splitlines()[2:-1]
+                role = cli.run_env("custom:TEAM", dict(line.split("=", 1) for line in inputs), "judge")
+                self.assertEqual(providers.record("custom:TEAM", role)["endpoints"], routes)
                 keyless = execution.Execution(replace(plans[0], keyless=True), env=env)
                 self.assertNotIn(providers.RUN_ENDPOINTS, keyless._stdin())
             self.assertNotIn("other.invalid", sent)

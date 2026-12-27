@@ -1188,8 +1188,11 @@ class Run:
             except Refused as refused:            # left on an agent's provider: its own flag moves it (prove, a control's, has none)
                 raise Refused(str(refused) + ("" if role in asked or other.get("_kind") == "control"
                                               else f", or give it one with --{role}-provider")) from None
-            if role in asked or self.bench_base != self.base:
-                self.upstreams[role] = provider_endpoint(p, e)
+            base, key = provider_endpoint(p, e)
+            if providers.protocol_for(p, role_apis[role], e) == "chat":
+                base = relay.route_base(providers.url(providers.record(p, e), "chat"), self.route_paths, role)
+            if role in asked or base != self.base or role in self.route_paths:
+                self.upstreams[role] = base, key
             if role in asked:
                 self.role_providers[role], self.role_env[role] = p, e
         if other.get("_kind") == "control" and not keyless:

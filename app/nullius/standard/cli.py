@@ -155,8 +155,12 @@ def run_env(provider: str, env=os.environ, role: str = "") -> dict:
     kind, endpoint = providers.split(provider)
     if kind == "custom" and env.get(url):
         out[providers.endpoint_vars(endpoint)[0]] = env[url]
-        if not role and env.get(providers.RUN_ENDPOINTS):
-            out[providers.RUN_ENDPOINTS] = env[providers.RUN_ENDPOINTS]
+        routes = env.get(providers.routes_var(role))
+        if routes:
+            if endpoint:
+                out[providers.setting_of(provider)] = json.dumps({"endpoints": settings.json_object(routes)})
+            else:
+                out[providers.RUN_ENDPOINTS] = routes
     return out
 
 
@@ -910,21 +914,21 @@ def boat_credentials(a, bench, other, vals) -> dict:
     import base64
     needs = definitions.option_needs(bench, vals)
     out = {}
+    def hand(provider, role=""):
+        env = run_env(provider, os.environ, role) if a.from_run else os.environ
+        base, key = run.provider_endpoint(provider, env)
+        names = providers.role_vars(role) if role else ("OPENAI_API_KEY", "OPENAI_BASE_URL")
+        out.update(zip(names, (key, base)))
+        out.update(providers.handed_routes(providers.record(provider, env), role))
+
     judged = (bench.get("score") or {}).get("judge") or (getattr(a, "judge_model", None) and (bench.get("score") or {}).get("experiment_judge"))
     if other["_kind"] != "control" or judged or needs["embeddings"] or needs["reranker"]:
-        env = run_env(a.provider) if a.from_run else os.environ
-        base, key = run.provider_endpoint(a.provider, env)
-        out.update(OPENAI_API_KEY=key, OPENAI_BASE_URL=base)
-        if a.provider == "custom":
-            routes = providers.record(a.provider, env)["endpoints"]
-            if routes:
-                out[providers.RUN_ENDPOINTS] = json.dumps(routes)
+        hand(a.provider)
     for role, p in (("judge", getattr(a, "judge_provider", None) if judged else None),
                     ("simulator", getattr(a, "simulator_provider", None) if other["_kind"] != "control" and definitions.simulator_of(
                         bench, getattr(a, "dataset", None) or bench["datasets"][0]["id"]) else None)):   # as run reads its dataset
         if p:
-            base, key = run.provider_endpoint(p, run_env(p, os.environ, role) if a.from_run else os.environ)
-            out.update(zip(providers.role_vars(role), (key, base)))
+            hand(p, role)
     held, spill = licences(bench, from_run=a.from_run)
     try:
         held = held or run.Licences(bench)

@@ -323,6 +323,25 @@ class Changes(ReplayCase):
                                 prices={"m": {"input": 1, "output": 1, "max_output": 10}})
         self.send(custom, times=1)
         self.assertEqual(Upstream.seen[-1][0], "/v1/evaluate")
+        request = custom.summary()["request"]
+        self.assertEqual(request["endpoint"] + request["path"], self.base + "/evaluate")
+
+    def test_decisions_study_uses_the_prepared_custom_path_for_every_call(self):
+        from nullius.standard.runner import study
+        Upstream.body = {"answers": {"q": {"choice": "a"}}}
+        name = "decision__u0003"
+        self.record_trial(name, 2, path="/decisions", req={"model": "m", "questions": {"q": {}}})
+        self.env.update(MODEL_API_URL=self.base, MODEL_API_KEY=KEY,
+                        NULLIUS_MODEL_ENDPOINTS=json.dumps({"decisions": "/evaluate"}))
+        config = Path(self.job) / "config.json"
+        config.write_text(config.read_text().replace("openrouter", "custom"))
+        args = dict(out=os.path.join(self.tmp, "study"), targets=[study.Target(self.job, name, n) for n in (1, 2)],
+                    env=self.env, prices={"m": {"input": 1, "output": 1, "max_output": 10}}, max_usd=1.0)
+        Upstream.seen.clear()
+        dry = study.study(**args, dry_run=True)
+        self.assertIn(self.base + "/evaluate", json.dumps(dry))
+        study.study(**args)
+        self.assertEqual([x[0] for x in Upstream.seen], ["/v1/evaluate", "/v1/evaluate"])
 
     def test_responses_text_and_system_inputs_accept_prompt_changes(self):
         self.record_trial("text__u0002", 1, path="/responses", req={"model": "m", "input": "Open settings."})

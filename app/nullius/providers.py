@@ -63,6 +63,16 @@ FIELDS = ("name", "base", "key", "endpoints")
 RUN_ENDPOINTS = "NULLIUS_MODEL_ENDPOINTS"  # selected custom routes handed over the launcher's stdin
 
 
+def routes_var(role: str = "") -> str:
+    return f"NULLIUS_{role.upper()}_ENDPOINTS" if role else RUN_ENDPOINTS
+
+
+def handed_routes(rec: dict, role: str = "") -> dict:
+    """Only the chosen custom provider's validated routes cross the launcher's stdin."""
+    routes = rec.get("endpoints")
+    return {routes_var(role): json.dumps(routes)} if routes and not rec.get("preset") else {}
+
+
 def setting_of(choice: str) -> str:
     """The setting that holds a provider's record: a preset's name in capitals, ``MODEL_<ID>`` for a custom
     provider, "" for the OpenAI-compatible endpoint at MODEL_API_URL, which has its old settings only."""
