@@ -400,7 +400,8 @@ def _version_upstream(d: dict, v: str) -> dict:
     own = (d["versions"][v] or {}).get("upstream") or {}
     if ("repository" in own or "tested" in own) and "tag" not in own:
         up.pop("tag", None)                                           # another repository or commit: the shared tag is not its
-    if own.get("repository", up.get("repository")) != up.get("repository") and "repository" in up:
+    if (own.get("repository", up.get("repository")) != up.get("repository") and "repository" in up
+            and (d.get("units") or {}).get("share_changes") is not False):  # restricted data: each version says it
         up["origin"] = "experiment"                                   # another source, unless it says its own origin
     return dict(up, **own, version=v)
 
@@ -1073,6 +1074,8 @@ def _upstream(u) -> List[str]:
         bad.append(f"upstream.origin: one of {catalog.ORIGINS}")
     if not u.get("license"):
         bad.append("upstream.license: say it, or 'unknown'")
+    if "data_unchanged" in u and not isinstance(u["data_unchanged"], bool):
+        bad.append("upstream.data_unchanged: true when this version's data is its official version's, unchanged")
     a = u.get("adapter")
     if a is not None and not (isinstance(a, dict) and set(a) == {"package", "version", "license"} and _PACKAGE.match(str(a["package"]))
                               and _VERSION.match(str(a["version"])) and isinstance(a["license"], str) and a["license"].strip()):
@@ -1107,6 +1110,10 @@ def _versioned(d: dict, kind: str) -> List[str]:
     for k in (("proven",) if kind == "benchmark" else ("install", "proven", "offers")):
         if k in d:
             bad.append(f"{k}: goes in each version, under versions")
+    restricted = kind == "benchmark" and (d.get("units") or {}).get("share_changes") is False
+    for k in ("origin", "data_unchanged") if restricted else ("data_unchanged",):
+        if k in (d.get("upstream") or {}):                            # each version's own word
+            bad.append(f"upstream.{k}: goes in each version, under versions")
     if (d.get("upstream") or {}).get("version"):
         bad.append("upstream.version: the versions are the keys of versions")
     if d.get("default") not in vs:
@@ -2034,6 +2041,14 @@ def problems(d: dict, kind: str) -> List[str]:
                 bad.append("units.public_ids: the path in the upstream repository where it publishes the task ids")
             elif u.get("redistribute") is not False or not (d.get("upstream") or {}).get("repository"):
                 bad.append("units.public_ids: only with units.redistribute: false and an upstream repository")
+        if "share_changes" in u and not isinstance(u["share_changes"], bool):
+            bad.append("units.share_changes: false when a changed copy of the data may not be shared")
+        elif u.get("share_changes") is False:                         # nothing inferred: each version says where it comes from
+            up = d.get("upstream") or {}
+            if "origin" not in up:
+                bad.append("upstream.origin: official or experiment, said by each version, since units.share_changes is false")
+            elif up["origin"] == "experiment" and up.get("data_unchanged") is not True:
+                bad.append("upstream.data_unchanged: true on an experiment version: units.share_changes is false, so its data may not change")
         cats = u.get("categories", {})
         if not isinstance(cats, dict) or not all(
                 isinstance(c, dict) and set(c) <= {"label", "names"} and isinstance(c.get("label", ""), str)
@@ -2075,7 +2090,7 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append("score.judge: {model: the official judge, as the provider names it; says: what it is asked}")
         elif j is not None and not isinstance(j.get("retired", False), bool):
             bad.append("score.judge.retired: true when the official judge can no longer be called")
-        bad += _served_as("score.judge", j)
+        bad += _served_as("score.judge", j) + _apis("score.judge", j)
         x = s.get("experiment_judge")
         if x is not None and (j is not None or not isinstance(x, dict) or not x.get("label") or not x.get("says")
                               or not _MODEL_NAME.match(str(x.get("model", "")))):
@@ -2085,7 +2100,7 @@ def problems(d: dict, kind: str) -> List[str]:
                 if j is None or not _judge(x["judge"]):
                     bad.append(f"datasets[{i}].judge: {{model, says}}, this dataset's official judge, on a benchmark with a score.judge")
                 else:
-                    bad += _served_as(f"datasets[{i}].judge", x["judge"])
+                    bad += _served_as(f"datasets[{i}].judge", x["judge"]) + _apis(f"datasets[{i}].judge", x["judge"])
         sim = d.get("simulator")
         if sim is not None:
             if not isinstance(sim, dict) or not _MODEL_NAME.match(str(sim.get("model", ""))) or not sim.get("says"):
@@ -2099,7 +2114,7 @@ def problems(d: dict, kind: str) -> List[str]:
                                        or not set(sim["datasets"]) <= {
                     x.get("id") for x in (ds if isinstance(ds, list) else []) if isinstance(x, dict)}):
                 bad.append("simulator.datasets: the ids of the datasets whose user it plays, each once; omitted, every dataset's")
-            bad += _served_as("simulator", sim)
+            bad += _served_as("simulator", sim) + _apis("simulator", sim)
         bad += _controls(d.get("controls"))
         bad += _leaderboard(d)
         bad += _setups(d.get("setups"))
@@ -2511,6 +2526,12 @@ def _served_as(w: str, spec) -> List[str]:
                                                   for p, m in sa.items()):
         return [f"{w}.served_as: {{provider: the name it serves the model as}}"]
     return []
+
+
+def _apis(w: str, spec) -> List[str]:
+    """An official judge's or simulated user's ``apis``: what its code speaks, default chat."""
+    ap = spec.get("apis", ["chat"]) if isinstance(spec, dict) else ["chat"]
+    return [] if isinstance(ap, list) and ap and all(a in APIS for a in ap) else [f"{w}.apis: some of {APIS}, what its code speaks (default chat)"]
 
 
 def _skills(d: dict) -> List[str]:

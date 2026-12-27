@@ -50,7 +50,7 @@
   {%- elif c.key == 'ws' %}{% call cell(c, sort=wss|map(attribute='label')|sort|join(' ')) %}{% for w in wss %}{{ open_at(w, L, w.label) }}{% if not loop.last %}<br>{% endif %}{% else %}<span class="faint">none</span>{% endfor %}{% endcall %}
   {%- elif c.key == 'actions' %}{% call cell(c, class='acts-col') %}
         <button type="button" class="icon-btn launch-add-btn" aria-haspopup="dialog" aria-label="Add launch {{ L.title }} to a workspace" title="Add to workspace" data-add="{{ url_for('launch_add', key=L.key) }}" data-title="{{ L.title }}"><svg class="ic"><use href="#i-ws-add"/></svg></button>
-        {% if not r.why %}{{ delete_ask(L, none, 'launches', icon=true) }}
+        {% if not r.why %}{{ delete_ask(L, 'launches', icon=true) }}
         {%- else %}{{ greyed('Delete launch ' ~ L.title, 'Delete launch', r.why, 'why-' ~ L.key) }}{% endif %}
       {% endcall %}
   {%- endif %}

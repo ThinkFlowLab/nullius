@@ -100,7 +100,7 @@ class Records(unittest.TestCase):
 class Consumers(unittest.TestCase):
     def test_a_consumer_gets_the_providers_that_may_serve_its_protocol(self):
         self.assertEqual(providers.offered(["chat"], {}), ["openrouter", "openai", "custom"])          # Anthropic: not for a chat-only agent
-        self.assertEqual(providers.offered(["messages"], {}), ["anthropic", "custom"])
+        self.assertEqual(providers.offered(["messages"], {}), ["openrouter", "anthropic", "custom"])
         self.assertEqual(providers.offered(["responses"], {}), ["openrouter", "openai", "custom"])
         self.assertEqual(providers.offered(["gemini"], {}), ["google", "custom"])
         env = dict(KEYS, MODEL_GW=json.dumps({"base": "https://gw/v1", "endpoints": {"decisions": "/d"}}), MODEL_LAB=json.dumps({"base": "http://lab/v1"}))
@@ -109,6 +109,7 @@ class Consumers(unittest.TestCase):
         px = dict(env, MODEL_PX=json.dumps({"name": "PX", "base": "https://px/v1", "endpoints": {"messages": "/messages"}}))
         self.assertEqual(client.llm_providers(px)["custom:PX"]["protocol"], "messages")              # the one it lists, before chat
         self.assertEqual(providers.protocol_for("anthropic", ["chat", "messages"], env), "messages")
+        self.assertEqual(providers.url(providers.record("openrouter", env), "messages"), "https://openrouter.ai/api/v1/messages")
         self.assertEqual(run.key_header("anthropic", {"model": {"apis": ["messages"]}}, env), "x-api-key")
         self.assertEqual(run.key_header("openrouter", {"model": {"apis": ["chat"]}}, env), "authorization")
         self.assertEqual(run.key_header("google", {"model": {"apis": ["chat", "gemini"]}}, env), "x-goog-api-key")

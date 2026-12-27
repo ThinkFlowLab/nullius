@@ -804,7 +804,7 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     seen = usage.get("output") if isinstance(usage.get("output"), int) and usage.get("output") > 0 else None
     cost, tokens = most(req, raw, row, src.path, row.get("max_output") or listed.get("max_output"), usage.get("input"))
     return Prepared(source=src, request=req, raw=raw, sha256=_sha(raw), changes=done, model=name, provider=chosen,
-                    endpoint=base, key_setting=rec["key"], key_header=providers.PROTOCOLS[proto]["auth"],
+                    endpoint=base, key_setting=rec["key"], key_header=providers.key_header(chosen, proto),
                     serving=serving, price=row, estimate_usd=ledgers.bound(req, raw, row, src.path, seen),
                     most_usd=cost, most_output=tokens)
 

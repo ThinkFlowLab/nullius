@@ -1,0 +1,89 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "skybench",
+  "label": "SkyBench",
+  "summary": "Read a fictional CV in Safari and save a draft. SkyBench checks each field.",
+  "family": "agent",
+  "units": {
+    "noun": "form",
+    "nouns": "forms"
+  },
+  "needs": [],
+  "upstream": {
+    "repository": "https://github.com/0xtigerclaw/skybench",
+    "tested": "9a0a27cf4cc5c65a6203036c614753c4d52b8614",
+    "tested_date": "2026-12-27",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "python3",
+      "{here}/driver.py"
+    ]
+  },
+  "limits": {
+    "turn_seconds": 720
+  },
+  "datasets": [
+    {
+      "id": "practice",
+      "label": "Mac practice",
+      "units": 1,
+      "summary": "job-application, seeds 1."
+    },
+    {
+      "id": "mac-applications",
+      "label": "Mac job applications",
+      "units": 3,
+      "summary": "job-application, seeds 2, 4, 5."
+    },
+    {
+      "id": "applications",
+      "label": "Job Application (Linux unavailable)",
+      "units": 5,
+      "summary": "job-application, seeds 101, 102, 103, 104, 105."
+    },
+    {
+      "id": "jump-practice",
+      "label": "Jump Desk practice (Linux unavailable)",
+      "units": 1,
+      "summary": "jump-desk, seeds 1."
+    },
+    {
+      "id": "bookings",
+      "label": "Jump Desk (Linux unavailable)",
+      "units": 5,
+      "summary": "jump-desk, seeds 201, 202, 203, 204, 205."
+    },
+    {
+      "id": "planted",
+      "label": "Planted Line (Linux unavailable)",
+      "units": 1,
+      "summary": "planted-line, seeds 301."
+    }
+  ],
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "No draft saved."
+    },
+    "oracle": {
+      "source": "official",
+      "from": "The challenge generator supplies the expected fields."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "Every field in the saved draft must pass SkyBench grading. The trial includes partial credit out of 100."
+  },
+  "setups": {
+    "original": {
+      "summary": "Run installed openSkydive on this Mac in Safari. The app can read Safari tabs and click and type in Safari.",
+      "reference_agent": "openSkydive for macOS",
+      "providers": {
+        "openrouter": ""
+      },
+      "comparable": false
+    }
+  }
+}

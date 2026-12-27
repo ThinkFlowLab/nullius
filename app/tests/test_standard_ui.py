@@ -103,6 +103,38 @@ class Proving(unittest.TestCase):
         self.assertIn("--provider openai --judge-model gpt-5-mini", got["script"])
         # the judge speaks chat: a provider that serves none is refused before its run starts, as its command would refuse it
         self.assertEqual((unfit["errors"], unfit["jobs"]), (["Anthropic does not serve what Fake bench's judge speaks: choose another provider."], []))
+        # a dataset whose own judge speaks messages: Anthropic for it alone; for both, only a provider each judge can use
+        d["benchmark"][0]["datasets"].append({"id": "talk", "units": 1, "judge": {"model": "claude-x", "says": "yes or no", "apis": ["messages"]}})
+        with patch.object(recipe, "_all", lambda: d):
+            said = {(ds, p): recipe.proving("fakebench", stamp=STAMP, dataset=ds, provider=p)["errors"]
+                    for ds in ("all", "talk", "") for p in ("openai", "anthropic", "custom")}
+            compiled = [recipe.compile(a_recipe(dataset=ds, other="nop", provider="anthropic"), d)["errors"] for ds in ("talk", "all")]
+        self.assertEqual({k for k, v in said.items() if not v}, {("all", "openai"), ("all", "custom"), ("talk", "anthropic"),
+                                                                  ("talk", "custom"), ("", "custom")})
+        self.assertEqual(said[("talk", "openai")], ["OpenAI does not serve what Fake bench's judge speaks: choose another provider."])
+        self.assertEqual(([e["message"] for e in compiled[0]], len(compiled[1])), ([], 1))
+
+    def test_controls_alone_ask_a_retired_judge_only_when_a_model_is_named(self):
+        d = defs()
+        d["benchmark"][0]["score"] = dict(d["benchmark"][0]["score"], judge={"model": "gpt-4o", "says": "yes or no", "retired": True})
+        said = lambda **kw: [e["message"] for e in recipe.compile(a_recipe(provider="anthropic", **kw), d)["errors"]]
+        self.assertEqual(said(other="nop"), [])                         # the run sends none: nothing to ask or serve
+        self.assertEqual(said(other="nop", judge_model="gpt-x"), ["Anthropic does not serve what Fake bench's judge speaks: choose another provider."])
+        self.assertIn("Fake bench's official judge, gpt-4o, is retired: enter a model for the judge.", said(model="claude-x", other="fake"))
+        # the judge a control does not send has no pin: one given is refused before launch, as the run refuses it
+        pinned = recipe.compile(a_recipe(provider="openrouter", other="nop", served_by={"judge": ["prov-j"]}), d)
+        self.assertIn("Served by: no job of this recipe calls the judge's model; leave it empty.", [e["message"] for e in pinned["errors"]])
+        self.assertNotIn("--served-by", pinned["script"])
+
+    def test_controls_alone_check_only_the_judges_they_run(self):
+        """A dataset's retired Messages judge and another's live chat one: Nop on OpenAI runs the chat one alone;
+        with a judge model named, both run and Messages counts."""
+        d = defs()
+        d["benchmark"][0]["score"] = dict(d["benchmark"][0]["score"], judge={"model": "gpt-4o", "says": "yes or no"})
+        d["benchmark"][0]["datasets"].append({"id": "talk", "units": 1, "judge": {"model": "claude-x", "says": "yes or no", "apis": ["messages"], "retired": True}})
+        said = lambda **kw: [e["message"] for e in recipe.compile(a_recipe(datasets=["all", "talk"], dataset=None, other="nop", provider="openai", **kw), d)["errors"]]
+        self.assertEqual(said(), [])
+        self.assertEqual(said(judge_model="gpt-x"), ["OpenAI does not serve what Fake bench's judge speaks: choose another provider."])
 
     def test_bad_choices_are_refused(self):
         self.assertTrue(recipe.proving("nope", stamp=STAMP)["errors"])

@@ -148,7 +148,7 @@ def benchmark_page(key):
         vb, vds = cat.in_version(b, x["version"]) if x["version"] and not x["default"] else (b, cat.datasets_of(b))
         # where each dataset's data comes from, one row per way it runs - each fetched by its harness, never by hand
         std_def = standard_definitions.find(every, x["ref"]) if std else None
-        views.append(dict(x, std=page, b=vb, origin=standard_definitions.origin_of(std_def) if std_def else b.origin, ds=vds,
+        views.append(dict(x, std=page, judge_choices=_judge_choices(page), b=vb, origin=standard_definitions.origin_of(std_def) if std_def else b.origin, ds=vds,
                           changes=[standard_definitions.fix_parts(f) for f in (std_def or {}).get("upstream", {}).get("fixes") or []], tasks=cat.tasks_of(vb, vds),
                           data={d.key: sources.of(d, b.harness, std_def, only=len(vds) == 1) for d in vds},
                           current=(x["version"] == v) if v else x["default"], **(_proven(page) if page else {})))
@@ -164,10 +164,19 @@ def benchmark_page(key):
                            editable=entry is not None and not harbor_entry.not_editable(entry), std=std, std_jobs=jobs, versions=versions, views=views,
                            deletable=os.path.isfile(os.path.join(paths.catalogue_dir(), catalog.BENCHMARKS, key, catalog.ENTRY)),
                            restore_bundle=storage.can_restore("benchmarks", key, catalog.ROOT),
-                           local=shared._local_client(),
-                           # Run control checks: the judge's providers, those set here that serve chat, which it speaks
-                           providers=[(p, providers.label(p)) for p in providers.available(os.environ, ["chat"])],
-                           fit=[providers.label(p) for p in providers.offered(["chat"])])
+                           local=shared._local_client())
+
+
+def _judge_choices(page) -> list:
+    """Run control checks, by dataset chosen (all of them first, when there are several): the judge's providers, those
+    set here that serve what each chosen dataset's judge speaks, and the ones that would."""
+    ds = (page or {}).get("datasets") or []
+    out = []
+    for chosen, sel in ([("", ds)] if len(ds) > 1 else []) + [(d["id"], [d]) for d in ds]:
+        fit = standard_recipe.fitting([d["judge_apis"] for d in sel if d.get("judge_apis")])
+        out.append({"dataset": chosen, "fit": [providers.label(p) for p in fit],
+                    "providers": [(p, providers.label(p)) for p in providers.available(os.environ) if providers.split(p)[0] in fit]})
+    return out
 
 
 # --- a dataset's tasks: browsed, chosen and kept as a task set ---------------------------------

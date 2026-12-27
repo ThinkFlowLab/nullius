@@ -1232,7 +1232,7 @@ class Relay:
                  exchanges: str = "off", exchanges_max_mb: int = exchange_store.MAX_MB,
                  reasoning: Optional[Dict[str, str]] = None, routed: Optional[bool] = None,
                  booking: Optional[Callable[[bytes], Optional[float]]] = None,
-                 upstreams: Optional[Dict[str, tuple]] = None):
+                 upstreams: Optional[Dict[str, tuple]] = None, role_headers: Optional[Dict[str, str]] = None):
         """``base``: the provider's endpoint (``https://api.openai.com/v1``).
         ``model``: when given, every call is sent as this model, whatever the
         caller named - the run's model is the recipe's, not the agent's. A
@@ -1266,7 +1266,9 @@ class Relay:
         place of the ledger's estimate (:func:`ledgers.bound`): the most it can
         cost, held whole until its reply; None, a call it cannot bound, refused unsent.
         ``upstreams``: by role (:data:`ROLES`), ``(base, key)`` of the provider that role's routes
-        call instead of ``base``, with a bearer key; a role not given calls ``base``."""
+        call instead of ``base``; a role not given calls ``base``.
+        ``role_headers``: by role, how its routes send their key, as ``key_header`` names it (by the
+        protocol the role speaks on its provider); a role not given sends a bearer key."""
         self.fields = fields
         self.booking = booking
         self.max_calls = max_calls
@@ -1277,6 +1279,7 @@ class Relay:
         bad = [r for r in self.upstreams if r not in ROLES]
         if bad:
             raise ValueError(f"upstreams {', '.join(bad)}: a role is one of {', '.join(ROLES)}")
+        self.role_headers = {r: h.lower() for r, h in (role_headers or {}).items() if r in ROLES}
         # every key this relay holds, cut out of whatever it records or says
         self.secrets = tuple(x for u in (self.upstream, *self.upstreams.values()) for x in (u.key, (u.key or "").strip()))
         self.exchanges = (exchange_store.Store(record_dir, exchanges, exchanges_max_mb, self.secrets)
@@ -1394,7 +1397,7 @@ class Relay:
         """The headers sent on: the key as ``key_header`` says on the agent's own routes; a route pinned
         to a model of the benchmark's (a judge, a simulator, embeddings) speaks chat, so a bearer header,
         but on a call of Gemini's own API (``gemini``), which takes Google's header alone;
-        a role's own provider's key on its routes.
+        a role's own provider's key on its routes, as ``role_headers`` says.
         ``facts``: a pinned Chat Completions or Responses request to
         OpenRouter, sent asking for its routing facts whatever the caller
         said of them."""
@@ -1404,14 +1407,17 @@ class Relay:
             out["X-OpenRouter-Metadata"] = "enabled"
         has = {k.lower() for k in out}           # a name in any case is the same header: never send it twice
         up = self._up(tag)
-        own = up is self.upstream and (gemini and self.key_header == "x-goog-api-key" if tag in self.models or tag in self.embedding_models
-                                       else self.key_header != "authorization")
+        header = self.role_headers.get(role_of(tag)) if tag in self.models else None
+        own = header != "authorization" if header else up is self.upstream and (
+            gemini and self.key_header == "x-goog-api-key" if tag in self.models or tag in self.embedding_models
+            else self.key_header != "authorization")
+        header = header or self.key_header
         for name, value in (("Content-Type", "application/json"), ("Accept", "*/*")) + \
-                (("anthropic-version", ANTHROPIC_VERSION),) * (own and self.key_header == "x-api-key"):
+                (("anthropic-version", ANTHROPIC_VERSION),) * (own and header == "x-api-key"):
             if name.lower() not in has:
                 out[name] = value
         if own:
-            out[self.key_header] = up.key
+            out[header] = up.key
         else:
             out["Authorization"] = "Bearer " + up.key
         return out
@@ -1467,8 +1473,9 @@ class Relay:
         asked = req.get("model") if isinstance(req, dict) else None
         up = self._up(tag)
         pool = self.pool if up is self.upstream else up.pool
-        if up is self.upstream and self.key_header == "x-goog-api-key":
-            rest = _keyless(rest)
+        role_header = self.role_headers.get(role_of(tag)) if tag in self.models else None
+        if role_header == "x-goog-api-key" or up is self.upstream and self.key_header == "x-goog-api-key":
+            rest = _keyless(rest)                # Google's header goes: the caller's ?key= neither sent nor recorded
         if gemini:                               # the path's model and method, read below as a body's; the body goes on as it came
             asked = gemini[0]
             req = dict(req, model=asked, **({"stream": True} if gemini[1] == "streamGenerateContent" else {}))
@@ -2019,10 +2026,12 @@ def serve(argv=None) -> int:
     """``python3 -m nullius.standard.calls.relay serve --listen HOST:PORT --base URL
     --record DIR --key-file PATH [--model M] [--route TAG=MODEL ...] [--side-model M ...] [--key-header NAME]
     [--public URL] [--prices JSON] [--ledger FILE] [--served-by MODEL=SLUG[,SLUG...] ...] [--reasoning MODEL=LEVEL ...]
-    [--exchanges whole|text|off] [--exchanges-max-mb N] [--upstream ROLE=URL --upstream-key-file ROLE=PATH ...]``.
+    [--exchanges whole|text|off] [--exchanges-max-mb N] [--upstream ROLE=URL --upstream-key-file ROLE=PATH ...]
+    [--role-key-header ROLE=NAME ...]``.
 
     ``--base``: provider endpoint. ``--route``: send a tag as another model. ``--public``: address returned by ``url``.
     ``--upstream``: a role's own provider (``upstreams``), its key in ``--upstream-key-file``.
+    ``--role-key-header``: how a role's routes send their key (``role_headers``).
     The real key is read from ``--key-file`` and nowhere else: an argument or
     an environment variable is visible to anyone who lists processes or
     inspects a container. One JSON line, ``{"listening": "http://host:port"}``, says it
@@ -2060,6 +2069,8 @@ def serve(argv=None) -> int:
                     help=f"the provider a role's routes call instead of --base: ROLE one of {', '.join(ROLES)}")
     ap.add_argument("--upstream-key-file", action="append", default=[], metavar="ROLE=PATH",
                     help="the file that holds that provider's key")
+    ap.add_argument("--role-key-header", action="append", default=[], metavar="ROLE=NAME",
+                    help="how a role's routes send their key: authorization, x-api-key or x-goog-api-key")
     a = ap.parse_args(argv)
     if a.exchanges_max_mb < 1:
         print(json.dumps({"error": f"--exchanges-max-mb {a.exchanges_max_mb}: a whole number of MB, at least 1"}), flush=True)
@@ -2095,6 +2106,11 @@ def serve(argv=None) -> int:
         print(json.dumps({"error": f"--upstream ROLE=URL and --upstream-key-file ROLE=PATH, each ROLE one of {', '.join(ROLES)}, "
                                    "given together"}), flush=True)
         return 2
+    role_headers = dict(h.partition("=")[::2] for h in a.role_key_header)
+    if any(r not in ROLES or h not in ("authorization", "x-api-key", "x-goog-api-key") for r, h in role_headers.items()):
+        print(json.dumps({"error": f"--role-key-header ROLE=NAME, ROLE one of {', '.join(ROLES)}, "
+                                   "NAME authorization, x-api-key or x-goog-api-key"}), flush=True)
+        return 2
     upstreams = {}
     for role, path in files.items():
         try:
@@ -2110,7 +2126,7 @@ def serve(argv=None) -> int:
     r = Relay(a.base, key, a.record, prices=json.loads(a.prices) if a.prices else None, model=a.model,
               side_models=a.side_model, key_header=a.key_header, ledger=a.ledger, serving=serving, reasoning=reasoning,
               routed=True if a.routing else None, timeout=a.timeout, max_calls=a.max_calls, exchanges=a.exchanges, exchanges_max_mb=a.exchanges_max_mb,
-              upstreams=upstreams)
+              upstreams=upstreams, role_headers=role_headers)
     for route in a.route:
         tag, _, model = route.partition("=")
         if not _TAG.match(tag) or not model:

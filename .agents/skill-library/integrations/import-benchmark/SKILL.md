@@ -1,6 +1,6 @@
 ---
 name: import-benchmark
-description: Bring a benchmark into Nullius, the entry point - find the route and ask which, Harbor (its registry, Hub or a new adapter) or the Nullius standard (its own scripts as its Original setup, via import-standard), or refresh a catalogue entry. Use whenever someone wants to add, import, onboard or support a benchmark, a paper's repo or their own fork.
+description: Bring a benchmark into Nullius, the entry point - find the route and ask which, Harbor (its registry, Hub or a new adapter) or the Nullius standard (via import-standard), or refresh a catalogue entry. Use whenever someone wants to add, import, onboard or support a benchmark, a paper's repo or their own fork.
 ---
 
 # Import a benchmark
@@ -166,7 +166,9 @@ When they do, write it locally:
 ```
 
 Nothing is built before the user's yes, and every change is made locally
-first. A route that ends here - Harbor, a refresh - reports decision first:
+first. On a Harbor route or a refresh, run `/check-terms` before the entry
+is written and stop on `differs`; import-standard runs it on its own route.
+A route that ends here - Harbor, a refresh - reports decision first:
 
 ```
 benchmark <key>: <route>   <one line why>
