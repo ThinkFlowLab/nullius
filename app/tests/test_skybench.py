@@ -168,7 +168,7 @@ def score(checks):
                 asyncio.run(driver.native.operate(control, driver.task(self.unit), form))
             control.close.assert_awaited_once()
 
-    def test_server(self):
+    def server_fixture(self) -> tuple[driver.Task, MagicMock]:
         trial = driver.task(self.unit)
         trial.bench = Mock()
         form = trial.bench.Run.return_value
@@ -176,14 +176,37 @@ def score(checks):
         server = MagicMock(server_port=8123)
         trial.bench.make_server.return_value = server
         server.__enter__.return_value = server
+        return trial, server
+
+    def test_server(self):
+        trial, server = self.server_fixture()
+        form = trial.bench.Run.return_value
         with patch.object(driver.native, "import_module"), patch.object(driver.native, "operate", new_callable=AsyncMock, return_value={"seconds": 2}), patch.object(driver.native.subprocess, "run") as launch, patch.object(driver.native.threading, "Thread") as thread:
-            self.assertEqual(driver.native.play(trial, self.home), {"seconds": 2})
+            self.assertEqual(driver.native.play(trial, self.home, driver.native.safari), {"seconds": 2})
             self.assertTrue(thread.call_args.kwargs["daemon"])
             launch.assert_called_once_with(["/usr/bin/open", "-a", "Safari", "http://127.0.0.1:8123/secret/"], check=True, timeout=10)
             form.loaded.wait.assert_called_with(45)
             form.loaded.wait.return_value = False
             with self.assertRaises(TimeoutError):
-                driver.native.play(trial, self.home)
+                driver.native.play(trial, self.home, driver.native.safari)
+            self.assertEqual(server.shutdown.call_count, 2)
+
+    def test_release_browser_lifetime(self) -> None:
+        trial, server = self.server_fixture()
+        form = trial.bench.Run.return_value
+        browser = MagicMock()
+        with patch.object(driver.native, "import_module"), patch.object(driver.native.threading, "Thread"), \
+                patch.object(driver.native, "operate", new_callable=AsyncMock) as operate:
+            operate.return_value = {"seconds": 3}
+            self.assertEqual(driver.native.play(trial, self.home, browser), {"seconds": 3})
+            browser.assert_called_once_with("http://127.0.0.1:8123/secret/")
+            browser.return_value.__enter__.assert_called_once()
+            browser.return_value.__exit__.assert_called_once_with(None, None, None)
+            form.loaded.wait.return_value = False
+            with self.assertRaises(TimeoutError):
+                driver.native.play(trial, self.home, browser)
+            operate.assert_awaited_once()
+            self.assertEqual(browser.return_value.__exit__.call_count, 2)
             self.assertEqual(server.shutdown.call_count, 2)
 
     def test_native_launch(self):
