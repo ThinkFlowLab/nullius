@@ -276,16 +276,7 @@ def summary_of(job) -> ControlSummary | None:
         return None
     sides = [Side(control, True, job.job_id, t.trial_name, _outcome(t), t.reward, t.exception_type,
                   t.p2p_fail, list(t.p2p_failures), t.parts_right) for t in job.trials]
-    each = job.parts_each
     judged = [s for s in sides if s.accepted or s.rejected]
-    if each > 1:
-        scored = [s.parts_right for s in judged if s.parts_right is not None]
-        total, verified = len(sides) * each, len(scored) * each
-        right = sum(scored)
-        expected = verified - right if control == NOP else right
-        failed = sum(s.failed for s in sides) * each
-        return ControlSummary(control, total, expected, verified - expected, failed,
-                              total - verified - failed, running=bool(job.is_running or job.is_preparing))
     wrong = sum(s.earned_credit if control == NOP else s.rejected for s in judged)
     return ControlSummary(
         control, len(sides), len(judged) - wrong, wrong,

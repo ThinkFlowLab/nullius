@@ -53,6 +53,12 @@ class Parts(unittest.TestCase):
                 for i, r in enumerate(rights)]
         return comparison.build(selected(*jobs)).tasks[0]
 
+    def test_differences_smaller_than_one_display_step_still_disagree(self):
+        for size, first in ((3000, 0), (10**18, 10**18 - 2)):
+            jobs = [job([trial("a", "failed_verification", n_parts=size, parts_right=n)], job_id=str(n))
+                    for n in (first, first + 1)]
+            self.assertTrue(comparison.build(selected(*jobs)).tasks[0].differs)
+
     def test_two_failed_tasks_with_different_parts_right_disagree(self):
         self.assertTrue(self.row(2, 0).differs)
         self.assertGreater(self.row(4, 0).movement, self.row(2, 0).movement)

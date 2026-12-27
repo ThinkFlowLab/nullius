@@ -92,7 +92,7 @@ def job_row(job: parse.Job) -> dict:
         "n_tasks_run": job.n_tasks_run,
         "counts": job.counts,
         "n_resolved": job.n_resolved,
-        **({"n_parts_right": job.n_solved, "n_parts": job.n_solvable} if job.parts_each > 1 else {}),
+        **job.part_totals,
         "n_infra": job.n_infra,
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,

@@ -3,6 +3,9 @@
 {% from '_page.html' import page_head %}
 {% from 'runs/_launch_ask.html' import delete_ask, dialogs %}
 {% extends "base.html" %}
+{% macro parts_right(totals) -%}
+  {% if totals %}<small> · Parts right {{ totals.n_parts_right }}/{{ totals.n_parts }}</small>{% endif %}
+{%- endmacro %}
 {% block title %}Runs · Nullius{% endblock %}
 {% block crumb %}/ Runs{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='runs/launches.css') }}">
@@ -58,7 +61,9 @@
         <td class="num lh-solved"><span class="faint" title="A check on the tasks, not a score">{{ NO_VALUE }}</span></td>
         {%- else %}
         <td class="num lh-solved">{% if j and j.scored_only %}<span class="faint" title="Scored, not solved: no pass or fail in this benchmark">{{ NO_VALUE }}</span>
-          {%- elif j %}{{ j.n_solved|count }}<span class="faint">/{{ (j.n_solvable if part == 'fold' or j.start_with or not j.n_planned else j.n_planned * j.parts_each)|count }}</span>
+          {%- elif j %}
+          {%- set planned = j.trials|length if part == 'fold' or j.start_with else (j.n_planned or j.trials|length) %}
+          {{- j.n_resolved|count }}<span class="faint">/{{ planned|count }}</span>{{ parts_right(j.part_totals) }}
           {%- if part == 'fold' and r.not_run %}<span class="la-gap" title="{{ r.notes|join('; ') }}">{{ r.not_run|count }} of {{ r.total|count }} not run</span>{% endif %}
           {%- else %}<span class="faint">{{ NO_VALUE }}</span>{% endif %}
           {%- if j and j.start_with and part != 'fold' and j.n_tasks_run < j.n_tasks %}<span class="la-gap" title="Started on some of its plan: the rates and the mean are over the tasks run">{{ j.n_tasks_run|count }} of {{ j.n_tasks|count }} tasks run</span>{% endif %}</td>
@@ -247,7 +252,7 @@
       <td data-col="raw" data-sort="-1" class="align-right faint" title="{{ score_title }}">{{ NO_VALUE }}</td>
       <td data-col="adjusted" data-sort="{{ j.mean_score }}" class="align-right strong" title="{{ score_title }}">{{ '%.2f'|format(j.mean_score) }}{% if j.mean_score_planned is not none %} <small class="mean-planned faint">{{ '%.2f'|format(j.mean_score_planned) }} planned</small>{% endif %}</td>
       {% else %}
-      <td data-col="solved" data-sort="{{ j.n_solved }}" class="align-right">{{ j.n_solved|count }}</td>
+      <td data-col="solved" data-sort="{{ j.n_resolved }}" class="align-right">{{ j.n_resolved|count }}{{ parts_right(j.part_totals) }}</td>
       {# A run nothing scored (a standalone trajectory, a span export) has no
          rate, not a rate of zero: it shows absence and sorts below a measured 0%. #}
       <td data-col="raw" data-sort="{{ -1 if j.raw_solve_rate is none else j.raw_solve_rate }}" class="align-right faint"

@@ -106,7 +106,7 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "parts_by": job.parts_by,
         "scored_only": job.scored_only,
         "n_resolved": job.n_resolved,
-        **({"n_parts_right": job.n_solved, "n_parts": job.n_solvable} if job.parts_each > 1 else {}),
+        **job.part_totals,
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
         "n_infra": job.n_infra,
@@ -233,9 +233,10 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
                 rows.append((f"{by.capitalize()} {g}", [_cell(key, m) for m in means]))
             continue
         if key == "n_resolved":
+            rows.append((label, [NO_VALUE if c["totals"]["scored_only"] else _cell(key, c["totals"][key]) for c in columns]))
             totals = [c["totals"] for c in columns]
-            rows.append((label, [NO_VALUE if t["scored_only"] else f"{t['n_parts_right']}/{t['n_parts']}"
-                                 if "n_parts" in t else _cell(key, t[key]) for t in totals]))
+            if any("n_parts" in t for t in totals):
+                rows.append(("Parts right", [f"{t['n_parts_right']}/{t['n_parts']}" if "n_parts" in t else NO_VALUE for t in totals]))
             continue
         rows.append((label, [_cell(key, c["totals"][key]) for c in columns]))
     label_width = max(len(label) for label, _ in rows)

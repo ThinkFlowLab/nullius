@@ -8,6 +8,7 @@ quietly joining two unrelated rows merely because their short names match.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from fractions import Fraction
 from typing import Mapping, Sequence
 
 from nullius.runs import attempts as task_attempts, parse
@@ -116,12 +117,12 @@ class TaskRow:
         counts = [a.parts for a in tried]
         if not all(counts):
             counts = [(a.n_passed, a.n_ran) for a in tried]
-        return [(n + 1) / (total + 2) if smooth else n / total for n, total in counts]
+        return [(n + 1) / (total + 2) if smooth else Fraction(n, total) for n, total in counts]
 
     @property
     def rate_moved(self) -> bool:
         """The runs differ in pass rate, share of correct parts or mean score."""
-        return len({round(rate, 3) for rate in self._rates()}) > 1
+        return len(set(self._rates())) > 1
 
     @property
     def differs(self) -> bool:

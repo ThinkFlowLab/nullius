@@ -841,7 +841,7 @@ def feed_outcome(kind: str, score: Optional[dict], exception: Optional[tuple]) -
     if kind == "pass":
         reward = score.get("reward")
         event = {"outcome": "resolved" if reward == 1.0 else "unresolved", "reward": reward, "evidence": f"reward {reward}"}
-        if (right := parts_right(score)) is not None:
+        if (right := parts_right(score, reward == 1.0)) is not None:
             event.update(parts=score["parts"]["n"], right=right)
         return event
     value = score.get("score", score.get("reward"))

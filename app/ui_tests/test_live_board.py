@@ -759,6 +759,13 @@ for (const query of ['', '?view=live', '?view=logs', '?view=results']) {
         after = self.render(json.loads((FIXTURE / "harbor-prepare-x4" / "expected.json").read_text()))
         self.assertIn("4<small>/4</small>", after["stats"]); self.assertTrue(after["finished"])
 
+    def test_rates_exclude_stopped_trials_only_from_adjusted_and_keep_parts_separate(self):
+        s = json.loads((FIXTURE / "rate-eta" / "expected.json").read_text())
+        s["counts"].update(completed=2, resolved=1, cancelled=1, n_parts_right=4, n_parts=8)
+        stats = visible(self.render(s)["stats"])
+        self.assertIn("Raw solve rate so far 50 % Adjusted so far 100 %", stats)
+        self.assertIn("Parts right 4/8", stats)
+
     def test_renderer_shows_rate_and_eta_as_text_beside_phase_counters_outcome_and_activity(self):
         # rate-eta: hand-written so that one snapshot carries everything the
         # board can say — a measured rate (126100 tokens over the 30 s window →

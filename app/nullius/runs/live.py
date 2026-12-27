@@ -527,7 +527,15 @@ def _counts(trials: list, n_total: int | None) -> dict:
     """The count block over a list of trials. ``n_total`` is what the feed
     declared for the job; a lane passes the trials it has seen."""
     done = [t._previous or t for t in trials if t.outcome is not None or t._previous is not None]
+    judged = [t for t in done if t.outcome in ("resolved", "unresolved")]
+    extra = {}
+    if judged and all(t.right is not None and t.parts == judged[0].parts for t in judged):
+        extra = {"n_parts_right": sum(t.right for t in judged), "n_parts": len(done) * judged[0].parts}
+    # During manual retries the running cards hide the previous outcomes used in the counts.
+    if any(t._previous is not None for t in trials):
+        extra["n_infra"] = sum(t.outcome in ("infra_error", "budget", "cancelled") for t in done)
     return {
+        **extra,
         # Unknown until job.prepare/job.start says, or a trial appears: a
         # "0 tasks" header during preparation would be a lie.
         "total": n_total if n_total is not None else (len(trials) or None),
@@ -682,7 +690,7 @@ def fold(events: list[Event], now: datetime | None = None, notices: list[str] | 
             t.outcome = d["outcome"]
             t.reward = _num(d.get("reward"))
             t.score = _num(d.get("score"))
-            t.right = valid_parts_right(d.get("parts"), d.get("right")) if t.outcome in ("resolved", "unresolved") else None
+            t.right = valid_parts_right(d.get("parts"), d.get("right"), t.outcome == "resolved") if t.outcome in ("resolved", "unresolved") else None
             t.parts = _num(d.get("parts"), int) if t.outcome == "scored" or t.right is not None else None
             t.finished_at = e.ts
             if t.phase and t.phase not in t.phases_done:

@@ -23,38 +23,22 @@ class PartsRight(unittest.TestCase):
 
 
 class SolvedParts(unittest.TestCase):
-    """A job whose tasks have parts counts them, in its solved count and its rates; its controls too."""
+    """Part counts are independent of whole-task solve rates."""
 
-    def read(self, *rights, missing=0):
-        from types import SimpleNamespace as Trial
-        job = parse.Job.__new__(parse.Job)
-        job.trials = [Trial(exception_type="", reward=1.0 if r == 4 else 0.0, n_parts=4, parts_right=r, outcome="resolved" if r == 4 else "unresolved", is_infra=False)
-                      for r in rights]
-        job.trials += [Trial(exception_type="", reward=None, n_parts=None, parts_right=None, outcome="api_error", is_infra=True) for _ in range(missing)]
-        return job
+    def test_solved_and_correct_parts_have_their_own_denominators(self):
+        from tests.test_comparison import job, trial
+        j = job([trial("a", n_parts=4, parts_right=4), trial("b", "failed_verification", n_parts=4, parts_right=1),
+                 trial("c", "api_error", exception_type="ApiError")])
+        self.assertEqual((j.parts_each, j.part_totals["n_parts_right"], j.part_totals["n_parts"], j.n_resolved), (4, 5, 12, 1))
+        self.assertEqual((j.raw_solve_rate, j.adjusted_solve_rate), (1/3, 1/2))
+        j.trials[-1].parts_right = 4
+        self.assertEqual(j.part_totals["n_parts_right"], 5)
 
-    def test_the_parts_right_over_all_the_parts(self):
-        job = self.read(4, 2, 3, 2)
-        self.assertEqual((job.parts_each, job.n_solved, job.n_solvable, job.n_resolved), (4, 11, 16, 1))
-
-    def test_a_trial_with_no_score_has_none_right(self):
-        job = self.read(4, 1, missing=1)
-        self.assertEqual((job.n_solved, job.n_solvable, job.n_solvable_ran), (5, 12, 8))
-
-    def test_a_stale_reward_on_a_failed_attempt_earns_no_parts(self):
-        job = self.read(4, 4)
-        failed = job.trials[1]
-        failed.exception_type = "ApiError"
-        failed.is_infra = True
-        self.assertEqual((job.n_solved, job.n_solvable_ran), (4, 4))
-        failed.exception_type = "AgentTimeoutError"
-        failed.is_infra = False
-        self.assertEqual((job.n_solved, job.n_solvable_ran), (4, 8))
-
-    def test_tasks_not_all_with_parts_count_as_one(self):
-        job = self.read(4, 4)
-        job.trials[1].parts_right = None
-        self.assertEqual((job.parts_each, job.n_solved, job.n_solvable), (1, 2, 2))
+    def test_a_report_can_pass_without_a_numeric_reward_or_part_count(self):
+        from tests.test_comparison import job, trial
+        j = job([trial("a", reward=None), trial("b", "failed_verification", n_parts=4, parts_right=3)])
+        self.assertEqual((j.raw_solve_rate, j.adjusted_solve_rate), (0.5, 0.5))
+        self.assertFalse(j.part_totals)
 
     def test_a_partial_nop_is_an_unexpected_reward(self):
         from nullius.runs.feasibility import summary_of
@@ -64,7 +48,7 @@ class SolvedParts(unittest.TestCase):
         job = SimpleNamespace(job_id="j", agent_label="nop", is_control=True, trials=[trial], parts_each=4,
                               is_running=False, is_preparing=False)
         summary = summary_of(job)
-        self.assertEqual((summary.n_behaved, summary.n, summary.n_unexpected, summary.state), (3, 4, 1, "warn"))
+        self.assertEqual((summary.n_behaved, summary.n, summary.n_unexpected, summary.state), (0, 1, 1, "warn"))
         trial.parts_right = 0
         self.assertTrue(summary_of(job).ok)
 

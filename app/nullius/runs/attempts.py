@@ -85,21 +85,24 @@ def has_verdict(trials) -> bool:
     return any(t.outcome not in NO_VERDICT and not (graded and t.outcome not in VERIFIED) for t in ran(trials))
 
 
-def valid_parts_right(n, right) -> int | None:
+def valid_parts_right(n, right, passed=None) -> int | None:
     """Validate a count of correct parts from a score or live event."""
-    return right if type(n) is int and n > 0 and type(right) is int and 0 <= right <= n else None
+    if type(n) is int and n > 0 and type(right) is int and 0 <= right <= n:
+        if passed is None or passed == (right == n):
+            return right
+    return None
 
 
-def parts_right(score) -> int | None:
+def parts_right(score, passed=None) -> int | None:
     parts = score.get("parts") if isinstance(score, dict) else None
-    return valid_parts_right(parts.get("n"), parts.get("right")) if isinstance(parts, dict) else None
+    return valid_parts_right(parts.get("n"), parts.get("right"), passed) if isinstance(parts, dict) else None
 
 
 def part_counts(trials) -> tuple | None:
     """Correct parts and common trial size. Unscored attempts earn no credit."""
     each, right = None, 0
     for t in trials:
-        if t.reward is None or t.exception_type or t.outcome == classify.UNKNOWN:
+        if t.exception_type or t.outcome not in VERIFIED:
             continue
         if t.parts_right is None or not t.n_parts or each not in (None, t.n_parts):
             return None

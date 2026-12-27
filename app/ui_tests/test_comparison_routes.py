@@ -252,6 +252,19 @@ class ComparisonRoutes(unittest.TestCase):
         control = self.get(cohort="matched", view="tasks")
         self.assertEqual(re.findall(r'<span>Tokens</span><strong>(.*?)</strong>', control), ["130", "0"])
 
+    def test_runs_lists_solved_tasks_and_labels_correct_parts(self):
+        partial = job([trial("a", "failed_verification", n_parts=4, parts_right=3)])
+        with patch.object(web.shared, "_load_jobs", return_value=[partial]):
+            body = self.get("/runs")
+        self.assertRegex(body, r'<td data-col="solved" data-sort="0"[^>]*>0<small> · Parts right 3/4</small></td>')
+
+    def test_parts_and_solves_are_separate_on_the_page(self):
+        self.left.trials = [trial("a", "failed_verification", n_parts=4, parts_right=3)]
+        self.right.trials = [trial("a", "resolved", n_parts=4, parts_right=4)]
+        body = self.get()
+        self.assertIn("0/1", self.row(body, "Solved"))
+        self.assertIn("3/4", self.row(body, "Parts right"))
+
     def test_controls_are_never_ranked_in_matched_metrics(self):
         self.right.agent_name = "nop"
         self.right.trials = [trial("shared", "no_patch", cost_usd=0, n_input_tokens=0, n_output_tokens=0, n_cache_tokens=0)]
@@ -710,10 +723,18 @@ class ScoredRunsCompared(unittest.TestCase):
         whole = job([trial("a", "failed_verification")])
         parts = job([trial("a", "failed_verification", n_parts=4, parts_right=3)])
         rows = {r["key"]: r for r in web_compare.summary_rows([whole, parts])}
-        self.assertEqual(rows["solved"]["cells"], ["0/1", "3/4"])
-        for key in ("solved", "raw_rate", "adjusted_rate"):
-            self.assertEqual(rows[key]["classes"], ["", ""])
-            self.assertEqual(rows[key]["deltas"], [("", ""), ("", "")])
+        self.assertEqual(rows["solved"]["cells"], ["0/1", "0/1"])
+        self.assertEqual(rows["parts_right"]["cells"][1], "3/4")
+        self.assertEqual(rows["parts_right"]["deltas"], [("", ""), ("", "")])
+
+    def test_a_control_does_not_remove_part_rankings_or_deltas(self):
+        from web import compare as web_compare
+        runs = [job([trial("a", "failed_verification", n_parts=4, parts_right=r)]) for r in (2, 3)]
+        runs.append(job([trial("a", "failed_verification")], agent="nop"))
+        parts = next(r for r in web_compare.summary_rows(runs) if r["key"] == "parts_right")
+        self.assertIn("best", parts["classes"][1])
+        self.assertIn("+25", parts["deltas"][1][0])
+        self.assertEqual(parts["deltas"][2], ("", ""))
 
     def test_task_detail_ranks_correct_parts_only_for_equal_task_sizes(self):
         from web import compare as web_compare

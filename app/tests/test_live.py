@@ -132,6 +132,20 @@ class Fold(unittest.TestCase):
         self.assertIsNone(board["mean_reward"])
         self.assertEqual(board["totals"]["cost_usd"], 0.25)
 
+    def test_manual_reruns_preserve_parts_and_cancelled_trials_are_not_eligible(self):
+        lines = [ev(1, "job.start", trial=None, n_total=2, agents=["agent"]),
+                 ev(2, "trial.phase", task="task", agent="agent", phase="agent_run"),
+                 ev(3, "trial.end", outcome="unresolved", reward=0, parts=4, right=3),
+                 ev(4, "trial.end", trial="other", outcome="cancelled"),
+                 ev(5, "job.end", trial=None),
+                 ev(6, "job.start", trial=None, n_total=2, agents=["agent"], tasks=["task"]),
+                 ev(7, "trial.queued", position=0), ev(8, "trial.phase", phase="agent_run")]
+        for n in (5, 8):
+            c = board_of(*lines[:n]).snapshot()["counts"]
+            self.assertEqual((c["completed"] - c.get("n_infra", c["cancelled"]), c["n_parts_right"], c["n_parts"]), (1, 3, 8))
+        c = board_of(*lines, ev(9, "trial.end", outcome="resolved", reward=1, parts=4, right=4)).snapshot()["counts"]
+        self.assertEqual((c["resolved"], c["n_parts_right"]), (1, 4))
+
     def test_manual_reruns_keep_the_previous_result_in_the_totals_until_replaced(self):
         for outcome, reward in (("resolved", 1.0), ("unresolved", 0.0), ("scored", 0.5)):
             with self.subTest(outcome=outcome):
