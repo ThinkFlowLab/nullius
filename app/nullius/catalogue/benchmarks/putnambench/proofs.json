@@ -1,0 +1,31 @@
+{
+  "schema": "nullius.proofs/v1",
+  "kind": "benchmark",
+  "key": "putnambench",
+  "versions": {
+    "": {
+      "proven": {
+        "putnambench": {
+          "units": {
+            "units": 672,
+            "passed": "672 ids, the same twice, unique"
+          },
+          "nop": {
+            "passed": "0/672",
+            "value": 0.0,
+            "expect": {
+              "at_most": 0.0
+            },
+            "units": 672,
+            "counts": {
+              "zero": 672,
+              "full": 0,
+              "errored": 0,
+              "unscored": 0
+            }
+          }
+        }
+      }
+    }
+  }
+}
