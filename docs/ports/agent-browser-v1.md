@@ -90,17 +90,17 @@ A benchmark whose browser tools are its upstream's own code declares `agent.tool
 
 ## For a benchmark's driver
 
-The shared code is `app/nullius/standard/protocols/browser_port.py`, and `computer_pipe.py` beside it. Declaring the port starts no browser. The driver starts each piece below in setup and closes it at the unit's end, as the kit's driver does.
+The shared code is `app/nullius/standard/protocols/browser_port.py`, and `computer_pipe.py` beside it. Declaring the port starts no browser. The driver starts each piece below in setup and closes it at the unit's `end`, which `driver.unit_end` asks for, as the kit's driver does.
 
 | Piece | What the driver gives or does |
 | --- | --- |
-| The install | `@playwright/mcp@0.0.87` and the Chromium it installs, in the driver's `driver.install`; the folder is `playwright`'s first argument |
+| The install | The kit's `driver.install` (`kits/agent-browser-v1/standard.json`), copied whole: the package, its Chromium under `{install}/browsers`, and the Node and launch checks; the folder is `playwright`'s first argument. Its `host.node`, named in an option value's `needs`, checks Node before Run |
 | `Folder` | The unit's folder, for the socket and the browser's files; removed by `close`, or by its reaper once the driver's process is gone |
 | `Proxy` | The destinations the unit's browser may reach, `address:port` each, and the path of the proxy's record |
 | `Credential` | The HTTP Basic credential the browser gives one origin, or none |
 | `playwright` | The install, the folder, the credential and the proxy's address: the browser's command, environment and working folder |
 | `Browser` | That command, the socket's path in the folder, the call log's path, the call bound, the step budget or none, the progress file's path or none, and the proxy; `close` ends the browser, its server and the proxy |
-| The session's server | Setup's `mcp` entry names a stdio server that runs `computer_pipe.py SOCKET`, which joins the session's stdio to the socket; the kit's is its `pipe.py` |
+| The session's server | An `mcp_servers` entry that runs `computer_pipe.py SOCKET`, which joins the session's stdio to the socket, the kit's `pipe.py`; setup's `mcp` entry names it, the socket's path its argument |
 
 ## The kit
 
@@ -129,5 +129,5 @@ The shared code is `app/nullius/standard/protocols/browser_port.py`, and `comput
 
 | Piece | What it needs |
 | --- | --- |
-| The machine | Node.js 20 or later and npm on PATH, which run Playwright MCP, and the libraries Chromium needs. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run. It is refused when that Node is older than the package needs, naming the version found, or when Playwright cannot start the installed Chromium. That refusal names the install folder and ends with Playwright's last lines; the folder's `install.log` holds the browser's own error, such as the library it lacks |
+| The machine | Node.js 20 or later and npm on PATH, which run Playwright MCP, and the libraries Chromium needs; on Debian and Ubuntu, `npx -p @playwright/mcp@0.0.87 playwright install-deps chromium` installs those with apt-get, as root. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run. That install is refused when that Node is older than the package needs, naming the version found, or when Playwright cannot start the installed Chromium. That refusal names the install folder and ends with Playwright's last lines; the folder's `install.log` holds the browser's own error, such as the library it lacks. Both are checked when a run installs, once per install; a run that finds the install made checks neither |
 | The controls | The null control passes no check; the reference passes all nine |
