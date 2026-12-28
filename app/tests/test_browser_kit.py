@@ -1374,8 +1374,8 @@ class Driver(unittest.TestCase):
         self.addCleanup(echo.server_close)
         self.addCleanup(echo.shutdown)
         site_alone = driver.network
-        with mock.patch.object(driver, "network", lambda origin: browser_port.Network(
-                (*site_alone(origin).local, f"127.0.0.1:{echo.server_address[1]}"), False)):   # the echo reached too
+        with mock.patch.object(driver, "network", lambda origin: (
+                *site_alone(origin), f"127.0.0.1:{echo.server_address[1]}")):                  # the echo reached too
             got = driver.setup("read", self.dir)
         url, code = re.search(r"http://\S+/", got["prompt"]).group(0), driver.OPEN["read"].code
         c = driver.Client(got["mcp"][0]["args"][0])
@@ -1466,8 +1466,8 @@ class Driver(unittest.TestCase):
         made: list[browser_port.Proxy] = []
         real = browser_port.Proxy
 
-        def kept(network: browser_port.Network, record: str) -> browser_port.Proxy:
-            made.append(real(network, record))
+        def kept(reach: tuple[str, ...], record: str) -> browser_port.Proxy:
+            made.append(real(reach, record))
             self.addCleanup(made[-1].close)
             return made[-1]
 

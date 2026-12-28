@@ -46,15 +46,9 @@ A `browser_navigate` to anything but an `http://` or `https://` address is refus
 
 ## Addresses and the network
 
-Only `http://` and `https://` addresses open. What the browser may reach is the benchmark's to name, and every request of the browser goes through a proxy of the unit's own (`backends/egress.py`) on 127.0.0.1, narrowed to that choice.
+Only `http://` and `https://` addresses open. The benchmark names the destinations the browser may reach, an address and port each, such as a site it serves on the loopback. The browser reaches those, exactly as listed, and nothing else: no public address, ever. Naming none reaches nothing. Every request of the browser goes through a proxy of the unit's own (`backends/egress.py`) on 127.0.0.1 that lets those destinations alone through.
 
-| What the benchmark names | What the browser reaches |
-| --- | --- |
-| Local destinations, an address and port each | Those destinations, exactly as listed, such as a site the benchmark serves on the loopback. Nothing else |
-| Local destinations and public addresses | Those destinations, and any global address: never a private range, loopback, link-local, the shared range `100.64.0.0/10`, the docker bridge, nor an address of the machine itself |
-| Neither | Nothing |
-
-Chromium's own ways around a proxy are closed: its bypass of the loopback, its own name lookups, WebRTC's unproxied UDP, QUIC, and its autofill query. The browser and each of its contexts are given the proxy with no bypass. A proxy that is gone leaves the browser no network, never a direct one. The proxy ends with the browser, and on its own once the benchmark's process is gone. Once the proxy ends while the browser is up, the browser's process group is killed at once and every later call fails saying so.
+Chromium's own ways around a proxy are closed: its bypass of the loopback, its own name lookups, WebRTC's unproxied UDP and QUIC. The browser and each of its contexts are given the proxy with no bypass. A proxy that is gone leaves the browser no network, never a direct one. The proxy ends with the browser, and on its own once the benchmark's process is gone. Once the proxy ends while the browser is up, the browser's process group is killed at once and every later call fails saying so.
 
 A credential the benchmark names (HTTP Basic, for one origin) reaches the browser in a configuration file of the unit's folder, never on a command line, and the browser gives it to that origin alone.
 
@@ -85,7 +79,7 @@ The call log holds no argument and no result: not the address opened, not the te
 - Every record under `verifier/` but the one the site keeps in memory is forgeable by an agent running as that user: any process of that user can write those files.
 - The proxy's record is world-readable (0644), stops naming refusals past 2000, and has no bound on its `allowed` or `unreachable` lines; a browser that keeps opening connections grows it without end.
 - A page's own timer can still send a request in the milliseconds between the proxy's end and the browser's kill.
-- Playwright's default switches turn most of Chromium's background traffic off (`--disable-background-networking`, `--disable-component-update`, `--disable-sync` among them), and the port points the autofill query at a dead address (`--autofill-server-url`). With public addresses open, what those switches leave goes out through the proxy like any other request of the browser. Chromium's own sandbox is off, which is Playwright MCP's default.
+- Chromium's own sandbox is off, which is Playwright MCP's default.
 - The kit's verdicts judge outcomes, never the tool that made them. An agent that reads the kit's source and does the thing asked can also reach the code by other honest means.
 
 ## For a benchmark author

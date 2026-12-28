@@ -311,9 +311,9 @@ def child(folder: str, credential: port.Credential, proxy: str) -> tuple[list[st
     return port.playwright(INSTALL, folder, credential, proxy)
 
 
-def network(origin: str) -> port.Network:
+def network(origin: str) -> tuple[str, ...]:
     """What a unit's browser may reach: its site, at ``origin``, alone."""
-    return port.Network((urllib.parse.urlsplit(origin).netloc,), False)
+    return (urllib.parse.urlsplit(origin).netloc,)
 
 
 def read_lines(path: str) -> list[dict]:

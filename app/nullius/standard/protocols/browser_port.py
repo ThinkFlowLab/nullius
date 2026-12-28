@@ -25,10 +25,10 @@ unit's browser, or none); it reaches the child in a configuration file of the un
 and the browser gives it to no other origin. ``Folder`` is the unit's folder, removed by its reaper once the caller's
 process is gone, however it went.
 
-The caller names what the unit's browser may reach (``Network``): local destinations, an address and port each, such
-as a site it serves on the loopback, and whether public addresses are open, as ``backends/egress.py`` defines them;
-naming neither reaches nothing. Every request of the browser goes through that proxy (``Proxy``), on 127.0.0.1 and
-narrowed to the network, which writes one JSON line per connection to a file the caller names. The browser and each of
+The caller names the destinations the unit's browser may reach, an address and port each, such as a site it serves on
+the loopback; naming none reaches nothing, and no public address is ever reached. Every request of the browser goes
+through ``backends/egress.py`` (``Proxy``), on 127.0.0.1, letting those destinations alone through, which writes one
+JSON line per connection to a file the caller names. The browser and each of
 its contexts are given the proxy with no bypass, the loopback included, no name lookup of their own, no UDP of WebRTC's
 outside the proxy and no QUIC (``playwright``); a proxy that is gone leaves the browser no network, never a direct
 one. The proxy ends with the browser, and on its own once its owner's process is gone, however it went.
@@ -42,7 +42,6 @@ Standard library only.
 """
 from __future__ import annotations
 
-import ipaddress
 import itertools
 import json
 import os
@@ -60,7 +59,6 @@ from dataclasses import dataclass
 from typing import IO, Optional
 
 from nullius.standard.protocols import computer_port as port
-from nullius.standard.requirements.network_requirements import machine_addresses
 
 NAME = "browser"
 ACTS, READS = "acts", "reads"
@@ -115,10 +113,9 @@ os._exit(0)
 """                                                  # egress.py serving until its owner closes its input or is gone
 PROXY_SECONDS = 10                                   # for the proxy to say the port it listens on
 # Chromium's own ways around a proxy, closed: its implicit bypass of the loopback, its own name lookups (the proxy's
-# address is no name), WebRTC's UDP, and QUIC; and its own autofill query, which a public unit would let out
+# address is no name), WebRTC's UDP, and QUIC
 AROUND = ("--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-          "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic",
-          "--autofill-server-url=http://127.0.0.1:9/")
+          "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic")
 PROXY_GONE = "the browser's proxy is gone"
 
 
@@ -142,26 +139,13 @@ class Credential:
     password: str
 
 
-@dataclass(frozen=True)
-class Network:
-    """What a unit's browser may reach: ``local``, ``address:port`` each, as named, and any public address when
-    ``public``."""
-    local: tuple[str, ...]
-    public: bool
-
-
 class Proxy:
-    """``egress.py`` on 127.0.0.1 narrowed to ``network``, writing its record to ``record``; it ends on ``close`` or
-    once this process is gone. Public, it refuses this machine's own global networks too."""
+    """``egress.py`` on 127.0.0.1 letting ``reach`` alone through, ``address:port`` each, as named, writing its record
+    to ``record``; it ends on ``close`` or once this process is gone."""
 
-    def __init__(self, network: Network, record: str) -> None:
+    def __init__(self, reach: tuple[str, ...], record: str) -> None:
         argv = [sys.executable, "-I", "-c", PROXY, EGRESS, "--listen", "127.0.0.1:0",
-                "--local", ",".join(network.local)]
-        if network.public:
-            own = [a for a in machine_addresses() if ipaddress.ip_network(a).is_global]
-            argv += ["--refuse", ",".join(own)] if own else []
-        else:
-            argv += ["--allow", ""]
+                "--local", ",".join(reach), "--allow", ""]
         fd = os.open(record, os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
         try:
             os.fchmod(fd, 0o644)
