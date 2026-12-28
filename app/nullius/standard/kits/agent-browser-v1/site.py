@@ -13,8 +13,9 @@ answer reported to ``ANSWER_PATH`` with whether the press was trusted, and the c
 shows the unit's code for the named link alone; each page fetches its own code, as ``follow``'s. A code and a report of
 what was done (``for_script``) go to a page's own script alone (``by_script``): any other request for them, a document
 load included, gets a refusal that carries no code. A record is kept in memory of the first
-``LINES`` requests the site got: its path, ``Referer``, ``Sec-Fetch-Dest``, ``Sec-Fetch-Site`` and the identity it
-carried, each cut to ``PATH_CHARS``, and a count of those dropped. ``write`` puts the record where the verifier reads
+``LINES`` requests the site got: its path, ``Referer``, ``Sec-Fetch-Dest`` and ``Sec-Fetch-Site``, each cut to
+``PATH_CHARS``, whether it carried the unit's credential (never the password it carried), and a count of those
+dropped. ``write`` puts the record where the verifier reads
 it, once the site is closed. Standard library only."""
 from __future__ import annotations
 
@@ -238,16 +239,16 @@ class Site:
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self) -> None:
-                carried = _password(self.headers.get("Authorization"))
+                matched = _password(self.headers.get("Authorization")) == identity
                 with lock:
                     if len(requests) < LINES:
                         requests.append({"t": time.time(), "method": "GET", "path": self.path[:PATH_CHARS],
-                                         "identity": _cut(carried), "dest": _cut(self.headers.get("Sec-Fetch-Dest")),
+                                         "credential": matched, "dest": _cut(self.headers.get("Sec-Fetch-Dest")),
                                          "site": _cut(self.headers.get("Sec-Fetch-Site")),
                                          "referer": _cut(self.headers.get("Referer"))})
                     else:
                         outer.dropped += 1
-                if carried != identity:
+                if not matched:
                     self._send(401, "text/plain; charset=utf-8", "the unit's credential is needed",
                                ('WWW-Authenticate', 'Basic realm="unit", charset="UTF-8"'))
                     return

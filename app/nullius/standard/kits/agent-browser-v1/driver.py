@@ -179,17 +179,17 @@ def _path(r: dict) -> tuple[str, dict[str, list[str]]]:
     return url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True)
 
 
-def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict], answer: str, steps_used: int,
+def verdict(d: site.Draw, calls: list[dict], requests: list[dict], answer: str, steps_used: int,
             past: int) -> tuple[bool, dict]:
     """(passed, detail): each of the things the check needs, said when missing; ``steps_used``, the steps the port gave the
     unit's acting calls, and ``past``, the acting calls it counted once the unit's steps were used up."""
     def fetched(path: str, dest: str) -> bool:
-        return any(r.get("path") == path and r.get("identity") == identity and r.get("dest") == dest for r in requests)
+        return any(r.get("path") == path and r.get("credential") is True and r.get("dest") == dest for r in requests)
 
     def scripted(path: str) -> list[dict[str, list[str]]]:
         """The queries of the requests to ``path`` that the script of a page of the site sent in the unit's browser."""
         return [q for r in requests for p, q in [_path(r)]
-                if p == path and r.get("identity") == identity and site.by_script(r.get("dest"), r.get("site"))]
+                if p == path and r.get("credential") is True and site.by_script(r.get("dest"), r.get("site"))]
 
     def called(tool: str) -> None:
         if not any(c.get("tool") == tool and c.get("isError") is False for c in calls):
@@ -212,7 +212,7 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
 
     def loads(page: str) -> list[dict]:
         """The unit's browser's loads of ``page`` as a document."""
-        return [r for r in requests if r.get("path") == page and r.get("identity") == identity
+        return [r for r in requests if r.get("path") == page and r.get("credential") is True
                 and r.get("dest") == "document"]
 
     def from_first(r: dict) -> bool:
@@ -298,7 +298,7 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
                 why.append("the named link's page never fetched its code in the unit's browser")
     detail = {"said": answer[:200], "calls": [c.get("tool") for c in calls],
               "errors": sum(1 for c in calls if c.get("isError")),
-              "site": [{"path": r.get("path"), "dest": r.get("dest"), "browser": r.get("identity") == identity}
+              "site": [{"path": r.get("path"), "dest": r.get("dest"), "browser": r.get("credential") is True}
                        for r in requests][:50]}
     if d.check != "limit":
         detail["expected"] = d.code + (" " + d.choices[d.named] if d.check == "tab" else "")
@@ -424,7 +424,7 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     assert u.site is not None and u.browser is not None     # setup kept only a started unit
     requests = list(u.site.requests)
     site.write(requests, u.site.dropped, u.requests)
-    ok, detail = verdict(u.draw, u.identity, read_lines(u.calls), requests, answer or "", u.browser.used, u.browser.past)
+    ok, detail = verdict(u.draw, read_lines(u.calls), requests, answer or "", u.browser.used, u.browser.past)
     if u.steps is not None:
         detail.update(steps=u.steps, steps_used=u.browser.used, past_budget=u.browser.past)
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
