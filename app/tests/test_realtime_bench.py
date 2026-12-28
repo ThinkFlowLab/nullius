@@ -3,6 +3,7 @@ import io
 import json
 import os
 import plistlib
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,9 +12,25 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 from nullius.catalogue.benchmarks.realtimebench import desktop, driver
+from nullius.standard.runner import payload
 
 
 class Results(unittest.TestCase):
+    def test_driver_loads_from_standalone_runner_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            _, snapshot = payload.build(root, catalogue=str(Path(root) / "empty"))
+            app = Path(snapshot) / "app"
+            command = [sys.executable, "-c", "from nullius.catalogue.benchmarks.realtimebench import driver"]
+            result = subprocess.run(command, cwd=root, env={"PYTHONPATH": str(app)},
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_missing_app_guidance_applies_to_both_benchmarks(self) -> None:
+        with patch.object(desktop.native, "login_home", return_value=Path("/empty")), patch.object(
+            Path, "is_dir", return_value=False
+        ), self.assertRaisesRegex(RuntimeError, "Install openSkydive in Applications"):
+            desktop.native.bundle()
+
     def test_cost_requires_complete_billing(self) -> None:
         self.assertIsNone(desktop.cost([]))
         calls = [{"cost_usd": 0.02}, {"cost_usd": 0.05}]
@@ -167,6 +184,19 @@ class Episodes(unittest.TestCase):
 
 
 class Hosting(unittest.TestCase):
+    def test_interrupted_relay_shutdown_leaves_cost_unknown(self) -> None:
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, OPENROUTER_API_KEY="test-key"):
+            prompt = Path(root) / "prompt.txt"
+            prompt.write_text("official prompt")
+            with patch.object(desktop.relay, "Relay") as relay, patch.object(desktop, "application"), patch.object(
+                desktop, "run", side_effect=KeyboardInterrupt
+            ):
+                relay.return_value.start.return_value.stop.side_effect = SystemExit
+                with self.assertRaises(SystemExit):
+                    desktop.hosted(prompt, "test-model")
+                self.assertEqual(json.loads((Path(root) / "billing.json").read_text()),
+                                 {"model": "test-model", "calls": None, "usd": None})
+
     def test_relay_record_survives_interrupt(self) -> None:
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, OPENROUTER_API_KEY="test-key"):
             prompt = Path(root) / "prompt.txt"

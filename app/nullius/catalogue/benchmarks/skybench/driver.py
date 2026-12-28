@@ -8,7 +8,10 @@ from types import ModuleType
 
 from nullius.standard.protocols.jsonl import serve
 
-native = importlib.import_module("native" if not __package__ else ".native", __package__)
+if __package__:
+    from . import native
+else:
+    import native
 
 SPLITS = {"mac-applications": ("job-application", [2, 4, 5]),
           "practice": ("job-application", [1]), "applications": ("job-application", range(101, 106)),

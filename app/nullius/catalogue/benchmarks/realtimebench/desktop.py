@@ -10,6 +10,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
+from nullius import ondisk
 from nullius.catalogue.benchmarks.skybench import native
 from nullius.standard.calls import relay
 
@@ -100,6 +101,9 @@ def cost(calls: list[dict]) -> float | None:
 def hosted(prompt_file: Path, model: str) -> None:
     folder = prompt_file.parent
     key = os.environ.pop("OPENROUTER_API_KEY")
+    # The launcher can terminate the relay before outstanding requests finish.
+    billing = folder / "billing.json"
+    ondisk.write_whole(billing, json.dumps(dict(model=model, calls=None, usd=None)))
     proxy = relay.Relay(OPENROUTER, key, str(folder), model=model, max_calls=180).start()
     try:
         with application(model, proxy.url("calls"), relay.PLACEHOLDER_KEY) as link:
@@ -109,7 +113,7 @@ def hosted(prompt_file: Path, model: str) -> None:
         proxy.stop()
         calls = proxy.calls("calls")
         summary = dict(model=model, calls=len(calls), usd=cost(calls))
-        (folder / "billing.json").write_text(json.dumps(summary))
+        ondisk.write_whole(billing, json.dumps(summary))
 
 
 if __name__ == "__main__":

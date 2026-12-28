@@ -36,7 +36,7 @@ def permissions(bridge: Path) -> None:
                             env=dict(os.environ, HOME=str(login_home())), text=True, stdout=subprocess.PIPE)
     flags = json.loads(result.stdout.splitlines()[0])
     if not all(flags[name] for name in ("accessibility", "input", "screenCapture")):
-        raise RuntimeError("Enable Accessibility and Screen Recording for Jiuwen CUA before starting SkyBench")
+        raise RuntimeError("Enable Accessibility, Input Monitoring and Screen Recording for Jiuwen CUA")
 
 
 def bundle() -> Path:
@@ -45,7 +45,7 @@ def bundle() -> Path:
         path = folder / "openSkydive.app/Contents"
         if path.is_dir():
             return path
-    raise RuntimeError("Install openSkydive 0.3.3 in Applications")
+    raise RuntimeError("Install openSkydive in Applications")
 
 
 @contextmanager
