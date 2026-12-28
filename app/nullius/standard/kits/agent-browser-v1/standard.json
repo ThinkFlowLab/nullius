@@ -55,6 +55,7 @@
         [
           "env",
           "PLAYWRIGHT_BROWSERS_PATH={install}/browsers",
+          "FORCE_COLOR=0",
           "{install}/node_modules/.bin/playwright",
           "screenshot",
           "--channel",
