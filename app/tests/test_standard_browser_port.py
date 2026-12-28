@@ -729,7 +729,8 @@ class Command(unittest.TestCase):
         args = browser["launchOptions"]["args"]
         for flag in ("--proxy-bypass-list=<-loopback>",                       # no implicit bypass for the loopback
                      "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",   # no lookup of its own
-                     "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"):
+                     "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+                     "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic"):
             self.assertIn(flag, args)
         self.assertFalse(any(a.startswith(("--proxy-server", "--no-proxy-server", "--proxy-pac-url",
                                            "--proxy-auto-detect", "--disable-features")) for a in args), args)

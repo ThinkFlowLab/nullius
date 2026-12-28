@@ -8,7 +8,9 @@ browser fails. ``limit`` passes on trusted presses in the prompt's order from it
 unit's step budget, whatever the final message says. The skills judge the outcome whatever tool made it: ``select`` the
 named option as the last sent, ``late`` a trusted press of the late button alone, ``dialog`` one answer and the one
 asked, ``tab`` the new tab's page opened from the first page alone and both codes in the message. The unit's browser reaches its site alone, through the port's
-proxy, whose record is kept beside the verifier's files. No Node, no Chromium."""
+proxy, whose record is kept beside the verifier's files. All of it runs without Node or Chromium, except ``Chromium``:
+with the kit's driver environment installed, the pinned browser gathers no UDP candidate for WebRTC and reaches no
+loopback address it was not given."""
 from __future__ import annotations
 
 import base64
@@ -31,8 +33,10 @@ from unittest import mock
 
 from nullius.standard.contract import definitions
 from nullius.standard.protocols import browser_port
+from nullius.standard.requirements import install
 
 KIT = os.path.join(definitions.KITS, "agent-browser-v1")
+KIT_DEFINITION = definitions.kit("agent.browser/v1")
 
 
 def _module(name: str, file: str) -> ModuleType:
@@ -1493,6 +1497,105 @@ class Driver(unittest.TestCase):
         self.assertFalse(os.path.exists(u.folder.path))
         with self.assertRaises(OSError):
             urllib.request.urlopen(url, timeout=2)
+
+
+
+def _chromium() -> str:
+    """Why the pinned browser cannot be started here, or "" when it can."""
+    if not shutil.which("node"):
+        return "no node on PATH"
+    if not install.ready(install.driver_dir(KIT_DEFINITION)):
+        return "the browser kit's driver environment is not installed (nullius standard conform AGENT --port agent.browser/v1)"
+    return ""
+
+
+# The candidates a page's WebRTC gathers with no ICE server, host ones alone, reported as protocol:type once gathered.
+WEBRTC = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Probe</title></head><body><p id="out">gathering</p>
+<script>
+const seen = [];
+let sent = false;
+function report() {
+  if (sent) return;
+  sent = true;
+  fetch("%s?candidates=" + encodeURIComponent(seen.join(",") || "none"))
+    .then(() => { document.getElementById("out").textContent = "reported"; });
+}
+const pc = new RTCPeerConnection({iceServers: []});
+pc.createDataChannel("probe");
+pc.onicecandidate = e => { if (e.candidate) seen.push(e.candidate.protocol + ":" + e.candidate.type); else report(); };
+pc.createOffer().then(o => pc.setLocalDescription(o));
+setTimeout(report, 5000);
+</script>
+</body></html>
+""" % driver.site.CODE_PATH
+
+
+@unittest.skipIf(_chromium(), _chromium())
+class Chromium(unittest.TestCase):
+    """The kit's unit with the pinned Playwright MCP and its Chromium, as a run starts it."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.dir = os.path.join(self.tmp, "job", "read__1", "workspace")
+        os.makedirs(self.dir)
+        patcher = mock.patch.object(driver, "INSTALL", install.driver_dir(KIT_DEFINITION))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(driver.close_all)
+
+    def reported(self, u: driver.Unit) -> list[str]:
+        """The candidates the probe page reported, waited for."""
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            for r in list(u.site.requests):
+                path, query = driver._path(r)
+                if path == driver.site.CODE_PATH and "candidates" in query:
+                    return query["candidates"][0].split(",")
+            time.sleep(0.2)
+        self.fail("the probe page never reported its candidates")
+
+    def test_webrtc_gathers_no_udp_candidate(self) -> None:
+        with mock.patch.object(driver.site, "PAGE", WEBRTC):
+            got = driver.setup("read", self.dir)
+            u = driver.OPEN["read"]
+            c = driver.Client(got["mcp"][0]["args"][0])
+            try:
+                c.call("browser_navigate", {"url": u.site.url})
+                seen = self.reported(u)
+            finally:
+                c.close()
+        self.assertFalse([s for s in seen if s.startswith("udp:")], seen)
+
+    def test_a_loopback_address_not_given_is_not_reached(self) -> None:
+        heard: list[str] = []
+
+        class Other(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                heard.append(self.path)
+                self.send_response(200)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+        threading.Thread(target=other.serve_forever, daemon=True).start()
+        self.addCleanup(other.server_close)
+        self.addCleanup(other.shutdown)
+        got = driver.setup("read", self.dir)
+        u = driver.OPEN["read"]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.ask("tools/call", {"name": "browser_navigate",
+                                 "arguments": {"url": f"http://127.0.0.1:{other.server_address[1]}/"}})
+        finally:
+            c.close()
+        self.assertEqual(heard, [])
+        self.assertIn(("refused", "127.0.0.1", other.server_address[1]),          # asked of the proxy, which refused it
+                      [(x["event"], x.get("host"), x.get("port")) for x in driver.read_lines(u.record)])
 
 
 if __name__ == "__main__":

@@ -113,9 +113,10 @@ os._exit(0)
 """                                                  # egress.py serving until its owner closes its input or is gone
 PROXY_SECONDS = 10                                   # for the proxy to say the port it listens on
 # Chromium's own ways around a proxy, closed: its implicit bypass of the loopback, its own name lookups (the proxy's
-# address is no name), WebRTC's UDP, and QUIC
+# address is no name), WebRTC's UDP, and QUIC. Chromium reads the first WebRTC switch, its headless shell the second.
 AROUND = ("--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
-          "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic")
+          "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-quic")
 PROXY_GONE = "the browser's proxy is gone"
 
 
