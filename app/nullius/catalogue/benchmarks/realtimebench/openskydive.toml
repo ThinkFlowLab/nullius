@@ -1,0 +1,3 @@
+command = ["python3", "-m", "nullius.catalogue.benchmarks.realtimebench.desktop", "{prompt_file}"]
+focus = ["open", "-a", "Google Chrome for Testing"]
+stopped_by_user = '"outcome": "stopped"'

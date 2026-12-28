@@ -1,0 +1,16 @@
+[
+  {
+    "entry": "realtime_tasks/web/app.py",
+    "setting": "seed",
+    "values": "integer",
+    "default": "42",
+    "nullius": "fixed:42 - default web task seed"
+  },
+  {
+    "entry": "examples/desktop_agents/launch.py",
+    "setting": "--agent / --runs / --countdown",
+    "values": "agent file, directory and seconds",
+    "default": "user selection",
+    "nullius": "not offered - hosted sessions use the official launcher separately"
+  }
+]

@@ -1,0 +1,34 @@
+{
+  "key": "realtimebench",
+  "title": "Realtime-Bench 1.5",
+  "category": "Computer use",
+  "domain": "Run ten timed web tasks in a Chrome guest window. The upstream task verifier checks each outcome.",
+  "scoring": "Task completion",
+  "harness": [
+    "standard"
+  ],
+  "origin": "official",
+  "good_to_know": [
+    "Quit openSkydive and Chrome for Testing. Install openSkydive 0.3.4 and Playwright Chromium on macOS. Run one task at a time.",
+    "Allow Accessibility and Screen Recording for Jiuwen CUA. The model receives Chrome observations."
+  ],
+  "limitations": [
+    "The local pilot excludes the five desktop games. Only the hosted launcher sends recordings and scores to the organizers.",
+    "The authors provide no reference agent for these controls."
+  ],
+  "datasets": [
+    {
+      "key": "web",
+      "title": "Private web pilot",
+      "tasks": 10,
+      "official": "https://github.com/RealtimeAgents/Realtime-Bench",
+      "source": "GitHub",
+      "registry": "",
+      "hub": "",
+      "verifier": "Realtime-Bench web evaluation",
+      "notes": "Five work tasks and five daily life tasks with seed 42."
+    }
+  ],
+  "citation": "@misc{tang2026realtimebenchfrontiermodelssolve,\n      title={Realtime-Bench: Can Frontier Models Solve Real-time Interactive Problems?},\n      author={Jingyu Tang and Xu Yang and Zhehao Zhang and Zheng Wang and Qi Cheng and Haozhe Zhao and Manling Li and Wenxuan Li and Xide Xia and Jiaxin Pei},\n      year={2026},\n      eprint={2610.22155},\n      archivePrefix={arXiv},\n      primaryClass={cs.AI},\n      url={https://arxiv.org/abs/2610.22155},\n}",
+  "citation_source": "https://github.com/RealtimeAgents/Realtime-Bench#citation"
+}

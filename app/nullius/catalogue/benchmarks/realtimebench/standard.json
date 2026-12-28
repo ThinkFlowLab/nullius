@@ -1,0 +1,62 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "realtimebench",
+  "label": "Realtime-Bench 1.5",
+  "summary": "Run ten timed web tasks in a Chrome guest window. The upstream task verifier checks each outcome.",
+  "family": "agent",
+  "units": {
+    "noun": "task",
+    "nouns": "tasks"
+  },
+  "needs": [],
+  "upstream": {
+    "repository": "https://github.com/RealtimeAgents/Realtime-Bench",
+    "tested": "f64f5c94c0e22057759877922cde26333168e59c",
+    "tested_date": "2026-12-28",
+    "license": "MIT"
+  },
+  "driver": {
+    "command": [
+      "{install}/.venv/bin/python",
+      "{here}/driver.py"
+    ],
+    "install": {
+      "python": "3.12",
+      "pip": [
+        "flask==3.1.3",
+        "pydantic==2.14.4"
+      ]
+    }
+  },
+  "limits": {
+    "turn_seconds": 420
+  },
+  "datasets": [
+    {
+      "id": "web",
+      "label": "Private web pilot",
+      "units": 10,
+      "summary": "Five work tasks and five daily life tasks with seed 42."
+    }
+  ],
+  "controls": {
+    "nop": {
+      "source": "nullius",
+      "from": "Open the task and request the verdict without clicking any controls."
+    }
+  },
+  "score": {
+    "kind": "pass",
+    "says": "The task verifier must return resolved=true."
+  },
+  "setups": {
+    "original": {
+      "summary": "Run openSkydive in Chrome for Testing on this Mac.",
+      "reference_agent": "openSkydive for macOS",
+      "providers": {
+        "openrouter": ""
+      },
+      "comparable": false
+    }
+  }
+}
