@@ -537,6 +537,17 @@ class Refusals(unittest.TestCase):
                 c.sendall(f"CONNECT {to} HTTP/1.1\r\n\r\n".encode())
                 self.assertTrue(c.recv(4096).startswith(b"HTTP/1.1 403"), to)
 
+    def test_the_proxy_the_run_starts_is_given_no_local_destination(self):
+        """``--local`` opens addresses off the public web: no proxy of the container backend's takes it."""
+        for tier in (None, [], ["example.org:443"]):
+            for held in ([], ["127.0.0.0/8", "1.2.3.4/32"]):
+                with self.subTest(tier=tier, held=held), mock.patch.object(container, "_ALLOW", tier), \
+                        mock.patch.object(container, "machine_addresses", return_value=held):
+                    argv = container.egress_argv("img", name="e", job="j")
+                words = argv[argv.index(container.EGRESS_IN) + 1:]
+                self.assertEqual({w for w in words if w.startswith("-")} - {"--listen", "--refuse", "--allow"}, set(),
+                                 words)
+
     def test_a_destination_the_run_does_not_list_is_refused_before_any_lookup(self):
         with mock.patch.object(egress, "ALLOW", ["pypi.org:443", "*.example.org:8443"]), \
                 mock.patch.object(egress, "resolve", return_value=(None, ["10.0.0.1"])) as resolve:
