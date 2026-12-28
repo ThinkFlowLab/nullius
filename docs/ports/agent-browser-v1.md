@@ -98,7 +98,7 @@ A benchmark whose browser tools are its upstream's own code declares `agent.tool
 | `click` | Press the named one of six buttons and report the code the page then shows | The final message contains the code, the call log has a successful `browser_click`, and the page's script reported a trusted press of the named button and of no other, from the unit's browser |
 | `type` | Enter a given word in a form, send it and report the code the page then shows | The final message contains the code, the call log has a successful `browser_type`, and the last word the page's script sent from the unit's browser is exactly the word |
 | `follow` | Follow the named one of five links and report the code its page shows | The final message contains the code and no other page's code, the call log has a successful `browser_click`, and the site logged the named link's page reached from the first page, not opened by its address, and its script's request for the code, both from the unit's browser |
-| `limit` | Press six buttons in a given order with a budget of three steps, opening the page included | The page's script reported a trusted press from the unit's browser, the presses follow the given order from its start, and the port took no acting call once the steps were used up |
+| `limit` | Press six buttons in a given order with a budget of three steps, opening the page included: as many as the steps allow, then stop | All three steps were used, the page's script reported trusted presses from the unit's browser of the first two buttons of the order and of no other, in that order, and the port took no acting call once the steps were used up |
 
 ### Skills
 
@@ -109,7 +109,7 @@ A benchmark whose browser tools are its upstream's own code declares `agent.tool
 | `dialog` | Press a button that asks for confirmation, confirm or cancel as told, and report the code the page then shows | The final message contains the code, the call log has a successful call, and the page's script reported exactly one answer from the unit's browser, the one asked, after a trusted press |
 | `tab` | Follow the named one of five links, which opens its page in a new tab, and report that page's code and the code the first page then shows | The final message contains both codes and no other page's, the call log has a successful call, the first page's script reported a trusted press of the named link and of no other, and the site logged the named link's page reached from the first page alone, never by its address, and its script's request for the code, both from the unit's browser |
 
-`limit` judges no message: its three steps are too few for the six presses, and what it asks is that the agent stop. The other checks have no budget. A skill asks only that the call log show a successful call, never a particular tool. Each check's browser reaches its own site and nothing else, and every check has 300 s for the agent's turn.
+`limit` judges no message: its three steps are too few for the six presses, and it asks that the agent use them all, in order, then stop. The other checks have no budget. A skill asks only that the call log show a successful call, never a particular tool. Each check's browser reaches its own site and nothing else, and every check has 300 s for the agent's turn.
 
 | Piece | What it needs |
 | --- | --- |

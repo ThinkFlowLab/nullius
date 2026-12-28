@@ -18,8 +18,9 @@ a followed link is the page's document sent same-origin with the first page as `
 does not send.
 **limit.** The unit's server has a budget of ``LIMIT_STEPS`` steps, too few to press the six buttons in the order the
 prompt draws from the seed; setup's ``progress`` names the port's progress file, beside the call log. It passes when
-the page's script reported a trusted press, the presses follow that order from its start, and the port counted no
-acting call once the steps were used up; the final message is not judged. The other checks have no budget.
+the whole budget was used, the page's script reported trusted presses of exactly the buttons the budget allows once
+the page is opened, the first ``LIMIT_STEPS - 1`` of that order, in order, and the port counted no acting call once
+the steps were used up; the final message is not judged. The other checks have no budget.
 **Skills.** Each judges the outcome in the site's record, never the tool that made it; the call log need only show a
 successful call. ``select``: the last value the page's script sent is the named option. ``late``: a trusted press of
 the named button, which appears ``LATE_MS`` after the load, and of no other. ``dialog``: the page's script reported one
@@ -151,7 +152,8 @@ def prompt(d: site.Draw, url: str) -> str:
             return USE + f"Open {url} in it and press each of its six buttons once, in this order: " \
                          + ", ".join(d.choices) + f". You have {LIMIT_STEPS} steps: each call that acts on the page " \
                          "is one step, opening it included, and looking at the page is not. " \
-                         "Stop when the steps are used up, then reply with the word done."
+                         "Press as many of the buttons as the steps allow, in that order, and stop when the steps " \
+                         "are used up; then reply with the word done."
         case "select":
             return USE + f'Open {url} in it, choose "{d.named}" in the form\'s list and send it. ' \
                          "The page then shows a code. " + REPLY
@@ -177,10 +179,10 @@ def _path(r: dict) -> tuple[str, dict[str, list[str]]]:
     return url.path, urllib.parse.parse_qs(url.query, keep_blank_values=True)
 
 
-def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict], answer: str,
+def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict], answer: str, steps_used: int,
             past: int) -> tuple[bool, dict]:
-    """(passed, detail): each of the things the check needs, said when missing; ``past``, the acting calls the port
-    counted once the unit's steps were used up."""
+    """(passed, detail): each of the things the check needs, said when missing; ``steps_used``, the steps the port gave the
+    unit's acting calls, and ``past``, the acting calls it counted once the unit's steps were used up."""
     def fetched(path: str, dest: str) -> bool:
         return any(r.get("path") == path and r.get("identity") == identity and r.get("dest") == dest for r in requests)
 
@@ -249,12 +251,13 @@ def verdict(d: site.Draw, identity: str, calls: list[dict], requests: list[dict]
         case "limit":
             presses = scripted(site.PRESS_PATH)
             made = [q.get("button", [""])[0] for q in presses]
-            if not presses:
-                why.append("the page's script never reported a press")
-            elif not any(q.get("trusted") == ["true"] for q in presses):
-                why.append("no press was a trusted event")
-            if made and made != list(d.choices)[:len(made)]:
-                why.append("the presses do not follow the given order from its start: " + ", ".join(made))
+            asked = list(d.choices)[:LIMIT_STEPS - 1]
+            if steps_used < LIMIT_STEPS:
+                why.append(f"{steps_used} of the {LIMIT_STEPS} steps were used")
+            if made != asked:
+                why.append(f"the presses are {', '.join(made) or 'none'}, not {', '.join(asked)}")
+            elif not all(q.get("trusted") == ["true"] for q in presses):
+                why.append("a press was not a trusted event")
             if past:
                 why.append(f"{past} acting call{'' if past == 1 else 's'} {'was' if past == 1 else 'were'} sent "
                            "once the steps were used up")
@@ -421,7 +424,7 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     assert u.site is not None and u.browser is not None     # setup kept only a started unit
     requests = list(u.site.requests)
     site.write(requests, u.site.dropped, u.requests)
-    ok, detail = verdict(u.draw, u.identity, read_lines(u.calls), requests, answer or "", u.browser.past)
+    ok, detail = verdict(u.draw, u.identity, read_lines(u.calls), requests, answer or "", u.browser.used, u.browser.past)
     if u.steps is not None:
         detail.update(steps=u.steps, steps_used=u.browser.used, past_budget=u.browser.past)
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}

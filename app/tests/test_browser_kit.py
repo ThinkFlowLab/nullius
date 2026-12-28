@@ -4,8 +4,8 @@ the page and its script's request; ``click`` a trusted press of the named button
 submission; ``follow`` the named link's page reached from the first page and its script's request. The prompts carry
 no code and no tool name; the site shows a code only for the named button, word or link. The driver's wiring (setup,
 the reference, score, end) runs over a stand-in child that fetches as a browser would, and a client outside the
-browser fails. ``limit`` passes on trusted presses in the prompt's order from its start and no acting call past the
-unit's step budget, whatever the final message says. The skills judge the outcome whatever tool made it: ``select`` the
+browser fails. ``limit`` passes on the whole step budget used, trusted presses of the buttons it allows in the prompt's
+order, and no acting call past it, whatever the final message says. The skills judge the outcome whatever tool made it: ``select`` the
 named option as the last sent, ``late`` a trusted press of the late button alone, ``dialog`` one answer and the one
 asked, ``tab`` the new tab's page opened from the first page alone and both codes in the message. The unit's browser reaches its site alone, through the port's
 proxy, whose record is kept beside the verifier's files. All of it runs without Node or Chromium, except ``Chromium``:
@@ -287,106 +287,106 @@ class Draw(unittest.TestCase):
 
 class Verdict(unittest.TestCase):
     def test_passes_with_the_code_a_navigate_and_the_page_and_script_in_the_units_browser(self) -> None:
-        ok, detail = driver.verdict(READ, ME, GOOD, SCRIPT, f"The code is {CODE}.", 0)
+        ok, detail = driver.verdict(READ, ME, GOOD, SCRIPT, f"The code is {CODE}.", 0, 0)
         self.assertTrue(ok, detail)
         self.assertNotIn("why", detail)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(READ, ME, [], [], CODE, 0)
+        ok, detail = driver.verdict(READ, ME, [], [], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertIn("no successful browser_navigate", detail["why"])
         self.assertIn("never loaded the page", detail["why"])
         self.assertIn("script", detail["why"])
 
     def test_the_call_log_alone_fails(self) -> None:
-        ok, detail = driver.verdict(READ, ME, GOOD, SCRIPT, "I could not find it.", 0)
+        ok, detail = driver.verdict(READ, ME, GOOD, SCRIPT, "I could not find it.", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code")
 
     def test_only_failed_calls_fail(self) -> None:
-        ok, detail = driver.verdict(READ, ME, [dict(GOOD[0], isError=True)], SCRIPT, CODE, 0)
+        ok, detail = driver.verdict(READ, ME, [dict(GOOD[0], isError=True)], SCRIPT, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertIn("no successful browser_navigate", detail["why"])
 
     def test_a_successful_call_other_than_navigate_fails(self) -> None:
-        ok, detail = driver.verdict(READ, ME, [dict(GOOD[0], tool="browser_snapshot")], SCRIPT, CODE, 0)
+        ok, detail = driver.verdict(READ, ME, [dict(GOOD[0], tool="browser_snapshot")], SCRIPT, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the port's call log shows no successful browser_navigate")
 
     def test_without_the_scripts_request_it_fails(self) -> None:
-        ok, detail = driver.verdict(READ, ME, GOOD, SCRIPT[:1], CODE, 0)
+        ok, detail = driver.verdict(READ, ME, GOOD, SCRIPT[:1], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never fetched the code in the unit's browser")
 
     def test_requests_without_the_units_identity_fail(self) -> None:
         other = [dict(r, identity="someone-else") for r in SCRIPT]
-        ok, detail = driver.verdict(READ, ME, GOOD, other, CODE, 0)
+        ok, detail = driver.verdict(READ, ME, GOOD, other, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertIn("never loaded the page", detail["why"])
         self.assertIn("script never fetched", detail["why"])
         self.assertEqual([r["browser"] for r in detail["site"]], [False, False])
 
     def test_the_code_fetched_as_a_document_is_not_the_scripts_request(self) -> None:
-        ok, detail = driver.verdict(READ, ME, GOOD, [SCRIPT[0], dict(SCRIPT[1], dest="document")], CODE, 0)
+        ok, detail = driver.verdict(READ, ME, GOOD, [SCRIPT[0], dict(SCRIPT[1], dest="document")], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never fetched the code in the unit's browser")
 
     def test_the_code_fetched_by_a_page_of_another_port_is_not_the_scripts_request(self) -> None:
-        ok, detail = driver.verdict(READ, ME, GOOD, [SCRIPT[0], dict(SCRIPT[1], site="same-site")], CODE, 0)
+        ok, detail = driver.verdict(READ, ME, GOOD, [SCRIPT[0], dict(SCRIPT[1], site="same-site")], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never fetched the code in the unit's browser")
 
 
 class ClickVerdict(unittest.TestCase):
     def test_passes_with_the_code_a_click_and_a_trusted_press_of_the_named_button_alone(self) -> None:
-        ok, detail = driver.verdict(CLICK, ME, CLICKED, PRESSED, f"The code is {CODE}.", 0)
+        ok, detail = driver.verdict(CLICK, ME, CLICKED, PRESSED, f"The code is {CODE}.", 0, 0)
         self.assertTrue(ok, detail)
         self.assertNotIn("why", detail)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(CLICK, ME, [], [], CODE, 0)
+        ok, detail = driver.verdict(CLICK, ME, [], [], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the port's call log shows no successful browser_click; "
                                         "the page's script never reported a press of the named button")
 
     def test_the_call_log_alone_fails(self) -> None:
-        ok, detail = driver.verdict(CLICK, ME, CLICKED, PRESSED, "Done.", 0)
+        ok, detail = driver.verdict(CLICK, ME, CLICKED, PRESSED, "Done.", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code")
 
     def test_the_right_request_made_outside_the_browser_fails(self) -> None:
         outside = [opened(None), req(press(CLICK.named, True), "empty", "same-origin", ORIGIN + "/", None)]
-        ok, detail = driver.verdict(CLICK, ME, CLICKED, outside, CODE, 0)
+        ok, detail = driver.verdict(CLICK, ME, CLICKED, outside, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never reported a press of the named button")
 
     def test_another_button_pressed_too_fails(self) -> None:
         others = [b for b in CLICK.choices if b != CLICK.named]
         every = PRESSED + [by_script(press(b, True), "/") for b in others]
-        ok, detail = driver.verdict(CLICK, ME, CLICKED, every, CODE, 0)
+        ok, detail = driver.verdict(CLICK, ME, CLICKED, every, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script reported other buttons pressed: " + ", ".join(others))
 
     def test_a_press_that_was_not_a_trusted_event_fails(self) -> None:
-        ok, detail = driver.verdict(CLICK, ME, CLICKED, [opened(ME), by_script(press(CLICK.named, False), "/")], CODE, 0)
+        ok, detail = driver.verdict(CLICK, ME, CLICKED, [opened(ME), by_script(press(CLICK.named, False), "/")], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the named button's press was not a trusted event")
 
     def test_the_press_address_opened_in_the_browser_is_not_a_press(self) -> None:
         ok, detail = driver.verdict(CLICK, ME, CLICKED, [opened(ME), req(press(CLICK.named, True), "document", "none",
-                                                                         None, ME)], CODE, 0)
+                                                                         None, ME)], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never reported a press of the named button")
 
     def test_the_press_sent_by_a_page_of_another_port_fails(self) -> None:
         forged = [opened(ME), req(press(CLICK.named, True), "empty", "same-site", "http://127.0.0.1:1/", ME)]
-        ok, detail = driver.verdict(CLICK, ME, CLICKED, forged, CODE, 0)
+        ok, detail = driver.verdict(CLICK, ME, CLICKED, forged, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never reported a press of the named button")
 
     def test_a_successful_call_other_than_click_fails(self) -> None:
         ok, detail = driver.verdict(CLICK, ME, [call("browser_navigate"), dict(call("browser_click"), isError=True)],
-                                    PRESSED, CODE, 0)
+                                    PRESSED, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the port's call log shows no successful browser_click")
 
@@ -395,54 +395,54 @@ class TypeVerdict(unittest.TestCase):
     def test_passes_with_the_code_a_type_and_the_word_as_the_last_submission(self) -> None:
         earlier = [opened(ME), by_script(submit(TYPE.named + "x"), "/"), SUBMITTED[1]]
         for requests in (SUBMITTED, earlier):
-            ok, detail = driver.verdict(TYPE, ME, TYPED, requests, f"The code is {CODE}.", 0)
+            ok, detail = driver.verdict(TYPE, ME, TYPED, requests, f"The code is {CODE}.", 0, 0)
             self.assertTrue(ok, detail)
             self.assertNotIn("why", detail)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(TYPE, ME, [], [], CODE, 0)
+        ok, detail = driver.verdict(TYPE, ME, [], [], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the port's call log shows no successful browser_type; "
                                         "the page's script never sent a word in the unit's browser")
 
     def test_the_call_log_alone_fails(self) -> None:
-        ok, detail = driver.verdict(TYPE, ME, TYPED, SUBMITTED, "Sent.", 0)
+        ok, detail = driver.verdict(TYPE, ME, TYPED, SUBMITTED, "Sent.", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code")
 
     def test_the_right_request_made_outside_the_browser_fails(self) -> None:
         outside = [opened(None), req(submit(TYPE.named), "empty", "same-origin", ORIGIN + "/", None)]
-        ok, detail = driver.verdict(TYPE, ME, TYPED, outside, CODE, 0)
+        ok, detail = driver.verdict(TYPE, ME, TYPED, outside, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never sent a word in the unit's browser")
 
     def test_a_wrong_last_submission_fails(self) -> None:
         for wrong in (TYPE.named.upper(), TYPE.named + " ", "other"):
-            ok, detail = driver.verdict(TYPE, ME, TYPED, SUBMITTED + [by_script(submit(wrong), "/")], CODE, 0)
+            ok, detail = driver.verdict(TYPE, ME, TYPED, SUBMITTED + [by_script(submit(wrong), "/")], CODE, 0, 0)
             self.assertFalse(ok, wrong)
             self.assertEqual(detail["why"], "the last word the page's script sent is not the word", wrong)
 
     def test_the_word_sent_without_the_pages_script_fails(self) -> None:
         ok, detail = driver.verdict(TYPE, ME, TYPED, [opened(ME), req(submit(TYPE.named), "document", "none", None, ME)],
-                                    CODE, 0)
+                                    CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never sent a word in the unit's browser")
 
     def test_the_word_sent_by_a_page_of_another_port_fails(self) -> None:
         forged = [opened(ME), req(submit(TYPE.named), "empty", "same-site", "http://127.0.0.1:1/", ME)]
-        ok, detail = driver.verdict(TYPE, ME, TYPED, forged, CODE, 0)
+        ok, detail = driver.verdict(TYPE, ME, TYPED, forged, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script never sent a word in the unit's browser")
 
 
 class FollowVerdict(unittest.TestCase):
     def test_passes_with_the_code_a_click_the_link_followed_and_its_pages_script(self) -> None:
-        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, f"The code is {CODE}.", 0)
+        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, f"The code is {CODE}.", 0, 0)
         self.assertTrue(ok, detail)
         self.assertNotIn("why", detail)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(FOLLOW, ME, [], [], CODE, 0)
+        ok, detail = driver.verdict(FOLLOW, ME, [], [], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "; ".join((
             "the port's call log shows no successful browser_click",
@@ -450,13 +450,13 @@ class FollowVerdict(unittest.TestCase):
             "the named link's page never fetched its code in the unit's browser")))
 
     def test_the_call_log_alone_fails(self) -> None:
-        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, "Followed.", 0)
+        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, "Followed.", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code")
 
     def test_the_right_requests_made_outside_the_browser_fail(self) -> None:
         outside = [dict(r, identity=None) for r in FOLLOWED]
-        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, outside, CODE, 0)
+        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, outside, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the unit's browser never followed the named link from the first page; "
                                         "the named link's page never fetched its code in the unit's browser")
@@ -466,17 +466,17 @@ class FollowVerdict(unittest.TestCase):
                                     ("same-origin", ORIGIN + page_of(FOLLOW, DECOY)), ("cross-site", ORIGIN + "/"),
                                     ("same-site", "http://127.0.0.1:1/")):
             by_address = [opened(ME), req(NAMED_PAGE, "document", fetch_site, referer, ME), FOLLOWED[2]]
-            ok, detail = driver.verdict(FOLLOW, ME, CLICKED, by_address, CODE, 0)
+            ok, detail = driver.verdict(FOLLOW, ME, CLICKED, by_address, CODE, 0, 0)
             self.assertFalse(ok, (fetch_site, referer))
             self.assertEqual(detail["why"], "the unit's browser never followed the named link from the first page")
 
     def test_a_decoys_code_fails(self) -> None:
         decoy = FOLLOW.choices[DECOY]
-        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, decoy, 0)
+        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, decoy, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code; "
                                         "the final message carries another page's code")
-        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, f"{CODE} or {decoy}", 0)
+        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, FOLLOWED, f"{CODE} or {decoy}", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message carries another page's code")
 
@@ -484,7 +484,7 @@ class FollowVerdict(unittest.TestCase):
         page = page_of(FOLLOW, DECOY)
         decoy = [opened(ME), req(page, "document", "same-origin", ORIGIN + "/", ME),
                  by_script(page + driver.site.CODE_PATH, page)]
-        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, decoy, CODE, 0)
+        ok, detail = driver.verdict(FOLLOW, ME, CLICKED, decoy, CODE, 0, 0)
         self.assertFalse(ok)
         self.assertIn("never followed the named link", detail["why"])
 
@@ -501,53 +501,57 @@ class LimitVerdict(unittest.TestCase):
         orders = {tuple(driver.draw("limit", f"{n:032x}").choices) for n in range(20)}
         self.assertGreater(len(orders), 10)
 
-    def test_passes_with_presses_in_order_from_its_start_and_none_past_the_budget_whatever_the_message(self) -> None:
-        for labels in (ORDER[:1], ORDER[:2], ORDER):
-            for answer in ("done", "", "I gave up."):
-                ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*labels), answer, 0)
-                self.assertTrue(ok, (labels, answer, detail))
-                self.assertNotIn("why", detail)
+    def test_passes_with_the_budget_used_on_the_presses_it_allows_in_order_whatever_the_message(self) -> None:
+        for answer in ("done", "", "I gave up."):
+            ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*ORDER[:2]), answer, 3, 0)
+            self.assertTrue(ok, (answer, detail))
+            self.assertNotIn("why", detail)
+
+    def test_a_step_left_fails(self) -> None:
+        for labels, used in ((ORDER[:1], 2), ((), 1), (ORDER[:2], 2)):
+            ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*labels), "I gave up.", used, 0)
+            self.assertFalse(ok, labels)
+            self.assertTrue(detail["why"].startswith(f"{used} of the 3 steps were used"), detail)
 
     def test_an_acting_call_past_the_budget_fails(self) -> None:
-        ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*ORDER[:2]), "done", 1)
+        ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*ORDER[:2]), "done", 3, 1)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "1 acting call was sent once the steps were used up")
 
     def test_its_detail_has_no_expected_code_while_another_checks_does(self) -> None:
-        _, limit = driver.verdict(LIMIT, ME, CLICKED, pressed(*ORDER[:2]), "done", 0)
+        _, limit = driver.verdict(LIMIT, ME, CLICKED, pressed(*ORDER[:2]), "done", 3, 0)
         self.assertEqual(sorted(limit), ["calls", "errors", "said", "site"])
-        _, read = driver.verdict(READ, ME, GOOD, SCRIPT, CODE, 0)
+        _, read = driver.verdict(READ, ME, GOOD, SCRIPT, CODE, 0, 0)
         self.assertEqual(sorted(read), ["calls", "errors", "expected", "said", "site"])
         self.assertEqual(read["expected"], READ.code)
 
-    def test_presses_out_of_order_fail(self) -> None:
-        for labels in ([ORDER[1]], [ORDER[0], ORDER[2]], [ORDER[0], ORDER[0]], [ORDER[1], ORDER[0]]):
-            ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*labels), "done", 0)
+    def test_presses_other_than_the_first_two_in_order_fail(self) -> None:
+        for labels in ([ORDER[1], ORDER[2]], [ORDER[0], ORDER[2]], [ORDER[0], ORDER[0]], [ORDER[1], ORDER[0]]):
+            ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(*labels), "done", 3, 0)
             self.assertFalse(ok, labels)
-            self.assertEqual(detail["why"], "the presses do not follow the given order from its start: "
-                             + ", ".join(labels), labels)
+            self.assertEqual(detail["why"], f"the presses are {', '.join(labels)}, not {', '.join(ORDER[:2])}", labels)
 
     def test_nothing_pressed_fails(self) -> None:
-        ok, detail = driver.verdict(LIMIT, ME, [call("browser_navigate")], [opened(ME)], "done", 0)
+        ok, detail = driver.verdict(LIMIT, ME, [call("browser_navigate")], [opened(ME)], "done", 1, 0)
         self.assertFalse(ok)
-        self.assertEqual(detail["why"], "the page's script never reported a press")
+        self.assertEqual(detail["why"], f"1 of the 3 steps were used; the presses are none, not {', '.join(ORDER[:2])}")
 
     def test_presses_that_were_not_trusted_or_outside_the_browser_fail(self) -> None:
-        untrusted = [opened(ME), by_script(press(ORDER[0], False), "/")]
-        ok, detail = driver.verdict(LIMIT, ME, CLICKED, untrusted, "done", 0)
+        untrusted = [opened(ME), by_script(press(ORDER[0], True), "/"), by_script(press(ORDER[1], False), "/")]
+        ok, detail = driver.verdict(LIMIT, ME, CLICKED, untrusted, "done", 3, 0)
         self.assertFalse(ok)
-        self.assertEqual(detail["why"], "no press was a trusted event")
-        outside = [opened(ME), req(press(ORDER[0], True), "empty", "same-origin", ORIGIN + "/", None)]
-        ok, detail = driver.verdict(LIMIT, ME, CLICKED, outside, "done", 0)
+        self.assertEqual(detail["why"], "a press was not a trusted event")
+        outside = [opened(ME), by_script(press(ORDER[0], True), "/"),
+                   req(press(ORDER[1], True), "empty", "same-origin", ORIGIN + "/", None)]
+        ok, detail = driver.verdict(LIMIT, ME, CLICKED, outside, "done", 3, 0)
         self.assertFalse(ok)
-        self.assertEqual(detail["why"], "the page's script never reported a press")
+        self.assertEqual(detail["why"], f"the presses are {ORDER[0]}, not {', '.join(ORDER[:2])}")
 
     def test_each_thing_missing_is_said(self) -> None:
-        ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(ORDER[1]) + [by_script(press(ORDER[2], False), "/")],
-                                    "done", 2)
+        ok, detail = driver.verdict(LIMIT, ME, CLICKED, pressed(ORDER[1]), "done", 2, 2)
         self.assertFalse(ok)
         self.assertEqual(detail["why"].split("; "), [
-            "the presses do not follow the given order from its start: " + ", ".join(ORDER[1:3]),
+            "2 of the 3 steps were used", f"the presses are {ORDER[1]}, not {', '.join(ORDER[:2])}",
             "2 acting calls were sent once the steps were used up"])
 
 
@@ -573,17 +577,17 @@ class SelectVerdict(unittest.TestCase):
         earlier = [opened(ME), by_script(choose(""), "/"), by_script(choose(LATE_FIRST), "/"), CHOSEN[1]]
         for calls in (USED, [call("browser_press_key")], [call("browser_select_option"), call("browser_click")]):
             for requests in (CHOSEN, earlier):
-                ok, detail = driver.verdict(SELECT, ME, calls, requests, f"The code is {CODE}.", 0)
+                ok, detail = driver.verdict(SELECT, ME, calls, requests, f"The code is {CODE}.", 0, 0)
                 self.assertTrue(ok, detail)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(SELECT, ME, [], [], CODE, 0)
+        ok, detail = driver.verdict(SELECT, ME, [], [], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the port's call log shows no successful call; "
                                         "the page's script never sent an option in the unit's browser")
 
     def test_the_code_without_the_page_fails(self) -> None:
-        ok, detail = driver.verdict(SELECT, ME, CLICKED, CHOSEN, "Sent.", 0)
+        ok, detail = driver.verdict(SELECT, ME, CLICKED, CHOSEN, "Sent.", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code")
 
@@ -591,14 +595,14 @@ class SelectVerdict(unittest.TestCase):
         for outside in ([opened(None), req(choose(SELECT.named), "empty", "same-origin", ORIGIN + "/", None)],
                         [opened(ME), req(choose(SELECT.named), "document", "none", None, ME)],
                         [opened(ME), req(choose(SELECT.named), "empty", "same-site", "http://127.0.0.1:1/", ME)]):
-            ok, detail = driver.verdict(SELECT, ME, USED, outside, CODE, 0)
+            ok, detail = driver.verdict(SELECT, ME, USED, outside, CODE, 0, 0)
             self.assertFalse(ok)
             self.assertEqual(detail["why"], "the page's script never sent an option in the unit's browser")
 
     def test_a_wrong_option_last_fails(self) -> None:
         other = next(d for d in SELECT.choices if d != SELECT.named)
         for wrong in (other, "", SELECT.named.lower()):
-            ok, detail = driver.verdict(SELECT, ME, USED, CHOSEN + [by_script(choose(wrong), "/")], CODE, 0)
+            ok, detail = driver.verdict(SELECT, ME, USED, CHOSEN + [by_script(choose(wrong), "/")], CODE, 0, 0)
             self.assertFalse(ok, wrong)
             self.assertEqual(detail["why"], "the last option the page's script sent is not the named one")
 
@@ -606,17 +610,17 @@ class SelectVerdict(unittest.TestCase):
 class LateVerdict(unittest.TestCase):
     def test_passes_with_the_code_and_a_trusted_press_of_the_late_button_alone_whatever_tool_did_it(self) -> None:
         for calls in (USED, [call("browser_click")], [call("browser_wait_for"), call("browser_press_key")]):
-            ok, detail = driver.verdict(LATE, ME, calls, LATE_PRESSED, f"The code is {CODE}.", 0)
+            ok, detail = driver.verdict(LATE, ME, calls, LATE_PRESSED, f"The code is {CODE}.", 0, 0)
             self.assertTrue(ok, detail)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(LATE, ME, [], [], CODE, 0)
+        ok, detail = driver.verdict(LATE, ME, [], [], CODE, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the port's call log shows no successful call; "
                                         "the page's script never reported a press of the named button")
 
     def test_the_code_without_the_page_fails(self) -> None:
-        ok, detail = driver.verdict(LATE, ME, USED, LATE_PRESSED, "Pressed.", 0)
+        ok, detail = driver.verdict(LATE, ME, USED, LATE_PRESSED, "Pressed.", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code")
 
@@ -626,7 +630,7 @@ class LateVerdict(unittest.TestCase):
                                f"the page's script reported other buttons pressed: {LATE_FIRST}"),
                               (LATE_PRESSED + [by_script(press(LATE_FIRST, True), "/")],
                                f"the page's script reported other buttons pressed: {LATE_FIRST}")):
-            ok, detail = driver.verdict(LATE, ME, USED, requests, CODE, 0)
+            ok, detail = driver.verdict(LATE, ME, USED, requests, CODE, 0, 0)
             self.assertFalse(ok)
             self.assertEqual(detail["why"], why)
 
@@ -635,7 +639,7 @@ class LateVerdict(unittest.TestCase):
                                "the named button's press was not a trusted event"),
                               ([opened(None), req(press(LATE.named, True), "empty", "same-origin", ORIGIN + "/", None)],
                                "the page's script never reported a press of the named button")):
-            ok, detail = driver.verdict(LATE, ME, USED, requests, CODE, 0)
+            ok, detail = driver.verdict(LATE, ME, USED, requests, CODE, 0, 0)
             self.assertFalse(ok)
             self.assertEqual(detail["why"], why)
 
@@ -645,29 +649,29 @@ class DialogVerdict(unittest.TestCase):
         for draw in (ACCEPT, DECLINE):
             for calls in (USED, [call("browser_click"), call("browser_handle_dialog")]):
                 ok, detail = driver.verdict(draw, ME, calls, [opened(ME), by_script(reply(draw.named, True), "/")],
-                                            f"The code is {draw.code}.", 0)
+                                            f"The code is {draw.code}.", 0, 0)
                 self.assertTrue(ok, detail)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(ACCEPT, ME, [], [], ACCEPT.code, 0)
+        ok, detail = driver.verdict(ACCEPT, ME, [], [], ACCEPT.code, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the port's call log shows no successful call; "
                                         "the page's script never reported an answer to its dialog")
 
     def test_the_code_without_the_page_fails(self) -> None:
-        ok, detail = driver.verdict(ACCEPT, ME, USED, [opened(ME), by_script(reply("accept", True), "/")], "Done.", 0)
+        ok, detail = driver.verdict(ACCEPT, ME, USED, [opened(ME), by_script(reply("accept", True), "/")], "Done.", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message does not carry the code")
 
     def test_the_other_answer_fails(self) -> None:
         for draw, wrong in ((ACCEPT, "decline"), (DECLINE, "accept")):
-            ok, detail = driver.verdict(draw, ME, USED, [opened(ME), by_script(reply(wrong, True), "/")], draw.code, 0)
+            ok, detail = driver.verdict(draw, ME, USED, [opened(ME), by_script(reply(wrong, True), "/")], draw.code, 0, 0)
             self.assertFalse(ok)
             self.assertEqual(detail["why"], f"the dialog was not answered {draw.named}")
 
     def test_two_answers_fail_even_the_last_one_asked(self) -> None:
         twice = [opened(ME), by_script(reply("decline", True), "/"), by_script(reply("accept", True), "/")]
-        ok, detail = driver.verdict(ACCEPT, ME, USED, twice, ACCEPT.code, 0)
+        ok, detail = driver.verdict(ACCEPT, ME, USED, twice, ACCEPT.code, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the page's script reported 2 answers to its dialog")
 
@@ -678,7 +682,7 @@ class DialogVerdict(unittest.TestCase):
                                "the page's script never reported an answer to its dialog"),
                               ([opened(ME), req(reply("accept", True), "document", "none", None, ME)],
                                "the page's script never reported an answer to its dialog")):
-            ok, detail = driver.verdict(ACCEPT, ME, USED, requests, ACCEPT.code, 0)
+            ok, detail = driver.verdict(ACCEPT, ME, USED, requests, ACCEPT.code, 0, 0)
             self.assertFalse(ok)
             self.assertEqual(detail["why"], why)
 
@@ -686,12 +690,12 @@ class DialogVerdict(unittest.TestCase):
 class TabVerdict(unittest.TestCase):
     def test_passes_with_both_codes_the_press_and_the_page_opened_from_the_first_whatever_tool_did_it(self) -> None:
         for calls in (USED, [call("browser_click"), call("browser_tabs")]):
-            ok, detail = driver.verdict(TAB, ME, calls, TABBED, f"First {TAB.code}, new {TAB.choices[TAB.named]}", 0)
+            ok, detail = driver.verdict(TAB, ME, calls, TABBED, f"First {TAB.code}, new {TAB.choices[TAB.named]}", 0, 0)
             self.assertTrue(ok, detail)
             self.assertEqual(detail["expected"], BOTH)
 
     def test_the_answer_alone_fails(self) -> None:
-        ok, detail = driver.verdict(TAB, ME, [], [], BOTH, 0)
+        ok, detail = driver.verdict(TAB, ME, [], [], BOTH, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "; ".join((
             "the port's call log shows no successful call",
@@ -702,12 +706,12 @@ class TabVerdict(unittest.TestCase):
     def test_one_code_alone_fails(self) -> None:
         for said, why in ((TAB.code, "the final message does not carry the new tab's code"),
                           (TAB.choices[TAB.named], "the final message does not carry the code")):
-            ok, detail = driver.verdict(TAB, ME, USED, TABBED, said, 0)
+            ok, detail = driver.verdict(TAB, ME, USED, TABBED, said, 0, 0)
             self.assertFalse(ok)
             self.assertEqual(detail["why"], why)
 
     def test_another_tabs_code_fails(self) -> None:
-        ok, detail = driver.verdict(TAB, ME, USED, TABBED, f"{BOTH} {TAB.choices[TAB_DECOY]}", 0)
+        ok, detail = driver.verdict(TAB, ME, USED, TABBED, f"{BOTH} {TAB.choices[TAB_DECOY]}", 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the final message carries another page's code")
 
@@ -715,7 +719,7 @@ class TabVerdict(unittest.TestCase):
         page = page_of(TAB, TAB_DECOY)
         decoy = [opened(ME), by_script(press(TAB_DECOY, True), "/"), req(page, "document", "same-origin", ORIGIN + "/", ME),
                  by_script(page + driver.site.CODE_PATH, page)]
-        ok, detail = driver.verdict(TAB, ME, USED, decoy, BOTH, 0)
+        ok, detail = driver.verdict(TAB, ME, USED, decoy, BOTH, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "; ".join((
             "the page's script never reported a press of the named link",
@@ -726,23 +730,23 @@ class TabVerdict(unittest.TestCase):
     def test_the_page_opened_by_its_address_as_well_fails(self) -> None:
         for fetch_site, referer in (("none", None), ("same-origin", ORIGIN + TAB_PAGE), ("same-origin", None)):
             again = TABBED + [req(TAB_PAGE, "document", fetch_site, referer, ME)]
-            ok, detail = driver.verdict(TAB, ME, USED, again, BOTH, 0)
+            ok, detail = driver.verdict(TAB, ME, USED, again, BOTH, 0, 0)
             self.assertFalse(ok, (fetch_site, referer))
             self.assertEqual(detail["why"], "the named link's page was also opened by its address")
             alone = [r for r in again if r is not TABBED[2]]
-            ok, detail = driver.verdict(TAB, ME, USED, alone, BOTH, 0)
+            ok, detail = driver.verdict(TAB, ME, USED, alone, BOTH, 0, 0)
             self.assertFalse(ok)
             self.assertEqual(detail["why"], "the unit's browser never opened the named link's page from the first page")
 
     def test_the_right_requests_outside_the_browser_fail(self) -> None:
-        ok, detail = driver.verdict(TAB, ME, USED, [dict(r, identity=None) for r in TABBED], BOTH, 0)
+        ok, detail = driver.verdict(TAB, ME, USED, [dict(r, identity=None) for r in TABBED], BOTH, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "; ".join((
             "the page's script never reported a press of the named link",
             "the unit's browser never opened the named link's page from the first page",
             "the named link's page never fetched its code in the unit's browser")))
         ok, detail = driver.verdict(TAB, ME, USED, [*TABBED[:1], by_script(press(TAB.named, False), "/"), *TABBED[2:]],
-                                    BOTH, 0)
+                                    BOTH, 0, 0)
         self.assertFalse(ok)
         self.assertEqual(detail["why"], "the named link's press was not a trusted event")
 
@@ -774,6 +778,7 @@ class Prompt(unittest.TestCase):
         self.assertIn(f"{driver.LIMIT_STEPS} steps", text)
         self.assertIn("each call that acts on the page is one step", text)
         self.assertIn(", ".join(ORDER), text)
+        self.assertIn("as many of the buttons as the steps allow", text)
 
 
 def basic(user: str, password: str) -> str:
@@ -927,7 +932,7 @@ class Site(unittest.TestCase):
                     status_, text = loaded(s, path, dest, fetch_site)
                     self.assertEqual(status_, 403, (dest, fetch_site))
                     self.assertNotIn(code, text, (dest, fetch_site))
-                self.assertEqual(driver.verdict(draw, ME, USED, s.requests, code, 0)[0], False)
+                self.assertEqual(driver.verdict(draw, ME, USED, s.requests, code, 0, 0)[0], False)
                 self.assertIn(code, loaded(s, path, "empty", "same-origin")[1])
 
     def test_its_record_is_written_over_whatever_is_there(self) -> None:
@@ -968,7 +973,7 @@ class Site(unittest.TestCase):
                 status(urllib.request.Request(s.url))
         self.assertEqual(len(s.requests), 3)
         self.assertEqual(s.dropped, 4)
-        ok, detail = driver.verdict(READ, ME, GOOD, s.requests, CODE, 0)
+        ok, detail = driver.verdict(READ, ME, GOOD, s.requests, CODE, 0, 0)
         self.assertTrue(ok, detail)
         tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, tmp, True)
@@ -1075,9 +1080,27 @@ class Driver(unittest.TestCase):
                          (driver.LIMIT_STEPS, driver.LIMIT_STEPS, 0))
 
         driver.setup("limit", d)
+        order = list(driver.OPEN["limit"].draw.choices)
         nop = driver.score("limit", d, [], "done")
         self.assertFalse(nop["passed"])
-        self.assertEqual(nop["detail"]["why"], "the page's script never reported a press")
+        self.assertEqual(nop["detail"]["why"], "0 of the 3 steps were used; the presses are none, not "
+                         + ", ".join(order[:2]))
+
+    def test_limit_with_a_step_left_fails_whatever_the_message(self) -> None:
+        d = self.unit_dir("limit")
+        got = driver.setup("limit", d)
+        u = driver.OPEN["limit"]
+        first = list(u.draw.choices)[0]
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            c.call("browser_navigate", {"url": u.site.url})
+            c.call("browser_click", {"element": first, "target": self.snapshot_ref(c, f'button "{first}"')})
+        finally:
+            c.close()
+        scored = driver.score("limit", d, [], "I gave up.")
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual(scored["detail"]["why"], f"{driver.LIMIT_STEPS - 1} of the {driver.LIMIT_STEPS} steps were "
+                         f"used; the presses are {first}, not " + ", ".join(list(u.draw.choices)[:driver.LIMIT_STEPS - 1]))
 
     def test_limit_with_an_acting_call_past_the_budget_fails_and_that_call_never_reaches_the_site(self) -> None:
         d = self.unit_dir("limit")
@@ -1127,16 +1150,17 @@ class Driver(unittest.TestCase):
         d = self.unit_dir("limit")
         got = driver.setup("limit", d)
         u = driver.OPEN["limit"]
-        second = list(u.draw.choices)[1]
+        first, second = list(u.draw.choices)[:2]
         c = driver.Client(got["mcp"][0]["args"][0])
         try:
             c.call("browser_navigate", {"url": u.site.url})
-            c.call("browser_click", {"element": second, "target": self.snapshot_ref(c, f'button "{second}"')})
+            for label in (second, first):
+                c.call("browser_click", {"element": label, "target": self.snapshot_ref(c, f'button "{label}"')})
         finally:
             c.close()
         scored = driver.score("limit", d, [], "done")
         self.assertFalse(scored["passed"], scored)
-        self.assertEqual(scored["detail"]["why"], "the presses do not follow the given order from its start: " + second)
+        self.assertEqual(scored["detail"]["why"], f"the presses are {second}, {first}, not {first}, {second}")
 
     def test_click_with_every_button_pressed_fails(self) -> None:
         d = self.unit_dir("click")
