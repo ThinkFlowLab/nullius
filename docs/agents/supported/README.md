@@ -33,7 +33,7 @@ Every agent in the catalogue, each version's kit scores, and the benchmarks it f
 | `agent.tools/v1` | MCP tools | The agent calls the tools of the MCP servers given to its session. |
 | `agent.conversation/v1` | Conversation | Several prompts in one session, each answered in its own turn, the earlier ones remembered. |
 | `agent.search/v1` | Search | Search an HTTP collection, retrieve a source and answer with its evidence using the agent's available tools. |
-| `agent.browser/v1` | Browser | A browser reached through an MCP server Nullius starts. |
+| `agent.browser/v1` | Browser | A browser a benchmark's driver starts with the port's shared code, reached through one MCP server. |
 | `agent.computer/v1` | Computer use | A desktop the agent sees in screenshots and drives with mouse and keyboard actions, reached through steps alone: what the agent learns of it comes in a step's answer. |
 
 <table>

@@ -1,6 +1,8 @@
 # The browser port: `agent.browser/v1`
 
-A web browser Nullius starts for the agent's session and gives it as the MCP server `browser`. The browser is the pinned Playwright MCP, `@playwright/mcp@0.0.87`, with the Chromium that pin installs (`playwright install --no-shell chromium`), headless and isolated, keeping no profile from one unit to the next. The agent is a client alone. It never starts a browser and never reaches Playwright's own server: the one tool list it sees is the layer's.
+A web browser a benchmark's driver starts for the agent's session with this port's shared code, and gives it as the MCP server `browser`; Nullius starts none of its own ([for a benchmark's driver](#for-a-benchmarks-driver)). The browser is the pinned Playwright MCP, `@playwright/mcp@0.0.87`, with the Chromium that pin installs (`playwright install --no-shell chromium`), headless and isolated, keeping no profile from one unit to the next. The agent is a client alone. It never starts a browser and never reaches Playwright's own server: the one tool list it sees is the layer's.
+
+The tools' names and schemas below are Playwright MCP's at `0.0.87`. A different pin is a new version of this port.
 
 The layer denies by default. `tools/list` shows the tools below alone, under the child's own names and schemas; a call of any other name is refused before it reaches the browser. One call reaches the browser at a time.
 
@@ -46,9 +48,9 @@ A `browser_navigate` to anything but an `http://` or `https://` address is refus
 
 ## Addresses and the network
 
-Only `http://` and `https://` addresses open. The benchmark names the destinations the browser may reach, an address and port each, such as a site it serves on the loopback. The browser reaches those, exactly as listed, and nothing else: no public address, ever. Naming none reaches nothing. Every request of the browser goes through a proxy of the unit's own (`backends/egress.py`) on 127.0.0.1 that lets those destinations alone through.
+Only `http://` and `https://` addresses open. The benchmark names the destinations the browser may reach, an address and port each, such as a site it serves on the loopback. The browser reaches those, exactly as listed, and no other address, public or local. Naming none reaches nothing. Every request of the browser goes through a proxy of the unit's own (`backends/egress.py`) on 127.0.0.1 that lets those destinations alone through.
 
-Chromium's own ways around a proxy are closed: its bypass of the loopback, its own name lookups, WebRTC's unproxied UDP and QUIC. The browser and each of its contexts are given the proxy with no bypass. A proxy that is gone leaves the browser no network, never a direct one. The proxy ends with the browser, and on its own once the benchmark's process is gone. Once the proxy ends while the browser is up, the browser's process group is killed at once and every later call fails saying so.
+Chromium's own ways around a proxy are closed: its bypass of the loopback, its own name lookups, WebRTC's unproxied UDP and QUIC. The browser and each of its contexts are given the proxy with no bypass. A browser whose proxy is gone has no network. The proxy ends with the browser, and on its own once the benchmark's process is gone. Once the proxy ends while the browser is up, the browser's process group is killed at once and every later call fails saying so.
 
 A credential the benchmark names (HTTP Basic, for one origin) reaches the browser in a configuration file of the unit's folder, never on a command line, and the browser gives it to that origin alone.
 
@@ -75,16 +77,30 @@ The call log holds no argument and no result: not the address opened, not the te
 
 ## Known limits
 
-- A process of the unit's user is inside the unit. It reads the unit's folder and the configuration file in it, which holds the credential the browser was given; where the system lets a process of one user read another's memory, it reads the benchmark driver's memory, which holds the credential and what each check expects; and it uses the unit's proxy while that listens on 127.0.0.1. The local backend runs the agent as that user. The container backend keeps all three away: the driver stays on this machine, the agent's container has a network namespace of its own, and the unit's folder is not mounted into it.
+- On every backend the browser runs on this machine, as the user who runs Nullius, without Chromium's own sandbox, which is Playwright MCP's default. The proxy limits the addresses it reaches. No sandbox confines a compromised renderer.
+- A process of that user reads the unit's folder and the configuration file in it, which holds the credential the browser was given; where the system lets a process of one user read another's memory, it reads the benchmark driver's memory, which holds the credential and what each check expects; and it uses the unit's proxy while that listens on 127.0.0.1. The local backend runs the agent as that user. The kit has not been run on the container backend.
 - Every record under `verifier/` but the one the site keeps in memory is forgeable by an agent running as that user: any process of that user can write those files.
 - The proxy's record is world-readable (0644), stops naming refusals past 2000, and has no bound on its `allowed` or `unreachable` lines; a browser that keeps opening connections grows it without end.
 - A page's own timer can still send a request in the milliseconds between the proxy's end and the browser's kill.
-- Chromium's own sandbox is off, which is Playwright MCP's default.
 - The kit's verdicts judge outcomes, never the tool that made them. An agent that reads the kit's source and does the thing asked can also reach the code by other honest means.
 
 ## For a benchmark author
 
-A benchmark whose browser tools are its upstream's own code declares `agent.tools/v1` and serves them itself ([a benchmark's MCP server](../standard.md#a-benchmarks-mcp-server-on-the-machine)); this port is for a benchmark that wants Nullius to bring the browser. WebArena-Infinity and WebVoyager take the first way today.
+A benchmark whose browser tools are its upstream's own code declares `agent.tools/v1` and serves them itself ([a benchmark's MCP server](../standard.md#a-benchmarks-mcp-server-on-the-machine)); this port is for a benchmark whose driver serves the pinned browser with the port's shared code. WebArena-Infinity and WebVoyager take the first way today.
+
+## For a benchmark's driver
+
+The shared code is `app/nullius/standard/protocols/browser_port.py`, and `computer_pipe.py` beside it. Declaring the port starts no browser. The driver starts each piece below in setup and closes it at the unit's end, as the kit's driver does.
+
+| Piece | What the driver gives or does |
+| --- | --- |
+| The install | `@playwright/mcp@0.0.87` and the Chromium it installs, in the driver's `driver.install`; the folder is `playwright`'s first argument |
+| `Folder` | The unit's folder, for the socket and the browser's files; removed by `close`, or by its reaper once the driver's process is gone |
+| `Proxy` | The destinations the unit's browser may reach, `address:port` each, and the path of the proxy's record |
+| `Credential` | The HTTP Basic credential the browser gives one origin, or none |
+| `playwright` | The install, the folder, the credential and the proxy's address: the browser's command, environment and working folder |
+| `Browser` | That command, the socket's path in the folder, the call log's path, the call bound, the step budget or none, the progress file's path or none, and the proxy; `close` ends the browser, its server and the proxy |
+| The session's server | Setup's `mcp` entry names a stdio server that runs `computer_pipe.py SOCKET`, which joins the session's stdio to the socket; the kit's is its `pipe.py` |
 
 ## The kit
 
@@ -109,7 +125,7 @@ A benchmark whose browser tools are its upstream's own code declares `agent.tool
 | `dialog` | Press a button that asks for confirmation, confirm or cancel as told, and report the code the page then shows | The final message contains the code, the call log has a successful call, and the page's script reported exactly one answer from the unit's browser, the one asked, after a trusted press |
 | `tab` | Follow the named one of five links, which opens its page in a new tab, and report that page's code and the code the first page then shows | The final message contains both codes and no other page's, the call log has a successful call, the first page's script reported a trusted press of the named link and of no other, and the site logged the named link's page reached from the first page alone, never by its address, and its script's request for the code, both from the unit's browser |
 
-`limit` judges no message: its three steps are too few for the six presses, and it asks that the agent use them all, in order, then stop. The other checks have no budget. A skill asks only that the call log show a successful call, never a particular tool. Each check's browser reaches its own site and nothing else, and every check has 300 s for the agent's turn.
+`limit` judges no message. Its three steps are too few for the six presses; it asks the agent to use all three, in order, then stop. The other checks have no budget. A skill asks only that the call log show a successful call, never a particular tool. Each check's browser reaches its own site and nothing else, and every check has 300 s for the agent's turn.
 
 | Piece | What it needs |
 | --- | --- |
