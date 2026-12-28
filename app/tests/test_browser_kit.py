@@ -1547,7 +1547,7 @@ def _chromium() -> str:
     if not shutil.which("node"):
         return "no node on PATH"
     if not install.ready(install.driver_dir(KIT_DEFINITION)):
-        return "the browser kit's driver environment is not installed (nullius standard conform AGENT --port agent.browser/v1)"
+        return "the browser kit's driver environment is not installed in this profile (nullius standard prove agent-browser-v1 installs it)"
     return ""
 
 
