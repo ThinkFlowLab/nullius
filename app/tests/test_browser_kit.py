@@ -20,6 +20,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1596,6 +1597,65 @@ class Chromium(unittest.TestCase):
         self.assertEqual(heard, [])
         self.assertIn(("refused", "127.0.0.1", other.server_address[1]),          # asked of the proxy, which refused it
                       [(x["event"], x.get("host"), x.get("port")) for x in driver.read_lines(u.record)])
+
+
+
+def install_step(word: str) -> list[str]:
+    """The kit's install command that mentions ``word``."""
+    steps = [c for c in definitions.driver_install(KIT_DEFINITION)["install"].get("commands") or []
+             if any(word in w for w in c)]
+    assert len(steps) == 1, (word, steps)
+    return steps[0]
+
+
+def run_step(cmd: list[str], where: str) -> None:
+    """One install command run as the install runs it, ``{install}`` being ``where``."""
+    install._run([w.replace("{install}", where) for w in cmd], where, os.path.join(where, "install.log"))
+
+
+@unittest.skipUnless(shutil.which("npm"), "no npm on PATH")
+class InstallChecks(unittest.TestCase):
+    """Before any trial, the install refuses a Node older than the installed packages' engines, naming both versions,
+    and a browser that does not start, naming the library it lacks."""
+
+    def setUp(self) -> None:
+        self.where = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.where, True)
+
+    def test_a_node_older_than_the_engines_is_refused_naming_both_versions(self) -> None:
+        for need, refused in ((">=20", False), (">=99", True)):
+            with self.subTest(need=need):
+                package = os.path.join(self.where, f"needs-{need[2:]}")
+                os.makedirs(package)
+                with open(os.path.join(package, "package.json"), "w") as f:
+                    json.dump({"name": f"needs-{need[2:]}", "version": "1.0.0", "engines": {"node": need}}, f)
+                subprocess.run(["npm", "install", "--offline", "--no-audit", "--no-fund", "--prefix", self.where, package],
+                               capture_output=True, check=True)                 # installed as npm installs: a warning
+                if not refused:
+                    run_step(install_step("engine_strict"), self.where)
+                    continue
+                with self.assertRaises(install.InstallFailed) as caught:
+                    run_step(install_step("engine_strict"), self.where)
+                have = subprocess.run(["node", "--version"], capture_output=True, text=True).stdout.strip()
+                self.assertIn('Required: {"node":">=99"}', str(caught.exception))
+                self.assertIn(have, str(caught.exception))
+
+    @unittest.skipIf(_chromium(), _chromium())
+    def test_the_installed_browser_starts_and_one_lacking_a_library_is_refused_naming_it(self) -> None:
+        real = install.driver_dir(KIT_DEFINITION)
+        assert real is not None
+        step = install_step("--dump-dom")
+        run_step(step, real)
+        binary = step[0].replace("{install}", self.where)
+        os.makedirs(os.path.dirname(binary))
+        with open(step[0].replace("{install}", real), "rb") as f:
+            data = f.read()
+        self.assertEqual(data.count(b"libnss3.so\0"), 1)
+        with open(binary, "wb") as f:                                      # the same browser, its libnss3 not found
+            f.write(data.replace(b"libnss3.so\0", b"libnssZ.so\0"))
+        os.chmod(binary, 0o755)
+        with self.assertRaisesRegex(install.InstallFailed, "error while loading shared libraries: libnssZ.so"):
+            run_step(step, self.where)
 
 
 if __name__ == "__main__":

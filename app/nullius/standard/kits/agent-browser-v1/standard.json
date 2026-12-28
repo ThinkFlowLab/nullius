@@ -35,11 +35,29 @@
       "commands": [
         [
           "env",
+          "npm_config_engine_strict=true",
+          "npm",
+          "install",
+          "--offline",
+          "--no-audit",
+          "--no-fund",
+          "--prefix",
+          "{install}"
+        ],
+        [
+          "env",
           "PLAYWRIGHT_BROWSERS_PATH={install}/browsers",
           "{install}/node_modules/.bin/playwright",
           "install",
           "--no-shell",
           "chromium"
+        ],
+        [
+          "{install}/browsers/chromium-1259/chrome-linux64/chrome",
+          "--headless",
+          "--no-sandbox",
+          "--dump-dom",
+          "about:blank"
         ]
       ]
     }
@@ -142,8 +160,7 @@
       "needs": {
         "chromium": {
           "host": [
-            "node",
-            "chromium_libs"
+            "node"
           ]
         }
       }
@@ -152,54 +169,11 @@
   "host": {
     "node": {
       "label": "Node.js",
-      "summary": "Node.js on PATH, which runs Playwright MCP; the pinned package's engines field names the version it needs.",
+      "summary": "Node.js 20 or later and npm on PATH, which run Playwright MCP; the pinned package's engines field names the version.",
       "check": [
-        "node"
+        "node",
+        "npm"
       ]
-    },
-    "chromium_libs": {
-      "label": "Chromium libraries",
-      "summary": "The libraries and fonts Chromium needs, as Ubuntu 24.04 packages.",
-      "check": [
-        "xvfb-run"
-      ],
-      "install": {
-        "apt": [
-          "libasound2t64",
-          "libatk-bridge2.0-0t64",
-          "libatk1.0-0t64",
-          "libatspi2.0-0t64",
-          "libcairo2",
-          "libcups2t64",
-          "libdbus-1-3",
-          "libdrm2",
-          "libgbm1",
-          "libglib2.0-0t64",
-          "libnspr4",
-          "libnss3",
-          "libpango-1.0-0",
-          "libx11-6",
-          "libxcb1",
-          "libxcomposite1",
-          "libxdamage1",
-          "libxext6",
-          "libxfixes3",
-          "libxkbcommon0",
-          "libxrandr2",
-          "xvfb",
-          "fonts-noto-color-emoji",
-          "fonts-unifont",
-          "libfontconfig1",
-          "libfreetype6",
-          "xfonts-cyrillic",
-          "xfonts-scalable",
-          "fonts-liberation",
-          "fonts-ipafont-gothic",
-          "fonts-wqy-zenhei",
-          "fonts-tlwg-loma-otf",
-          "fonts-freefont-ttf"
-        ]
-      }
     }
   }
 }

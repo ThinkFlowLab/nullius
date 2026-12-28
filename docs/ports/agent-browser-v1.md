@@ -113,5 +113,5 @@ A benchmark whose browser tools are its upstream's own code declares `agent.tool
 
 | Piece | What it needs |
 | --- | --- |
-| The machine | Node.js on PATH, which runs Playwright MCP, and the libraries and fonts Chromium needs. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run |
+| The machine | Node.js 20 or later and npm on PATH, which run Playwright MCP, and the libraries Chromium needs. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run. It is refused when that Node is older than the package needs, naming the version found, or when the installed Chromium does not start, naming the library it lacks |
 | The controls | The null control passes no check; the reference passes all nine |
