@@ -1657,7 +1657,7 @@ def run_step(cmd: list[str], where: str) -> None:
 @unittest.skipUnless(shutil.which("npm"), "no npm on PATH")
 class InstallChecks(unittest.TestCase):
     """Before any trial, the install refuses a Node older than the installed packages' engines, naming both versions,
-    and a browser that does not start, naming the library it lacks."""
+    and a browser Playwright cannot start, naming the folder whose install log names the library it lacks."""
 
     def setUp(self) -> None:
         self.where = tempfile.mkdtemp()
@@ -1682,21 +1682,31 @@ class InstallChecks(unittest.TestCase):
                 self.assertIn(have, str(caught.exception))
 
     @unittest.skipIf(_chromium(), _chromium())
-    def test_the_installed_browser_starts_and_one_lacking_a_library_is_refused_naming_it(self) -> None:
+    def test_the_installed_browser_starts_and_one_lacking_a_library_is_refused_its_log_naming_it(self) -> None:
         real = install.driver_dir(KIT_DEFINITION)
         assert real is not None
-        step = install_step("--dump-dom")
+        step = install_step("screenshot")
         run_step(step, real)
-        binary = step[0].replace("{install}", self.where)
-        os.makedirs(os.path.dirname(binary))
-        with open(step[0].replace("{install}", real), "rb") as f:
+        os.symlink(os.path.join(real, "node_modules"), os.path.join(self.where, "node_modules"))
+        shutil.copytree(os.path.join(real, "browsers"), os.path.join(self.where, "browsers"), copy_function=os.symlink)
+        binary = subprocess.run(                                           # the Chromium Playwright starts, as the units' browser
+            ["node", "-e", "process.stdout.write(require(process.argv[1]).chromium.executablePath())",
+             os.path.join(self.where, "node_modules", "playwright-core")],
+            env=dict(os.environ, PLAYWRIGHT_BROWSERS_PATH=os.path.join(self.where, "browsers")),
+            capture_output=True, text=True, check=True).stdout
+        self.assertTrue(os.path.islink(binary), binary)
+        with open(binary, "rb") as f:
             data = f.read()
         self.assertEqual(data.count(b"libnss3.so\0"), 1)
+        os.unlink(binary)
         with open(binary, "wb") as f:                                      # the same browser, its libnss3 not found
             f.write(data.replace(b"libnss3.so\0", b"libnssZ.so\0"))
         os.chmod(binary, 0o755)
-        with self.assertRaisesRegex(install.InstallFailed, "error while loading shared libraries: libnssZ.so"):
+        with self.assertRaises(install.InstallFailed) as caught:
             run_step(step, self.where)
+        self.assertIn(self.where, str(caught.exception))                    # the folder whose log says more
+        with open(os.path.join(self.where, "install.log"), errors="replace") as f:
+            self.assertIn("error while loading shared libraries: libnssZ.so", f.read())
 
 
 if __name__ == "__main__":

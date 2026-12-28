@@ -129,5 +129,5 @@ The shared code is `app/nullius/standard/protocols/browser_port.py`, and `comput
 
 | Piece | What it needs |
 | --- | --- |
-| The machine | Node.js 20 or later and npm on PATH, which run Playwright MCP, and the libraries Chromium needs. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run. It is refused when that Node is older than the package needs, naming the version found, or when the installed Chromium does not start, naming the library it lacks |
+| The machine | Node.js 20 or later and npm on PATH, which run Playwright MCP, and the libraries Chromium needs. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run. It is refused when that Node is older than the package needs, naming the version found, or when Playwright cannot start the installed Chromium. That refusal names the install folder and ends with Playwright's last lines; the folder's `install.log` holds the browser's own error, such as the library it lacks |
 | The controls | The null control passes no check; the reference passes all nine |

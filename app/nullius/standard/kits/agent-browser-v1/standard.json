@@ -53,11 +53,14 @@
           "chromium"
         ],
         [
-          "{install}/browsers/chromium-1259/chrome-linux64/chrome",
-          "--headless",
-          "--no-sandbox",
-          "--dump-dom",
-          "about:blank"
+          "env",
+          "PLAYWRIGHT_BROWSERS_PATH={install}/browsers",
+          "{install}/node_modules/.bin/playwright",
+          "screenshot",
+          "--channel",
+          "chromium",
+          "about:blank",
+          "{install}/launch.png"
         ]
       ]
     }
