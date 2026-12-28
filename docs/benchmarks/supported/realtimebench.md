@@ -36,7 +36,7 @@ Run ten timed web tasks in a Chrome guest window. The upstream task verifier che
 ## Good to know
 
 - Quit openSkydive and Chrome for Testing. Install openSkydive 0.3.4 and Playwright Chromium on macOS. Run one task at a time.
-- Allow Accessibility and Screen Recording for Jiuwen CUA. The model receives Chrome observations.
+- Allow Accessibility, Input Monitoring and Screen Recording for Jiuwen CUA. The model receives Chrome observations.
 
 ## Nullius limitations
 

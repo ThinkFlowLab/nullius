@@ -10,7 +10,7 @@
   "origin": "official",
   "good_to_know": [
     "Quit openSkydive and Chrome for Testing. Install openSkydive 0.3.4 and Playwright Chromium on macOS. Run one task at a time.",
-    "Allow Accessibility and Screen Recording for Jiuwen CUA. The model receives Chrome observations."
+    "Allow Accessibility, Input Monitoring and Screen Recording for Jiuwen CUA. The model receives Chrome observations."
   ],
   "limitations": [
     "The local pilot excludes the five desktop games. Only the hosted launcher sends recordings and scores to the organizers.",
