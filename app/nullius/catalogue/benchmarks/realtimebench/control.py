@@ -15,7 +15,15 @@ async def submit(location: Path, prompt: str) -> None:
         start = time.monotonic()
         result = await agent.run_task(prompt, "act", wait=False)
         steps: list[float] = []
+        stop = location.with_suffix(".stop")
         while result["phase"] == "working":
+            if stop.exists():
+                result = await agent.stop()
+                if result["phase"] == "working":
+                    raise RuntimeError("openSkydive is still working after stop")
+                if result["phase"] == "stopped":
+                    result["phase"] = "site_ended"
+                break
             await asyncio.sleep(0.1)
             result = await agent.task_status()
             steps.extend([round(time.monotonic() - start, 3)] * (len(result["steps"]) - len(steps)))

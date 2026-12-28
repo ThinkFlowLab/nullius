@@ -6,6 +6,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import field
+from typing import ClassVar
 
 from pydantic import ConfigDict
 from pydantic.dataclasses import dataclass
@@ -26,6 +27,7 @@ def instruction(unit: str) -> str:
 
 @dataclass(config=ConfigDict(arbitrary_types_allowed=True))
 class Episode:
+    task_seconds: ClassVar[int] = 300
     unit: str
     reset: dict
     loaded: threading.Event = field(default_factory=threading.Event)
@@ -60,8 +62,13 @@ class Episode:
             raise RuntimeError(f"Realtime-Bench state returned {result.status_code}")
         return result.json["phase"]
 
+    def ended(self) -> bool:
+        # Upstream advances the world on state reads. Evaluation only reads the last frame.
+        elapsed = time.monotonic() - self.origin
+        return self.phase() in ("resolved", "expired") or elapsed >= self.task_seconds
+
     def finish(self) -> dict:
-        while time.monotonic() - self.origin < 300 and self.phase() not in ("resolved", "expired"):
+        while not self.ended():
             time.sleep(0.5)
         return self.grade()
 

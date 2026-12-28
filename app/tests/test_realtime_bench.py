@@ -6,6 +6,7 @@ import plistlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from importlib import import_module
 from pathlib import Path
@@ -156,9 +157,10 @@ class Episodes(unittest.TestCase):
         trial = driver.episode_module().reset(driver.units("web")["units"][0])
         trial.client.get(trial.path)
         with patch.object(driver.episode_module().time, "monotonic", return_value=trial.origin + 300), patch.object(
-            trial, "phase", side_effect=AssertionError
-        ):
+            trial, "phase", return_value="active"
+        ) as phase:
             self.assertFalse(trial.finish()["resolved"])
+            phase.assert_called_once()
 
     def test_browser_activity_and_first_open(self) -> None:
         trial = driver.episode_module().reset(driver.units("web")["units"][0])
@@ -184,6 +186,73 @@ class Episodes(unittest.TestCase):
 
 
 class Hosting(unittest.TestCase):
+    def test_existing_testing_browser_blocks_only_private_trials(self) -> None:
+        with patch.object(desktop.sys, "platform", "darwin"), patch.object(
+            desktop.subprocess, "run"
+        ) as check, patch.object(desktop, "application") as launch:
+            for status in (0, 2):
+                check.return_value.returncode = status
+                with self.assertRaisesRegex(RuntimeError, "Chrome for Testing"):
+                    driver.answer("t", "m", "u", "k")
+            launch.assert_not_called()
+            self.assertIn(desktop.CHROME, check.call_args.args[0][-1])
+            check.return_value.returncode = 1
+            desktop.require_closed_browser()
+
+    def test_agent_errors_and_cancellation_end_the_trial_without_a_score(self) -> None:
+        with patch.object(desktop, "run") as run:
+            trial = Mock(task_seconds=300)
+            trial.ended.return_value = False
+            for started in (True, False):
+                trial.started.is_set.return_value = started
+                for phase in ("failed", "lost", "idle"):
+                    run.return_value = {"outcome": phase, "failure": "provider interrupted"}
+                    with self.assertRaisesRegex(driver.CauseUnknownError, "provider interrupted"):
+                        driver.operate(trial, (Path("bridge"), Path("mcp.json")), "task")
+                run.return_value = {"outcome": "stopped"}
+                with self.assertRaises(driver.CancelledError):
+                    driver.operate(trial, (Path("bridge"), Path("mcp.json")), "task")
+            trial.finish.assert_not_called()
+            trial.started.is_set.return_value = True
+            trial.phase.return_value = "resolved"
+            trial.grade.return_value = {"resolved": True}
+            run.return_value = {"outcome": "lost", "failure": "connection lost"}
+            record = driver.operate(trial, (Path("bridge"), Path("mcp.json")), "task")
+            self.assertTrue(record["evaluation"]["resolved"])
+            self.assertEqual(record["failure"], "connection lost")
+
+    def test_slow_start_leaves_time_for_the_task_and_shutdown(self) -> None:
+        with tempfile.TemporaryDirectory() as root, patch.object(driver, "time") as clock:
+            location = Path(root) / "mcp.json"
+            trial = Mock(task_seconds=300)
+            trial.started.is_set.return_value = False
+            clock.monotonic.side_effect = [1, 62]
+            with patch.object(desktop, "run", self.working_until_stop), self.assertRaises(driver.AgentTimeoutError):
+                driver.operate(trial, (Path("bridge"), location), "task")
+            self.assertTrue(location.with_suffix(".stop").exists())
+            trial.grade.assert_not_called()
+
+    def working_until_stop(self, link: tuple[Path, Path], prompt: str) -> dict:
+        stop = link[1].with_suffix(".stop")
+        for _ in range(300):
+            if stop.exists():
+                return {"outcome": "site_ended"}
+            time.sleep(0.01)
+        self.fail("Agent never received the stop request")
+
+    def test_site_ends_a_working_agent_before_scoring(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            location = Path(root) / "mcp.json"
+            trial = Mock(task_seconds=300)
+            trial.started.is_set.return_value = True
+            trial.ended.side_effect = [False, True]
+            trial.grade.return_value = {"resolved": True}
+
+            with patch.object(desktop, "run", self.working_until_stop):
+                record = driver.operate(trial, (Path("bridge"), location), "task")
+            self.assertEqual(record, {"outcome": "site_ended", "evaluation": {"resolved": True}})
+            trial.finish.assert_not_called()
+
     def test_interrupted_relay_shutdown_leaves_cost_unknown(self) -> None:
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, OPENROUTER_API_KEY="test-key"):
             prompt = Path(root) / "prompt.txt"
@@ -241,6 +310,8 @@ class Hosting(unittest.TestCase):
 
     def test_single_guest_trial_timing_and_load_errors(self) -> None:
         with patch.object(driver, "episode_module") as module, patch.object(desktop, "application"), patch.object(
+            desktop, "require_closed_browser"
+        ), patch.object(
             desktop, "browser"
         ), patch.object(desktop.native, "login_home", return_value=Path("/guest")), patch.object(
             desktop, "process"
@@ -248,6 +319,7 @@ class Hosting(unittest.TestCase):
             driver, "time"
         ) as clock:
             trial = module.return_value.session.return_value.__enter__.return_value
+            trial.task_seconds = 300
             trial.origin = 10
             trial.actions = [1]
             trial.finish.return_value = {"resolved": True}
@@ -262,7 +334,7 @@ class Hosting(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "did not start"):
                 driver.answer("t", "m", "u", "k")
             trial.started.is_set.return_value = True
-            clock.monotonic.side_effect = [8, 25]
+            clock.monotonic.side_effect = [8, 8, 25]
             result = json.loads(driver.answer("t", "m", "u", "k")["answer"])
             self.assertEqual((result["startup"], result["seconds"]), (2, 15))
 
@@ -281,6 +353,26 @@ class Hosting(unittest.TestCase):
                 agent.run_task.assert_awaited_once_with("task", "act", wait=False)
                 agent.stop.assert_awaited_once()
                 agent.close.assert_awaited_once()
+
+    def test_site_stop_is_distinct_from_a_user_stop(self) -> None:
+        agent = AsyncMock()
+        agent.run_task.return_value = {"phase": "working", "steps": []}
+        agent.task_status.return_value = {"phase": "working", "steps": ["read"]}
+        agent.stop.return_value = {"phase": "stopped"}
+        remote = Mock(RemoteControl=Mock(return_value=agent))
+        with tempfile.TemporaryDirectory() as root, patch.dict(
+            sys.modules, {"openskydive_bridge.app_link": Mock(), "openskydive_bridge.remote_control": remote}
+        ), patch.object(sys, "stdout", new_callable=io.StringIO) as out:
+            control = import_module("nullius.catalogue.benchmarks.realtimebench.control")
+            location = Path(root) / "mcp.json"
+            location.with_suffix(".stop").touch()
+            asyncio.run(asyncio.wait_for(control.submit(location, "task"), 2))
+            self.assertEqual(json.loads(out.getvalue())["outcome"], "site_ended")
+            agent.stop.assert_awaited_once()
+            agent.close.assert_awaited_once()
+            agent.stop.return_value = {"phase": "working"}
+            with self.assertRaisesRegex(RuntimeError, "still working"):
+                asyncio.run(asyncio.wait_for(control.submit(location, "task"), 2))
 
     @unittest.skipUnless(os.environ.get("NULLIUS_UPSTREAM"), "requires the pinned Realtime-Bench checkout")
     def test_pilot_uses_ephemeral_loopback_port_and_closes_it(self) -> None:

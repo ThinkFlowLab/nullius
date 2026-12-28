@@ -16,6 +16,18 @@ from nullius.standard.calls import relay
 
 CHROME = "Google Chrome for Testing"
 OPENROUTER = "https://openrouter.ai/api/v1"
+CONTROL_SECONDS = 360
+
+
+def require_closed_browser() -> None:
+    if sys.platform != "darwin":
+        raise RuntimeError("The desktop launcher requires macOS")
+    pattern = f"(^|/){CHROME}([[:space:]]|$)"
+    status = subprocess.run(["/usr/bin/pgrep", "-f", pattern], stdout=subprocess.DEVNULL, timeout=5).returncode
+    if status == 0:
+        raise RuntimeError(f"Quit {CHROME} before running a private trial")
+    if status != 1:
+        raise RuntimeError(f"Could not check for {CHROME} (pgrep exit {status})")
 
 
 def browser() -> Path:
@@ -87,7 +99,7 @@ def application(model: str, url: str, key: str) -> Iterator[tuple[Path, Path]]:
 def run(link: tuple[Path, Path], prompt: str) -> dict:
     bridge, location = link
     cmd = [bridge / "runtime/bin/python", Path(__file__).with_name("control.py").resolve(), location]
-    result = subprocess.run(cmd, input=prompt, text=True, timeout=360, check=True, stdout=subprocess.PIPE,
+    result = subprocess.run(cmd, input=prompt, text=True, timeout=CONTROL_SECONDS, check=True, stdout=subprocess.PIPE,
                             cwd=bridge, env={"PYTHONPATH": str(bridge), "HOME": str(native.login_home())})
     return json.loads(result.stdout)
 
