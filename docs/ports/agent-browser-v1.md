@@ -100,7 +100,7 @@ The shared code is `app/nullius/standard/protocols/browser_port.py`, and `comput
 | `Credential` | The HTTP Basic credential the browser gives one origin, or none |
 | `playwright` | The install, the folder, the credential and the proxy's address: the browser's command, environment and working folder |
 | `Browser` | That command, the socket's path in the folder, the call log's path, the call bound, the step budget or none, the progress file's path or none, and the proxy; `close` ends the browser, its server and the proxy |
-| The session's server | An `mcp_servers` entry that runs `computer_pipe.py SOCKET`, which joins the session's stdio to the socket, the kit's `pipe.py`; setup's `mcp` entry names it, the socket's path its argument |
+| The session's server | An `mcp_servers` entry whose command is `python3`; setup's `mcp` entry names it, with the shared pipe's own file (`computer_pipe.__file__`) and the socket's path as its arguments, as WebArena-Infinity's driver does. The pipe joins the session's stdio to the socket. The kit's `pipe.py` finds that file by a path that holds only inside `kits/` |
 
 ## The kit
 
@@ -129,5 +129,5 @@ The shared code is `app/nullius/standard/protocols/browser_port.py`, and `comput
 
 | Piece | What it needs |
 | --- | --- |
-| The machine | Node.js 20 or later and npm on PATH, which run Playwright MCP, and the libraries Chromium needs; on Debian and Ubuntu, `npx -p @playwright/mcp@0.0.87 playwright install-deps chromium` installs those with apt-get, as root. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run. That install is refused when that Node is older than the package needs, naming the version found, or when Playwright cannot start the installed Chromium. That refusal names the install folder and ends with Playwright's last lines; the folder's `install.log` holds the browser's own error, such as the library it lacks. Both are checked when a run installs, once per install; a run that finds the install made checks neither |
+| The machine | Node.js 20 or later and npm on PATH, which run Playwright MCP, and the libraries Chromium needs; on Debian and Ubuntu, `npx -p @playwright/mcp@0.0.87 playwright install-deps chromium` installs those with apt-get, as root. A run installs the pinned package and its Chromium before its first check, and keeps them for the next run. That install is refused when that Node is older than the package needs, naming the version found, or when Playwright cannot start the installed Chromium. That refusal ends with Playwright's last lines. Its path `<folder>/browsers` starts with the install folder, and that folder's `install.log` holds the browser's own error, such as the library it lacks. Both are checked when a run installs, once per install; a run that finds the install made checks neither |
 | The controls | The null control passes no check; the reference passes all nine |

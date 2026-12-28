@@ -669,8 +669,8 @@ def first_answer(proxy: tuple, raw: bytes) -> bytes:
 
 
 class Local(unittest.TestCase):
-    """The opt-in local list under each of the proxy's tiers: a named destination off the public web is let through
-    as named, every other one is still refused, whether the tier lets any public destination through or none."""
+    """The opt-in local list: a named destination off the public web is let through as named, every other one is still
+    refused, with ``ALLOW`` unset (any public destination) and empty (none)."""
 
     setUp, ask = Refusals.setUp, Refusals.ask
 
