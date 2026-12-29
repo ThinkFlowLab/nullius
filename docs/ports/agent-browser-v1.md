@@ -78,7 +78,7 @@ The call log holds no argument and no result: not the address opened, not the te
 ## Known limits
 
 - On every backend the browser runs on this machine, as the user who runs Nullius, without Chromium's own sandbox, which is Playwright MCP's default. The proxy limits the addresses it reaches. No sandbox confines a compromised renderer.
-- A process of that user reads the unit's folder and the configuration file in it, which holds the credential the browser was given; where the system lets a process of one user read another's memory, it reads the benchmark driver's memory, which holds the credential and what each check expects; and it uses the unit's proxy while that listens on 127.0.0.1. The local backend runs the agent as that user. The kit has not been run on the container backend.
+- A process of that user reads the unit's folder and the configuration file in it, which holds the credential the browser was given; where the system lets a process of one user read another's memory, it reads the benchmark driver's memory, which holds the credential and what each check expects; and it uses the unit's proxy while that listens on 127.0.0.1. The local backend runs the agent as that user.
 - Every record under `verifier/` but the one the site keeps in memory is forgeable by an agent running as that user: any process of that user can write those files.
 - The proxy's record is world-readable (0644), stops naming refusals past 2000, and has no bound on its `allowed` or `unreachable` lines; a browser that keeps opening connections grows it without end.
 - A page's own timer can still send a request in the milliseconds between the proxy's end and the browser's kill.

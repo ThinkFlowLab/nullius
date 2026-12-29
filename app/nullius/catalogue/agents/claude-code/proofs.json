@@ -477,7 +477,7 @@
           "version": "2.1.333",
           "adapter": "0.113.0",
           "kit_version": 1,
-          "backend": "local",
+          "backend": "container",
           "skills": {
             "select": {
               "passed": "1/1",
