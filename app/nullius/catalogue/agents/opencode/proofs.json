@@ -143,6 +143,34 @@
                 "ok": true
               }
             }
+          },
+          "failed": {
+            "agent.browser/v1": {
+              "passed": "4/5",
+              "model": "openai/gpt-5-mini",
+              "provider": "openrouter",
+              "version": "1.18.35",
+              "kit_version": 1,
+              "backend": "local",
+              "skills": {
+                "select": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "late": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "dialog": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "tab": {
+                  "passed": "1/1",
+                  "ok": true
+                }
+              }
+            }
           }
         },
         "agent.computer/v1": {
@@ -170,6 +198,32 @@
               "ok": true
             },
             "late": {
+              "passed": "1/1",
+              "ok": true
+            }
+          }
+        },
+        "agent.browser/v1": {
+          "passed": "5/5",
+          "model": "openai/gpt-5-mini",
+          "provider": "openrouter",
+          "version": "1.18.35",
+          "kit_version": 1,
+          "backend": "local",
+          "skills": {
+            "select": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "late": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "dialog": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "tab": {
               "passed": "1/1",
               "ok": true
             }

@@ -433,6 +433,32 @@
                 "ok": true
               }
             }
+          },
+          "agent.browser/v1": {
+            "passed": "5/5",
+            "model": "anthropic/claude-haiku-4.5",
+            "provider": "custom",
+            "version": "2.1.333",
+            "kit_version": 1,
+            "backend": "local",
+            "skills": {
+              "select": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "late": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "dialog": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "tab": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
           }
         },
         "agent.search/v1": {
@@ -446,7 +472,7 @@
         },
         "agent.browser/v1": {
           "passed": "5/5",
-          "model": "anthropic/claude-opus-5.5",
+          "model": "anthropic/claude-haiku-4.5",
           "provider": "custom",
           "version": "2.1.333",
           "adapter": "0.113.0",
@@ -884,7 +910,7 @@
           },
           "agent.browser/v1": {
             "passed": "5/5",
-            "model": "anthropic/claude-opus-5.5",
+            "model": "anthropic/claude-haiku-4.5",
             "provider": "custom",
             "version": "2.1.331",
             "kit_version": 1,
@@ -911,7 +937,7 @@
         },
         "agent.browser/v1": {
           "passed": "5/5",
-          "model": "anthropic/claude-opus-5.5",
+          "model": "anthropic/claude-haiku-4.5",
           "provider": "custom",
           "version": "2.1.331",
           "adapter": "0.113.0",

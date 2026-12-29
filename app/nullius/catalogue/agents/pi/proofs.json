@@ -164,6 +164,32 @@
               "options": {
                 "reasoning_effort": "off"
               }
+            },
+            "agent.browser/v1": {
+              "passed": "4/5",
+              "model": "openai/gpt-5.4-nano",
+              "provider": "openrouter",
+              "version": "1.7.0",
+              "kit_version": 1,
+              "backend": "local",
+              "skills": {
+                "select": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "late": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "dialog": {
+                  "passed": "1/1",
+                  "ok": true
+                },
+                "tab": {
+                  "passed": "1/1",
+                  "ok": true
+                }
+              }
             }
           }
         }

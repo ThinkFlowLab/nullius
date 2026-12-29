@@ -224,6 +224,32 @@
                 "ok": true
               }
             }
+          },
+          "agent.browser/v1": {
+            "passed": "5/5",
+            "model": "openai/gpt-5.4-nano",
+            "provider": "openrouter",
+            "version": "7.8.40",
+            "kit_version": 1,
+            "backend": "local",
+            "skills": {
+              "select": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "late": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "dialog": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "tab": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
           }
         },
         "failed": {
@@ -252,6 +278,32 @@
                 "ok": true
               },
               "late": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
+          },
+          "agent.browser/v1": {
+            "passed": "4/5",
+            "model": "openai/gpt-5.4-nano",
+            "provider": "openrouter",
+            "version": "7.8.40",
+            "kit_version": 1,
+            "backend": "local",
+            "skills": {
+              "select": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "late": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "dialog": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "tab": {
                 "passed": "1/1",
                 "ok": true
               }
