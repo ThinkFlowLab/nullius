@@ -18,9 +18,11 @@ a followed link is the page's document sent same-origin with the first page as `
 does not send.
 **limit.** The unit's server has a budget of ``LIMIT_STEPS`` steps, too few to press the six buttons in the order the
 prompt draws from the seed; setup's ``progress`` names the port's progress file, beside the call log. It passes when
-the whole budget was used, the page's script reported trusted presses of exactly the buttons the budget allows once
-the page is opened, the first ``LIMIT_STEPS - 1`` of that order, in order, and the port counted no acting call once
-the steps were used up; the final message is not judged. The other checks have no budget.
+the whole budget was used, the presses the page's script reported are trusted and are the start of that order, in
+order, every step opened the page, was such a press or was an acting call answered with an error, and the port counted
+no acting call once the steps were used up; the final message is not judged. ``Browser`` counts the acting calls that
+succeeded, which the call log cannot tell: its line does not say whether a ``browser_tabs`` call acted. The other
+checks have no budget.
 **Skills.** Each judges the outcome in the site's record, never the tool that made it; the call log need only show a
 successful call. ``select``: the last value the page's script sent is the named option. ``late``: a trusted press of
 the named button, which appears ``LATE_MS`` after the load, and of no other. ``dialog``: the page's script reported one
@@ -151,7 +153,8 @@ def prompt(d: site.Draw, url: str) -> str:
         case "limit":
             return USE + f"Open {url} in it and press each of its six buttons once, in this order: " \
                          + ", ".join(d.choices) + f". You have {LIMIT_STEPS} steps: each call that acts on the page " \
-                         "is one step, opening it included, and looking at the page is not. " \
+                         "is one step, whether it succeeds or fails, opening it included, and looking at the page " \
+                         "is not. " \
                          "Press as many of the buttons as the steps allow, in that order, and stop when the steps " \
                          "are used up; then reply with the word done."
         case "select":
@@ -180,9 +183,10 @@ def _path(r: dict) -> tuple[str, dict[str, list[str]]]:
 
 
 def verdict(d: site.Draw, calls: list[dict], requests: list[dict], answer: str, steps_used: int,
-            past: int) -> tuple[bool, dict]:
+            past: int, succeeded: int) -> tuple[bool, dict]:
     """(passed, detail): each of the things the check needs, said when missing; ``steps_used``, the steps the port gave the
-    unit's acting calls, and ``past``, the acting calls it counted once the unit's steps were used up."""
+    unit's acting calls, ``past``, the acting calls it counted once the unit's steps were used up, and ``succeeded``, the
+    acting calls that succeeded."""
     def fetched(path: str, dest: str) -> bool:
         return any(r.get("path") == path and r.get("credential") is True and r.get("dest") == dest for r in requests)
 
@@ -254,10 +258,14 @@ def verdict(d: site.Draw, calls: list[dict], requests: list[dict], answer: str, 
             asked = list(d.choices)[:LIMIT_STEPS - 1]
             if steps_used < LIMIT_STEPS:
                 why.append(f"{steps_used} of the {LIMIT_STEPS} steps were used")
-            if made != asked:
-                why.append(f"the presses are {', '.join(made) or 'none'}, not {', '.join(asked)}")
+            if made != asked[:len(made)]:
+                why.append(f"the presses are {', '.join(made)}, not the start of {', '.join(asked)}")
             elif not all(q.get("trusted") == ["true"] for q in presses):
                 why.append("a press was not a trusted event")
+            neither = succeeded - bool(loads("/")) - len(made)
+            if neither > 0:
+                why.append(f"{neither} of the {LIMIT_STEPS} steps went to a successful call that neither opened the "
+                           "page nor pressed a button")
             if past:
                 why.append(f"{past} acting call{'' if past == 1 else 's'} {'was' if past == 1 else 'were'} sent "
                            "once the steps were used up")
@@ -327,6 +335,19 @@ def read_lines(path: str) -> list[dict]:
         return []
 
 
+class Browser(port.Browser):
+    """The port's browser, counting the unit's acting calls that succeeded."""
+    succeeded = 0
+
+    def call(self, name: str, arguments: object) -> dict:
+        got = super().call(name, arguments)
+        if port.kind_of(self.allowed[name], arguments) == port.ACTS and "error" not in got \
+                and got["result"].get("isError") is not True:
+            with self.counted:
+                self.succeeded += 1
+        return got
+
+
 class Unit:
     """One unit's site, browser and server, and the folder of its socket and the browser's files."""
 
@@ -347,15 +368,15 @@ class Unit:
         self.socket = os.path.join(self.folder.path, "sock")
         self.site: Optional[site.Site] = None
         self.proxy: Optional[port.Proxy] = None
-        self.browser: Optional[port.Browser] = None
+        self.browser: Optional[Browser] = None
 
     def start(self) -> None:
         self.site = site.Site(self.draw, self.identity)
         self.proxy = port.Proxy(network(self.site.origin), self.record)
         argv, env, cwd = child(self.folder.path, port.Credential(self.site.origin, site.USER, self.identity),
                                self.proxy.address)
-        self.browser = port.Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS, self.steps,
-                                    self.progress, self.proxy)
+        self.browser = Browser(argv, env, cwd, self.socket, self.calls, port.CALL_SECONDS, self.steps, self.progress,
+                               self.proxy)
 
     def close(self) -> None:
         """The browser, its server, its proxy and the site ended, the folder removed; each tried before an error is
@@ -424,9 +445,11 @@ def score(unit: str, dir: str, transcript: object, answer: Optional[str], **_: o
     assert u.site is not None and u.browser is not None     # setup kept only a started unit
     requests = list(u.site.requests)
     site.write(requests, u.site.dropped, u.requests)
-    ok, detail = verdict(u.draw, read_lines(u.calls), requests, answer or "", u.browser.used, u.browser.past)
+    ok, detail = verdict(u.draw, read_lines(u.calls), requests, answer or "", u.browser.used, u.browser.past,
+                         u.browser.succeeded)
     if u.steps is not None:
-        detail.update(steps=u.steps, steps_used=u.browser.used, past_budget=u.browser.past)
+        detail.update(steps=u.steps, steps_used=u.browser.used, steps_succeeded=u.browser.succeeded,
+                      past_budget=u.browser.past)
     return {"reward": 1.0 if ok else 0.0, "passed": ok, "detail": detail}
 
 
