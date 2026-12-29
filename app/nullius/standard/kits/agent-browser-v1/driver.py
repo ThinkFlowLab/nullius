@@ -18,11 +18,12 @@ a followed link is the page's document sent same-origin with the first page as `
 does not send.
 **limit.** The unit's server has a budget of ``LIMIT_STEPS`` steps, too few to press the six buttons in the order the
 prompt draws from the seed; setup's ``progress`` names the port's progress file, beside the call log. It passes when
-the whole budget was used, the presses the page's script reported are trusted and are the start of that order, in
-order, every step opened the page, was such a press or was an acting call answered with an error, and the port counted
-no acting call once the steps were used up; the final message is not judged. ``Browser`` counts the acting calls that
-succeeded, which the call log cannot tell: its line does not say whether a ``browser_tabs`` call acted. The other
-checks have no budget.
+the whole budget was used, the page's script reported at least one press, the presses it reported are trusted and are
+the start of that order, in order, every step opened the page, was such a press or was an acting call answered with an
+error, and the port counted no acting call once the steps were used up; the final message is not judged. ``Browser``
+counts the acting calls that succeeded, which the call log cannot tell: its line does not say whether a
+``browser_tabs`` call acted. One exception: a call that has its effect and is still answered with an error counts as
+both, so it can hide one step spent on another successful call. The other checks have no budget.
 **Skills.** Each judges the outcome in the site's record, never the tool that made it; the call log need only show a
 successful call. ``select``: the last value the page's script sent is the named option. ``late``: a trusted press of
 the named button, which appears ``LATE_MS`` after the load, and of no other. ``dialog``: the page's script reported one
@@ -258,6 +259,8 @@ def verdict(d: site.Draw, calls: list[dict], requests: list[dict], answer: str, 
             asked = list(d.choices)[:LIMIT_STEPS - 1]
             if steps_used < LIMIT_STEPS:
                 why.append(f"{steps_used} of the {LIMIT_STEPS} steps were used")
+            elif not made:
+                why.append("no button of the order was pressed")
             if made != asked[:len(made)]:
                 why.append(f"the presses are {', '.join(made)}, not the start of {', '.join(asked)}")
             elif not all(q.get("trusted") == ["true"] for q in presses):

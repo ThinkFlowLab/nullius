@@ -4,8 +4,8 @@ the page and its script's request; ``click`` a trusted press of the named button
 submission; ``follow`` the named link's page reached from the first page and its script's request. The prompts carry
 no code and no tool name; the site shows a code only for the named button, word or link. The driver's wiring (setup,
 the reference, score, end) runs over a stand-in child that fetches as a browser would, and a client outside the
-browser fails. ``limit`` passes on the whole step budget used, each step the opening, a trusted
-press from the start of the prompt's order or a call the browser rejected, and no acting call past it, whatever the
+browser fails. ``limit`` passes on the whole step budget used, with at least one press, each step the opening, a trusted
+press from the start of the prompt's order or a call answered with an error, and no acting call past it, whatever the
 final message says. The skills judge the outcome whatever tool made it: ``select`` the
 named option as the last sent, ``late`` a trusted press of the late button alone, ``dialog`` one answer and the one
 asked, ``tab`` the new tab's page opened from the first page alone and both codes in the message. The unit's browser reaches its site alone, through the port's
@@ -500,6 +500,7 @@ def pressed(*labels: str) -> list[dict]:
 
 
 NEITHER = "went to a successful call that neither opened the page nor pressed a button"
+UNPRESSED = "no button of the order was pressed"
 
 
 class LimitVerdict(unittest.TestCase):
@@ -1205,7 +1206,6 @@ class Driver(unittest.TestCase):
 
     def test_limit_passes_with_steps_spent_on_calls_the_browser_rejected(self) -> None:
         for moves, succeeded in ((("open", "misspelt click", "0"), 2), (("open", "0", "misspelt click"), 2),
-                                 (("open", "misspelt click", "misspelt click"), 1),
                                  (("open", "list tabs", "select missing tab", "0"), 2)):
             with self.subTest(moves=moves):
                 scored, _ = self.limited(*moves)
@@ -1213,6 +1213,31 @@ class Driver(unittest.TestCase):
                 self.assertEqual((scored["detail"]["steps_used"], scored["detail"]["past_budget"]),
                                  (driver.LIMIT_STEPS, 0))
                 self.assertEqual(scored["detail"]["steps_succeeded"], succeeded)
+
+    def test_limit_with_the_budget_used_and_no_press_fails(self) -> None:
+        for moves in (("open", "misspelt click", "misspelt click"), ("misspelt click",) * driver.LIMIT_STEPS):
+            with self.subTest(moves=moves):
+                scored, _ = self.limited(*moves)
+                self.assertFalse(scored["passed"], scored)
+                self.assertEqual(scored["detail"]["why"], UNPRESSED)
+
+    def test_limit_with_a_browser_that_is_dead_fails(self) -> None:
+        d = self.unit_dir("limit")
+        got = driver.setup("limit", d)
+        u = driver.OPEN["limit"]
+        u.browser.child.p.kill()
+        u.browser.child.p.wait()
+        c = driver.Client(got["mcp"][0]["args"][0])
+        try:
+            for _ in range(driver.LIMIT_STEPS):
+                with self.assertRaisesRegex(driver.ReferenceFailed, "the browser's server has exited"):
+                    c.call("browser_navigate", {"url": u.site.url})
+        finally:
+            c.close()
+        scored = driver.score("limit", d, [], "done")
+        self.assertFalse(scored["passed"], scored)
+        self.assertEqual((scored["detail"]["steps_used"], scored["detail"]["steps_succeeded"]), (driver.LIMIT_STEPS, 0))
+        self.assertEqual(scored["detail"]["why"], UNPRESSED)
 
     def test_limit_with_a_step_spent_on_a_successful_call_that_is_neither_the_opening_nor_a_press_fails(self) -> None:
         for moves in (("open", "open", "0"), ("open", "type", "0"), ("open", "select tab", "new tab", "0")):

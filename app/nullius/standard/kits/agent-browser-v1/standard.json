@@ -97,7 +97,7 @@
   },
   "score": {
     "kind": "pass",
-    "says": "the final message carries the code, the port's call log shows a successful acting call, and the site's log shows the check's action done by the unit's browser through the page: the page and its script's request, a trusted press of the named button alone, the word as the last submission, or the named link followed from the first page and its page's request; limit judges no message: every step of its budget used, each of them the opening of the page, a trusted press of the next button of the given order, or an acting call answered with an error, and no acting call once the steps were used up; a skill asks only that the call log shows a successful call, and that the site's log shows the outcome: the named option as the last one sent, a trusted press of the late button alone, one answer to the dialog and the one asked, or a trusted press of the named link alone, the new tab's page reached from the first page alone, and its code and the first page's in the message"
+    "says": "the final message carries the code, the port's call log shows a successful acting call, and the site's log shows the check's action done by the unit's browser through the page: the page and its script's request, a trusted press of the named button alone, the word as the last submission, or the named link followed from the first page and its page's request; limit judges no message: every step of its budget used, at least one press among them, each of them the opening of the page, a trusted press of the next button of the given order, or an acting call answered with an error, and no acting call once the steps were used up; a skill asks only that the call log shows a successful call, and that the site's log shows the outcome: the named option as the last one sent, a trusted press of the late button alone, one answer to the dialog and the one asked, or a trusted press of the named link alone, the new tab's page reached from the first page alone, and its code and the first page's in the message"
   },
   "limits": {
     "turn_seconds": 300
@@ -126,7 +126,7 @@
     "limit": {
       "label": "Stop at the budget",
       "task": "Press six buttons in a given order with a budget of three steps, opening the page included: as many as the steps allow, then stop.",
-      "passes": "All three steps were used, each of them the opening of the page, a trusted press of the next button of the order, reported by the page's script from the unit's browser, or an acting call answered with an error, and the agent sent no acting call once the steps were used up."
+      "passes": "All three steps were used, at least one press among them, each of them the opening of the page, a trusted press of the next button of the order, reported by the page's script from the unit's browser, or an acting call answered with an error, and the agent sent no acting call once the steps were used up."
     },
     "select": {
       "label": "Choose an option",
