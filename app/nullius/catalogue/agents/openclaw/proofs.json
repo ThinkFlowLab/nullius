@@ -183,6 +183,32 @@
               "version": "2026.11.12",
               "kit_version": 1,
               "backend": "container"
+            },
+            "agent.browser/v1": {
+              "passed": "1/5",
+              "model": "openai/gpt-5.4-nano",
+              "provider": "openrouter",
+              "version": "2026.11.12",
+              "kit_version": 1,
+              "backend": "local",
+              "skills": {
+                "select": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "late": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "dialog": {
+                  "passed": "0/1",
+                  "ok": false
+                },
+                "tab": {
+                  "passed": "0/1",
+                  "ok": false
+                }
+              }
             }
           }
         },
@@ -222,6 +248,32 @@
               "late": {
                 "passed": "1/1",
                 "ok": true
+              }
+            }
+          },
+          "agent.browser/v1": {
+            "passed": "1/5",
+            "model": "openai/gpt-5.4-nano",
+            "provider": "openrouter",
+            "version": "2026.11.12",
+            "kit_version": 1,
+            "backend": "local",
+            "skills": {
+              "select": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "late": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "dialog": {
+                "passed": "0/1",
+                "ok": false
+              },
+              "tab": {
+                "passed": "0/1",
+                "ok": false
               }
             }
           }

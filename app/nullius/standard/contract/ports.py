@@ -48,8 +48,8 @@ PORTS = {
     "agent.browser/v1": {
         "label": "Browser",
         "family": "agent",
-        "summary": "A browser reached through an MCP server Nullius starts.",
-        "kit": None,
+        "summary": "A browser a benchmark's driver starts with the port's shared code, reached through one MCP server.",
+        "kit": "agent-browser-v1",
     },
     "agent.computer/v1": {
         "label": "Computer use",

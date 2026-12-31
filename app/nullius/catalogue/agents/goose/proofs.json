@@ -147,6 +147,32 @@
             "options": {
               "reasoning_effort": "off"
             }
+          },
+          "agent.browser/v1": {
+            "passed": "5/5",
+            "model": "openai/gpt-5-mini",
+            "provider": "openrouter",
+            "version": "1.61.1",
+            "kit_version": 1,
+            "backend": "local",
+            "skills": {
+              "select": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "late": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "dialog": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "tab": {
+                "passed": "0/1",
+                "ok": false
+              }
+            }
           }
         },
         "agent.search/v1": {
@@ -188,6 +214,32 @@
           },
           "options": {
             "reasoning_effort": "off"
+          }
+        },
+        "agent.browser/v1": {
+          "passed": "5/5",
+          "model": "openai/gpt-5-mini",
+          "provider": "openrouter",
+          "version": "1.61.1",
+          "kit_version": 1,
+          "backend": "local",
+          "skills": {
+            "select": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "late": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "dialog": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "tab": {
+              "passed": "1/1",
+              "ok": true
+            }
           }
         }
       }
@@ -337,6 +389,32 @@
                 "reasoning_effort": "off"
               }
             }
+          },
+          "agent.browser/v1": {
+            "passed": "5/5",
+            "model": "openai/gpt-5-mini",
+            "provider": "openrouter",
+            "version": "1.53.0",
+            "kit_version": 1,
+            "backend": "local",
+            "skills": {
+              "select": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "late": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "dialog": {
+                "passed": "1/1",
+                "ok": true
+              },
+              "tab": {
+                "passed": "1/1",
+                "ok": true
+              }
+            }
           }
         },
         "agent.computer/v1": {
@@ -370,6 +448,32 @@
           },
           "options": {
             "reasoning_effort": "off"
+          }
+        },
+        "agent.browser/v1": {
+          "passed": "5/5",
+          "model": "openai/gpt-5-mini",
+          "provider": "openrouter",
+          "version": "1.53.0",
+          "kit_version": 1,
+          "backend": "local",
+          "skills": {
+            "select": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "late": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "dialog": {
+              "passed": "1/1",
+              "ok": true
+            },
+            "tab": {
+              "passed": "1/1",
+              "ok": true
+            }
           }
         }
       }
