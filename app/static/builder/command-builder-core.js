@@ -472,7 +472,8 @@
   const unpicked = new WeakSet();
   function keepDefaultProvider(r) {
     if (!unpicked.has(r)) return r;
-    const offered = providersOf(r), set = available(), have = set.filter(c => offered.includes(kindOf(c)));
+    const offered = providersOf(r), set = available(), google = consumersOf(r).some(apis => apis.length && apis.every(a => a === 'gemini'));
+    const have = set.filter(c => offered.includes(kindOf(c)) && !(google && kindOf(c) === 'custom'));
     const pool = have.length ? have : set.length || !schema.credentials ? [] : offered;
     if (pool.length && !pool.includes(choiceOf(r))) { setChoice(r, pool[0]); unpicked.add(r); }
     return r;
@@ -480,10 +481,21 @@
   // What each part of a run that calls the model speaks: a Harbor run chats, a benchmark's own scripts their setup's
   // apis, an agent of the standard its definition's apis. A provider is offered when it may serve every part. Controls
   // alone call no model: their provider serves only the judge, Same as main model (recipe.py), else nothing.
+  const optionApplies = (r, o, x) => Object.entries(x.when || {}).every(([k, vs]) => vs.includes(((r.options || {})[o.key] || {})[k] ?? ((o.options || {})[k] || {}).default));
+  function dropOptions(r, o) {
+    const mine = (r.options || {})[o.key];
+    for (const n of Object.keys(mine || {})) if ((o.options || {})[n] && !optionApplies(r, o, o.options[n])) delete mine[n];
+    if (mine && !Object.keys(mine).length) delete r.options[o.key];
+    return r;
+  }
+  const apisOf = (r, o) => Object.entries(o.options || {}).reduce((apis, [n, x]) => {
+    const value = ((r.options || {})[o.key] || {})[n] ?? x.default, only = Object.hasOwn(x.apis || {}, value) && x.apis[value];
+    return only ? apis.filter(a => only.includes(a)) : apis;
+  }, o.apis || ['chat']);
   function consumersOf(r) {
     if (!isStandard(r)) return [['chat']];
     const b = standardBench(r), all = standard().agents.concat(standard().modules), chosen = chosenOf(r);
-    const out = chosen.filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => (all.find(o => o.key === k) || ((b && b.setups) || []).find(x => x.key === k) || {}).apis || ['chat']);
+    const out = chosen.filter(k => !((b && b.controls) || []).some(c => c.key === k)).map(k => apisOf(r, all.find(o => o.key === k) || ((b && b.setups) || []).find(x => x.key === k) || {}));
     if (!out.length && chosen.length) return judgesRun(r) && !ownRole(r, 'judge') ? speaksOf(r, 'judge') : [];
     return out.length ? out : [['chat']];
   }
@@ -494,7 +506,7 @@
     if (!isStandard(r)) return serving(p, ['chat']) ? '' : 'this recipe';
     const b = standardBench(r) || {}, all = standard().agents.concat(standard().modules);
     const of = k => all.find(o => o.key === k) || (b.setups || []).find(x => x.key === k) || {};
-    const k = chosenOf(r).filter(k => !(b.controls || []).some(c => c.key === k)).find(k => !serving(p, of(k).apis || ['chat']));
+    const k = chosenOf(r).filter(k => !(b.controls || []).some(c => c.key === k)).find(k => !serving(p, apisOf(r, of(k))));
     if (k === undefined) return consumersOf(r).every(apis => serving(p, apis)) ? '' : 'the judge';      // controls alone
     return of(k).label || (b.label || 'the benchmark') + ' as published';
   }
@@ -1129,5 +1141,5 @@
   // A recipe nobody changed: Start over has nothing to ask about. A new one, or that one as a reloaded draft holds it
   // (fromJSON fills in what a new one leaves out). The page's own values are compared as they are: reading would drop the bad ones.
   const atDefaults = r => { const s = JSON.stringify(r); return s === JSON.stringify(prefill({})) || s === JSON.stringify(fromJSON(prefill({}))); };
-  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,networkPresets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,containerOnly,keepContainer,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
+  return {setTaskSet,keepTaskSets,setStartWith,keepStartWith,networkPresets,nestedDatasets,wholeOf,swapDataset,STANDARD_PHASES,STEPS,STEP,runners,RUNNER_GONE,isStandard,standard,standardBase,standardBench,standardOthers,ownAgentsOf,ownChosen,runsOf,standardKeyless,paperModels,paperListed,paperOffered,leaderboard,setModelChoice,servedRoles,servedList,setServed,reasoningRoles,setReasoning,LEVEL_NAMES,addServed,removeServed,setModelOf,servedModelOf,servedKey,servedCompiled,servedRow,stepShown,refusedPart,chosenOf,toggleParticipant,optionApplies,dropOptions,keepDefaultProvider,containerOnly,keepContainer,datasetsOf,judgeOf,whereList,machineLabel,createStandard,setStandardBenchmark,openingStep,runnersOf,runnerFor,benchKey,whereLabel,create,benchmarks,routeBlocker,dataset,sources,setBenchmark,parameters,scopes,validate,compile,runnable,fromJSON,fromJob,prefill,atDefaults,deleteAsk,review,copy,packDraft,unpackDraft,adapterPath,taskCount,PROVIDERS,PROVIDER_LABEL,PROVIDER_NEEDS,available,labelOf,needsOf,choiceOf,setChoice,providersOf,recipeProvider,providerBlocker,unservedBlocker,unsaidBlocker,blockedProvider,roleChoiceOf,setRoleChoice,roleProvidersOf,ownRole,providerOf,bareModel,settleModel,agentModel,quote:q,path,defaults,needsCredentials,credentialBindings,declaredTimeouts,effectiveTimeouts,setPhaseMinutes,PHASES,harborExecutable,harborPin,harborProblem,harborKey,harborRepoUrl,harborLabel,repoLabel,agents,mergeAgents,setScanned,COMMON,agentById};
 });

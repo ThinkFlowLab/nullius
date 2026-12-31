@@ -296,7 +296,7 @@ def new_run_runner():
 
 def _standard_compile(recipe: dict) -> dict:
     out = standard_recipe.compile(recipe, docker_unusable=execute.docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced,
+                                  boat_size_problem=execute.boat_size_problem, unpriced=execute.unpriced, unheard=execute.unheard,
                                   endpoint_outside=execute.endpoint_outside)
     # served_models: each model field's model as the run sends it, which Served by lists the providers of;
     # own_reasoning: by field, what sets its reasoning in every job, which greys its select

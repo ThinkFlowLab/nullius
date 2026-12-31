@@ -1592,6 +1592,23 @@ class RunTest(unittest.TestCase):
             with self.assertRaises(run.Refused, msg=bad):
                 run.forced_timeouts(bad)
 
+    def test_a_spending_cap_on_a_live_agent_needs_the_prices_of_pictures_and_sound(self):
+        live_agent = dict(definitions.get("agent", "fake", ROOT))
+        live_agent["model"] = dict(live_agent["model"], env=dict(live_agent["model"]["env"], LIVE="{live_url}"))
+        whole = {"input": 1, "output": 1, "image_input": 1, "audio_input": 1, "audio_output": 1}
+
+        def made(agent, prices, **cap):
+            return run.Run(definitions.get("benchmark", "fakebench", ROOT), agent, model="m-1", provider="custom", jobs_root=self.tmp, env=self.env,
+                           unsandboxed=True, name="x", prices={"m-1": prices}, **cap)
+        with mock.patch.object(run.live, "KEY_HEADER", "authorization"):
+            for cap in ({"max_usd": 1.0}, {"max_usd_per_unit": 1.0}):
+                with self.subTest(cap=cap):
+                    with self.assertRaisesRegex(run.Refused, "image_input, audio_input, audio_output"):
+                        made(live_agent, {"input": 1, "output": 1}, **cap)
+                    made(live_agent, whole, **cap)
+                    made(definitions.get("agent", "fake", ROOT), {"input": 1, "output": 1}, **cap)
+            made(live_agent, {"input": 1, "output": 1})
+
     def test_a_units_agent_past_its_cap_on_model_calls_is_the_agents_and_is_not_checked(self):
         """``max_calls`` counts the whole unit: four turns of one call each pass a cap of
         three in the fourth, though no turn alone comes near it. The unit is the agent's

@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from nullius import ondisk
+from nullius.standard.contract import definitions
 from nullius.standard.requirements import install
 
 
@@ -254,6 +255,53 @@ class InBaseImageTest(unittest.TestCase):
     def test_a_program_missing_is_an_install_failure(self):
         with self.assertRaisesRegex(install.InstallFailed, "no-such-program-here is not on this machine"):
             install._run(["no-such-program-here"], self.home, os.path.join(self.home, "x.log"))
+
+
+class FilesTest(unittest.TestCase):
+    def setUp(self):
+        self.home = self.enterContext(tempfile.TemporaryDirectory())
+        self.here = self.enterContext(tempfile.TemporaryDirectory())
+        os.makedirs(os.path.join(self.here, "runtime"))
+        self.write("one")
+        self.agent = {"_kind": "agent", "key": "x", "_here": self.here, "install": {
+            "files": ["runtime/build.sh"],
+            "commands": [["sh", "{install}/files/runtime/build.sh", "{install}", "{cache}"]]}}
+
+    def write(self, text):
+        with open(os.path.join(self.here, "runtime", "build.sh"), "w") as f:
+            f.write(f'echo {text} > "$1/made"; echo {text} >> "$2/log"\n')
+
+    def test_the_commands_run_the_files_and_share_one_folder(self):
+        first = install.packages(self.agent, self.home)
+        self.assertEqual(install.packages(self.agent, self.home), first)
+        self.write("two")
+        second = install.packages(self.agent, self.home)
+        self.assertNotEqual(first, second)
+        self.assertEqual(install.builds(first), install.builds(second))
+        for where, text in ((first, "one"), (second, "two")):
+            with open(os.path.join(where, "made")) as f:
+                self.assertEqual(f.read(), text + "\n")
+        with open(os.path.join(install.builds(first), "log")) as f:
+            self.assertEqual(f.read(), "one\ntwo\n")
+
+    def test_a_missing_file_fails_the_install(self):
+        self.agent["install"]["files"].append("runtime/absent")
+        with self.assertRaisesRegex(install.InstallFailed, "file runtime/absent"):
+            install.packages(self.agent, self.home)
+        self.assertFalse(install.ready(install.packages_dir(self.agent, self.home)))
+
+    def test_what_a_definition_may_name(self):
+        def bad(**inst):
+            return definitions._install(dict(self.agent, install=dict(self.agent["install"], **inst)))
+        self.assertEqual(bad(), [])
+        self.assertIn("is not in the definition's folder", bad(files=["runtime/absent"])[0])
+        self.assertIn("relative", bad(files=["../build.sh"])[0])
+        self.assertIn("relative", bad(files=[])[0])
+        os.symlink("build.sh", os.path.join(self.here, "runtime", "link.sh"))
+        self.assertIn("is a link", bad(files=["runtime/link.sh"])[0])
+        self.assertIn("goes with commands", definitions._install(
+            dict(self.agent, install={"files": ["runtime/build.sh"]}))[0])
+        self.assertIn("relative", definitions._install(dict(self.agent, _kind="driver"))[0])
 
 
 class WheelsTest(unittest.TestCase):

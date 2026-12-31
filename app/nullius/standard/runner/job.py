@@ -34,7 +34,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from nullius import ondisk
-from nullius.standard.calls import ledger, relay
+from nullius.standard.calls import ledger, live, relay
 from nullius.standard.contract import definitions
 from nullius.traces import otel, trajectory as traj
 from nullius.traces.breakdown import breakdown
@@ -74,7 +74,7 @@ def _usage_total(calls: List[dict]) -> dict:
     return {"input": u("input"), "output": u("output"), "cached": u("cached"), "reasoning": u("reasoning"),
             "cost": sum(costs) if costs else None,
             "cost_from": "estimate" if any(c.get("cost_from") == "estimate" for c in ok) else ("provider" if costs else None),
-            "n_calls": sum(1 for c in calls if not c.get("refused"))}       # a call its cap refused was never sent
+            "n_calls": sum(1 for c in calls if not c.get("refused") and live.answered(c))}       # a call its cap refused was never sent
 
 
 #: who calls a model for a unit: its agent or Module, on the unit's own route; the side models among those calls
@@ -98,7 +98,7 @@ def by_role(calls: List[dict], role_calls: Optional[Dict[str, List[dict]]] = Non
         mine = [c for c in by.get(role) or [] if c.get("model") and not relay._free(str(c.get("path") or ""))]
         tot = _usage_total(mine)
         answered = sum(1 for c in mine if c.get("status") == 200 and not (c.get("reply") or {}).get("error")
-                       and not relay.RESPONSE.fullmatch(str(c.get("path") or "").split("?")[0]))
+                       and not relay.RESPONSE.fullmatch(str(c.get("path") or "").split("?")[0]) and live.answered(c))
         if answered:
             out[role] = {"calls": answered, "input": tot["input"], "output": tot["output"], "cached": tot["cached"],
                          "cost_usd": tot["cost"], "cost_from": tot["cost_from"],
@@ -528,7 +528,7 @@ def served(calls: List[dict], serving: Optional[Dict[str, List[str]]] = None) ->
     a slug's first part), ``unknown`` when one names none or another name, None when it has no answered call.
     A slug's endpoint variant (``/fp8``) is not in a reply's name: ``held`` says which provider answered, and
     cannot tell one of its endpoints from another. None for a unit with no answered call in a run with no pin."""
-    answered = [c for c in calls if c.get("status") == 200 and not (c.get("reply") or {}).get("error")]
+    answered = [c for c in calls if c.get("status") == 200 and not (c.get("reply") or {}).get("error") and live.answered(c)]
     by: Dict[str, int] = {}
     unnamed = 0
     for c in answered:

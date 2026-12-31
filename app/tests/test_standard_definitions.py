@@ -202,6 +202,18 @@ class Problems(unittest.TestCase):
         self.bad(BENCH, "benchmark", lambda d: d.update(setups={"original": {"summary": "x", "providers": {"openrouter": ""}, "apis": ["fax"]}}),
                  "setups.original.apis: some of")
 
+    def test_an_option_may_narrow_what_the_agent_speaks(self):
+        agent = {"model": {"apis": ["chat", "gemini"]}, "options": {"mode": {
+            "summary": "x", "values": ["a", "b", "c"], "default": "a", "apis": {"a": ["chat"], "b": ["gemini"]}}}}
+        for given, speaks in (({}, ["chat"]), ({"mode": "b"}, ["gemini"]), ({"mode": "c"}, ["chat", "gemini"])):
+            with self.subTest(given=given):
+                self.assertEqual(definitions.spoken_with(agent, given)["model"]["apis"], speaks)
+        self.assertEqual(definitions._options(agent), [])
+        for wrong in ({"a": ["fax"]}, {"z": ["chat"]}, {"a": []}, []):
+            with self.subTest(wrong=wrong):
+                agent["options"]["mode"]["apis"] = wrong
+                self.assertIn("options.mode.apis", " ".join(definitions._options(agent)))
+
     def test_shell_in_a_command_is_refused(self):
         self.bad(BENCH, "benchmark", lambda d: d["driver"].update(command=["sh", "-c", "rm -rf ~"]), "is not a plain word")
 

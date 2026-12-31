@@ -409,8 +409,12 @@ def settings_prices_set():
         r = prices.row(f.get("input") or None, f.get("output") or None, f.get("cached") or None,
                        f.get("cache_write") or None, limit, cache_write_1h=f.get("cache_write_1h") or None,
                        above=f.getlist("above"))
+        unseen = ("audio_input", "image_input", "audio_output")
+        r = {**{k: held[k] for k in unseen if k in held}, **r}
+        before = {a["tokens"]: a for a in held.get("above") or ()}
         sizes = (held.get("above")
-                 if "above_present" not in f and "above" not in f else r.get("above"))
+                 if "above_present" not in f and "above" not in f else
+                 [{**{k: before.get(a["tokens"], {})[k] for k in unseen if k in before.get(a["tokens"], {})}, **a} for a in r.get("above") or ()])
         prices.set_own(f.get("model", ""), {**r, "above": sizes} if sizes else r)
     except (ValueError, TypeError) as e:
         return jsonify(ok=False, error=str(e)), 400

@@ -6,7 +6,7 @@ One benchmark and one agent, Module, control or setup, into a job.
 nullius standard run <benchmark>[@version] <other> [--model M] [--dataset D] [--units FILE | --set NAME] [--limit N] [--start-with N|FILE|set:NAME|ids:ID,ID...] [-j N] \
     [--unsandboxed | --backend container|boat] [--network offline|model|allowlist [--allow HOST[:PORT]]...] \
     [--option NAME=VALUE]... [--bench-option NAME=VALUE]... \
-    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
+    [--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]]... [--max-usd USD] [--max-usd-per-unit USD] [--timeout PHASE=SECONDS]... [--max-turns N] [--max-calls N] \
     [--constraint KEY=VALUE]... \
     [--served-by [MODEL=]SLUG[,SLUG...]]... [--reasoning [MODEL=]LEVEL]... [--exchanges whole|text|off] [--exchanges-max-mb N] \
     [--attempts K] [--retries N] [--remove-images] [--judge-model M] [--simulator-model M] [--name NAME] [--jobs DIR] [--provider P] \
@@ -41,7 +41,7 @@ nullius standard run locomo model --model gpt-4o-mini
 | `--network TIER`, `--allow HOST[:PORT]` | On `container`, narrow the network the benchmark grants a unit: [below](#a-network-tier) |
 | `--option NAME=VALUE` | An agent's or Module's option (repeatable); one the benchmark sets for every agent (`agent_options`) cannot be given another value; `way=cli` drives an agent through its CLI; by default ACP, or the CLI when only it fits; refused for a conversation on `boat` |
 | `--bench-option NAME=VALUE` | A benchmark's option (repeatable) |
-| `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
+| `--price MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]` | This run's price for a model in USD per million tokens (repeatable), over your [price list](../settings/model-prices.md) |
 | `--max-usd USD`, `--max-usd-per-unit USD` | A spending cap for the run, for each unit: [below](#a-spending-cap) |
 | `--timeout PHASE=SECONDS`, `--max-turns N` | A unit's time limit for a phase, a conversation's most turns, forced: [below](#time-limits) |
 | `--max-calls N` | The most model calls a unit's agent may make: [below](#a-cap-on-model-calls) |
@@ -139,7 +139,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 
 ## The exchange record
 
-`--exchanges whole` (default) saves each agent call in the trial's `.work/relay/exchanges/`, each part and picture once. Saving uses disk space, not extra model tokens. Prompts and pictures are stored as sent, unredacted; only the relay's key is cut out.
+`--exchanges whole` (default) saves each agent call in the trial's `.work/relay/exchanges/`, each part and picture once. Saving uses disk space, not extra model tokens. Prompts and pictures are stored as sent, unredacted; only the relay's key is cut out. A live session's sound is not kept, only its size.
 
 | Rule | Detail |
 | --- | --- |
@@ -167,6 +167,7 @@ A benchmark that names a cut in `limits.scored_cuts` still scores an agent's uni
 | From the builder | *Limits*: one cap shared in equal parts by the run's jobs, and one per unit |
 | Later runs | The job's one cap: each later run of the job has what the runs before it left ([Run tasks again](rerun.md)) |
 | Shards | A shard's cap is its own: [Shard and merge](shard-and-merge.md) |
+| A live turn | Waits as long as any call for money that calls in flight hold, its own session's too |
 
 ## Retries
 

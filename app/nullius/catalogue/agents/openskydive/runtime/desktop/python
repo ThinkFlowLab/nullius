@@ -1,0 +1,9 @@
+#!/bin/sh
+root=$(cd "$(dirname "$0")" && pwd -P) || exit 1
+: "${DISPLAY:=:0}"
+: "${XDG_RUNTIME_DIR:=/run/user/$(id -u)}"
+: "${DBUS_SESSION_BUS_ADDRESS:=unix:path=$XDG_RUNTIME_DIR/bus}"
+unset PYTHONPATH PYTHONHOME
+COMPUTER_USE_PYTHON=$root/env/bin/python
+export DISPLAY XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS COMPUTER_USE_PYTHON
+exec "$root/env/bin/python" -I "$@"

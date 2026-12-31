@@ -297,6 +297,30 @@ class ProviderFromSettings(CompilerCase):
         label, result = self.on(['anthropic'], code % "'claude-code'")
         self.assertEqual(result, [[True, ''], [True, ''], [False, label]])
 
+    def test_a_mode_of_an_agent_is_offered_the_providers_that_serve_it(self):
+        start = ("const a=C.standard().agents.find(a=>a.key==='openskydive@16a17a4');"
+                 "const r=C.createStandard('osworld1',a.key);const mode=v=>{r.options={[a.key]:{streaming:v}};C.keepDefaultProvider(r);};"
+                 "const say=()=>[r.provider,C.providersOf(r).includes('google'),C.providersOf(r).includes('openrouter'),C.unservedBlocker(r)];")
+        end = "process.stdout.write(JSON.stringify(out))"
+        moves = "const out=[say()];mode('end-to-end');out.push(say());mode('cascaded');out.push(say());" + end
+        self.assertEqual(self.on(['google', 'openrouter'], start + moves), [
+            ['openrouter', False, True, False], ['google', True, False, False], ['openrouter', False, True, False]])
+        chosen = "C.setChoice(r,'openrouter');mode('end-to-end');const out=[say(),C.refusedPart(r,'openrouter')===a.label];" + end
+        self.assertEqual(self.on(['google', 'openrouter'], start + chosen), [['openrouter', True, False, True], True])
+        self.assertEqual(self.on(['openrouter', 'custom'], start + "mode('end-to-end');const out=say();" + end), ['openrouter', True, False, True])
+
+    def test_a_setting_the_mode_would_refuse_is_not_offered_and_not_kept(self):
+        start = ("const a=C.standard().agents.find(a=>a.key==='openskydive@16a17a4');const r=C.createStandard('osworld1',a.key);"
+                 "const shown=()=>Object.entries(a.options).filter(([,x])=>C.optionApplies(r,a,x)).map(([n])=>n).sort();const out=[shown()];")
+        end = "process.stdout.write(JSON.stringify(out))"
+        steps = ("r.options={[a.key]:{agent:'classic',model_settings:'custom',reasoning_effort:'low',streaming:'end-to-end'}};C.dropOptions(r,a);"
+                 "out.push(shown(),r.options);r.options={[a.key]:{live_reopen_at:'70000'}};C.dropOptions(r,a);out.push(r.options);"
+                 "r.options={[a.key]:{model_settings:'custom',reasoning_effort:'low'}};C.dropOptions(r,a);out.push(shown(),r.options);")
+        key = "openskydive@16a17a4"
+        self.assertEqual(self.on(['google', 'openrouter'], start + steps + end), [
+            ["agent", "model_settings", "reasoning_effort", "streaming"], ["live_reopen_at", "streaming"], {key: {"streaming": "end-to-end"}}, {},
+            ["agent", "model_settings", "streaming"], {key: {"model_settings": "custom"}}])
+
     def test_the_model_step_lists_only_providers_set(self):
         """The agent's list on the Model step, a Harbor recipe's and a standard one's: the providers set alone, one
         that cannot serve greyed; none set, no provider at all, only "Choose a provider", and the list disabled."""

@@ -151,7 +151,10 @@ class Own(Profile):
                           "above": [{"tokens": 100000, "input": 0.5, "output": 2.5, "cached": 0.05, "cache_write": 0.625, "cache_write_1h": 1.0}]})
         self.assertEqual(prices.parse("org/m=1,2/300=4,8/100=2,4")[1]["above"],
                          [{"tokens": 100, "input": 2.0, "output": 4.0}, {"tokens": 300, "input": 4.0, "output": 8.0}])
-        for bad in ("m", "m=1", "=1,2", "m=1,2,3,4,5,6", "m=1,x", "m=1,", "m=-1,2", "m=1,2,,1,-2",
+        spoken = {"input": 0.75, "output": 4.5, "audio_input": 3.0, "image_input": 1.0, "audio_output": 12.0}
+        self.assertEqual(prices.parse("m=0.75,4.5,,,,3,1,12")[1], spoken)
+        self.assertEqual(prices.parse("m=" + prices.text(spoken))[1], spoken)
+        for bad in ("m", "m=1", "=1,2", "m=1,2,3,4,5,6,7,8,9", "m=1,x", "m=1,", "m=-1,2", "m=1,2,,1,-2",
                     "m=1,2/", "m=1,2/100", "m=1,2/100=1", "m=1,2/0=1,2", "m=1,2/x=1,2", "m=1,2/100=-1,2", "m=1,2/100=1,2/100=3,4"):
             with self.assertRaises(ValueError, msg=bad):
                 prices.parse(bad)
@@ -159,7 +162,7 @@ class Own(Profile):
     def test_over_a_rows_size_a_call_is_priced_at_its_rates_and_a_rate_it_leaves_out_is_the_one_below(self):
         r = prices.row(1, 2, cached=0.1, above=["300=9,18,,20", "100=5,10"])
         self.assertIs(prices.rates(r, 100), r)                                 # at the size, not over it: the row's own
-        rated = lambda n, row=r: {k: prices.rates(row, n).get(k) for k in prices.RATES}
+        rated = lambda n, row=r: {k: prices.rates(row, n).get(k) for k in prices.RATES[:5]}
         self.assertEqual(rated(101), {"input": 5.0, "output": 10.0, "cached": 0.1, "cache_write": None, "cache_write_1h": None})
         self.assertEqual(rated(301), {"input": 9.0, "output": 18.0, "cached": 0.1, "cache_write": 20.0, "cache_write_1h": None})
         between = prices.row(1, 2, cached=0.1, above=["100=5,10,0.5", "300=9,18"])

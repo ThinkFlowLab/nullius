@@ -199,6 +199,10 @@ class ArgvTest(unittest.TestCase):
         self.assertNotIn("--network", a)                     # it downloads the packages; no unit, no key
         a = container.install_argv("img", "/w", ["python", "-c", "x"], {"HF_HUB_CACHE": "/w/hf"})
         self.assertIn("HF_HUB_CACHE=/w/hf", a)
+        where = os.path.join(self.tmp, "x", "abc")
+        shared = install.builds(where)
+        os.makedirs(shared)
+        self.assertIn(f"{shared}:{shared}:rw", container.install_argv("img", where, ["true"]))
 
     def test_the_standalone_python_is_installed_in_the_base_image_and_its_scratch_removed(self):
         self.enterContext(mock.patch.object(container, "rootless", return_value=False))

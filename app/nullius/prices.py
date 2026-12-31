@@ -27,8 +27,9 @@ A run reads the file; ``cli run`` fetches the list first when the run has a spen
     nullius prices                     # where the list came from, how many models, the user's own rows
     nullius prices list MODEL ...      # those models' rows
     nullius prices update [--from URL-or-file]
-    nullius prices set MODEL INPUT OUTPUT [--cached X] [--cache-write X] [--cache-write-1h X] [--max-output N]
-                       [--above TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H] ...]
+    nullius prices set MODEL INPUT OUTPUT [--cached X] [--cache-write X] [--cache-write-1h X]
+                       [--audio-input X] [--image-input X] [--audio-output X] [--max-output N]
+                       [--above TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT] ...]
     nullius prices remove MODEL
 """
 from __future__ import annotations
@@ -44,11 +45,14 @@ from typing import Callable, Dict, Iterable, Optional, Tuple
 
 from nullius import ondisk, paths
 
+GOOGLE = "gemini/"
+LIVE = ("image_input", "audio_input", "audio_output")
 SOURCE = "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json"
-RATES = ("input", "output", "cached", "cache_write", "cache_write_1h")   # USD per million tokens
+RATES = ("input", "output", "cached", "cache_write", "cache_write_1h", "audio_input", "image_input", "audio_output")   # USD per million tokens
 _LISTED = {"input": "input_cost_per_token", "output": "output_cost_per_token",
            "cached": "cache_read_input_token_cost", "cache_write": "cache_creation_input_token_cost",
-           "cache_write_1h": "cache_creation_input_token_cost_above_1hr"}
+           "cache_write_1h": "cache_creation_input_token_cost_above_1hr", "audio_input": "input_cost_per_audio_token",
+           "image_input": "input_cost_per_image_token", "audio_output": "output_cost_per_audio_token"}
 _ABOVE = re.compile(r"^(.+)_above_(\d+)(k?)_tokens$")        # a listed rate past a prompt size: output_cost_per_token_above_100k_tokens
 _MOST = 64 * 1024 * 1024                                        # a list larger than this is not a price list
 
@@ -143,7 +147,13 @@ def _save(out: str, doc: dict) -> None:
 def table(env=None) -> Dict[str, dict]:
     """Every priced model: the list, then the user's own rows over it."""
     doc = load(env)
-    return {**doc["models"], **doc["own"]}
+    rows = {**doc["models"], **doc["own"]}
+    live = {n.removeprefix(GOOGLE): r for n, r in rows.items() if n.startswith(GOOGLE) and r["input"] > 0 and not unheard(r)}
+    return {**live, **rows}
+
+
+def unheard(r: Optional[dict]) -> list:
+    return [k for k in LIVE if not _number((r or {}).get(k))]
 
 
 def given(names: Iterable[Optional[str]], prices: Optional[Dict[str, dict]]) -> Dict[str, dict]:
@@ -153,11 +163,13 @@ def given(names: Iterable[Optional[str]], prices: Optional[Dict[str, dict]]) -> 
     return {n: prices[n] for n in dict.fromkeys(n for n in names if n) if n in prices}
 
 
-def row(input, output, cached=None, cache_write=None, max_output=None, *, cache_write_1h=None, above=()) -> dict:
+def row(input, output, cached=None, cache_write=None, max_output=None, *, cache_write_1h=None, audio_input=None,
+        image_input=None, audio_output=None, above=()) -> dict:
     """One row, checked: rates are numbers not below zero, the limit a whole number above it.
-    ``above``: ``TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]`` each, the rates of a prompt over TOKENS."""
+    ``above``: ``TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT]`` each, the rates of a prompt over TOKENS."""
     out = {}
-    for name, v in (("input", input), ("output", output), ("cached", cached), ("cache_write", cache_write), ("cache_write_1h", cache_write_1h)):
+    for name, v in (("input", input), ("output", output), ("cached", cached), ("cache_write", cache_write), ("cache_write_1h", cache_write_1h),
+                    ("audio_input", audio_input), ("image_input", image_input), ("audio_output", audio_output)):
         if v is None:
             continue
         try:
@@ -179,8 +191,8 @@ def row(input, output, cached=None, cache_write=None, max_output=None, *, cache_
     for size in above or ():
         tokens, eq, rest = str(size).partition("=")
         bits = [b.strip() for b in rest.split(",")] if eq else []
-        if not tokens.strip().isdecimal() or not int(tokens) > 0 or not 2 <= len(bits) <= 5 or not all(bits[:2]):
-            raise ValueError(f"above {size!r}: TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H], a prompt size and its rates")
+        if not tokens.strip().isdecimal() or not int(tokens) > 0 or not 2 <= len(bits) <= len(RATES) or not all(bits[:2]):
+            raise ValueError(f"above {size!r}: TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT], a prompt size and its rates")
         if int(tokens) in (a["tokens"] for a in sizes):
             raise ValueError(f"above {size!r}: a second set of rates for {int(tokens)} tokens")
         sizes.append({"tokens": int(tokens), **row(**{k: v or None for k, v in zip(RATES, bits)})})
@@ -190,13 +202,13 @@ def row(input, output, cached=None, cache_write=None, max_output=None, *, cache_
 
 
 def parse(text: str) -> Tuple[str, dict]:
-    """``MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...]``, a run's ``--price``: after
+    """``MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...]``, a run's ``--price``: after
     each ``/``, the rates of a prompt over TOKENS. Optional rates may be left empty; existing two/three-rate rows keep their meaning."""
     name, eq, rest = str(text).partition("=")
     first, *sizes = rest.split("/")
     bits = [b.strip() for b in first.split(",")] if eq else []
-    if not name.strip() or not 2 <= len(bits) <= 5 or not all(bits[:2]):
-        raise ValueError(f"--price {text!r}: MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H][/TOKENS=INPUT,OUTPUT...], in USD per million tokens")
+    if not name.strip() or not 2 <= len(bits) <= len(RATES) or not all(bits[:2]):
+        raise ValueError(f"--price {text!r}: MODEL=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT][/TOKENS=INPUT,OUTPUT...], in USD per million tokens")
     try:
         return name.strip(), row(**{k: v or None for k, v in zip(RATES, bits)}, above=sizes)
     except ValueError as e:
@@ -221,7 +233,7 @@ def convert(listing) -> Dict[str, dict]:
             continue
         r = {"input": round(e[_LISTED["input"]] * 1e6, 6),
              "output": round(e[_LISTED["output"]] * 1e6, 6) if _number(e.get(_LISTED["output"])) else 0.0}
-        for k in ("cached", "cache_write", "cache_write_1h"):
+        for k in RATES[2:]:
             if _number(e.get(_LISTED[k])):
                 r[k] = round(e[_LISTED[k]] * 1e6, 6)
         sizes = {}
@@ -319,7 +331,9 @@ def state(env=None) -> dict:
 
 def said(name: str, r: dict) -> str:
     each = lambda x: [f"{label} {x[k]:g}" for k, label in (("input", "input"), ("output", "output"), ("cached", "cached"),
-                                                          ("cache_write", "cache write"), ("cache_write_1h", "cache write 1h")) if k in x]
+                                                          ("cache_write", "cache write"), ("cache_write_1h", "cache write 1h"),
+                                                          ("audio_input", "audio input"), ("image_input", "image input"),
+                                                          ("audio_output", "audio output")) if k in x]
     bits = each(r)
     if "max_output" in r:
         bits.append(f"output limit {r['max_output']}")
@@ -342,8 +356,11 @@ def main(argv=None) -> int:
     st.add_argument("--cached")
     st.add_argument("--cache-write")
     st.add_argument("--cache-write-1h")
+    st.add_argument("--audio-input")
+    st.add_argument("--image-input")
+    st.add_argument("--audio-output")
     st.add_argument("--max-output")
-    st.add_argument("--above", action="append", metavar="TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H]",
+    st.add_argument("--above", action="append", metavar="TOKENS=INPUT,OUTPUT[,CACHED,WRITE,WRITE_1H,AUDIO_IN,IMAGE_IN,AUDIO_OUT]",
                     help="the rates of a call whose prompt, cache reads and writes in, is over TOKENS (repeatable)")
     rm = sub.add_parser("remove", help="remove one of the user's own prices")
     rm.add_argument("model")
@@ -354,7 +371,8 @@ def main(argv=None) -> int:
             print(f"{got['n']} models priced, from {got['from']}")
             return 0
         if a.cmd == "set":
-            r = row(a.input, a.output, a.cached, a.cache_write, a.max_output, cache_write_1h=a.cache_write_1h, above=a.above)
+            r = row(a.input, a.output, a.cached, a.cache_write, a.max_output, cache_write_1h=a.cache_write_1h, audio_input=a.audio_input,
+                    image_input=a.image_input, audio_output=a.audio_output, above=a.above)
             set_own(a.model, r)
             print(said(a.model.strip(), r))
             return 0
@@ -365,7 +383,7 @@ def main(argv=None) -> int:
     except ValueError as e:
         ap.exit(1, f"{e}\n")
     doc, names = load(), list(getattr(a, "models", None) or [])
-    both = {**doc["models"], **doc["own"]}
+    both = table()
     if getattr(a, "json", False):
         print(json.dumps({"file": path(), "own_file": own_path(), "from": doc["from"], "on": doc["on"], "n": len(doc["models"]), "own": doc["own"],
                           "problems": problems(),

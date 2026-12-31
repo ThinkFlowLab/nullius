@@ -7,7 +7,9 @@ Everything goes under ``STANDARD_DIR`` (``standard/`` in the persistent user dat
   ``wheels`` - a wheel by its URL, checked by its sha256, or one of the definition's folder - into a ``uv``
   environment, then its ``commands``, the upstream's own install steps), the digest taken over that list, and the
   sha256 of each wheel of the definition's folder (:func:`resolved`), so a re-pin, or such a wheel built again,
-  installs beside the old one rather than over it;
+  installs beside the old one rather than over it; ``files`` of the definition's folder are copied to
+  ``{install}/files`` for those commands and count in the digest the same way, and ``{cache}`` names one folder
+  an entry's installs share (:func:`builds`), for what its commands build once and use again;
 - ``drivers/<key>/<digest>/``: a benchmark's ``driver.install`` the same way -
   the environment its upstream's own code needs, which its driver imports
   (``driver_argv``), never this application's and never an agent's. Its
@@ -151,7 +153,8 @@ def resolved(d: dict) -> dict:
         except OSError:
             return ""
     wheels = [dict(x, sha256=sha256(x["path"])) if "path" in x and "sha256" not in x else x for x in inst.get("wheels") or []]
-    return dict(inst, wheels=wheels) if wheels else inst
+    files = [x if isinstance(x, dict) else {"path": x, "sha256": sha256(x)} for x in inst.get("files") or []]
+    return dict(inst, **({"wheels": wheels} if wheels else {}), **({"files": files} if files else {}))
 
 
 def local_wheels(where: Optional[str]) -> List[dict]:
@@ -187,6 +190,7 @@ def ready(where: Optional[str]) -> bool:
 
 HF = "hf"         # inside an install: the models prefetched from the hub (HF_HUB_CACHE at run time)
 WHEELS = "wheels"  # inside an install: the wheels it names, as downloaded or copied from the definition's folder
+FILES = "files"
 SRC = "src"       # inside an install: the definition's upstream, at its tested commit, for install.project
 SCRATCH = (".home", ".npm-cache", ".uv-cache")     # what an install in the base image keeps of its own (container.install_argv)
 # A GitHub submodule named by its ssh address is read over https: a public one needs no key on the machine.
@@ -216,6 +220,10 @@ def _unfetched(proj: str, path: str) -> bool:
     except FileNotFoundError:
         raise InstallFailed("git is not on this machine")
     return r.returncode == 0 and r.stdout[:1] in ("-", "+")
+
+
+def builds(where: str) -> str:
+    return os.path.join(os.path.dirname(where), ".builds")
 
 
 def remove_scratch(where: str) -> None:
@@ -299,8 +307,19 @@ def _steps(inst: dict, where: str, up: Optional[dict], src: Optional[str], log: 
         if inst.get("prefetch"):
             step([py, "-c", "import sys\nfrom huggingface_hub import snapshot_download\nfor m in sys.argv[1:]: snapshot_download(m)"]
                  + list(inst["prefetch"]), env={"HF_HUB_CACHE": os.path.join(where, HF)})
+    for x in inst.get("files") or []:
+        copy = os.path.join(where, FILES, x["path"])
+        os.makedirs(os.path.dirname(copy), exist_ok=True)
+        try:
+            shutil.copy(os.path.join(here, x["path"]), copy)
+        except OSError as e:
+            raise InstallFailed(f"file {x['path']}: {e}")
+        if ondisk.sha256_of(copy) != x["sha256"]:
+            raise InstallFailed(f"file {x['path']} changed while it was being installed")
+    if any("{cache}" in w for cmd in inst.get("commands") or [] for w in cmd):
+        os.makedirs(builds(where), exist_ok=True)
     for cmd in inst.get("commands") or []:          # the upstream's own installer, once its packages are in
-        step([w.replace("{install}", where) for w in cmd])
+        step([w.replace("{install}", where).replace("{cache}", builds(where)) for w in cmd])
 
 
 def process_env(d: dict, where: str, home: str, options: Optional[dict] = None) -> dict:

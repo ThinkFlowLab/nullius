@@ -165,7 +165,7 @@ def _start_standard(recipe: dict, into: str = ""):
     if len(json.dumps(recipe)) > 200_000:
         return jsonify(ok=False, error="the recipe is too large to keep with the run"), 400
     out = standard_recipe.compile(recipe, docker_unusable=docker_problem, boat_unusable=boat.unusable,
-                                  boat_size_problem=boat_size_problem, unpriced=unpriced, endpoint_outside=endpoint_outside)
+                                  boat_size_problem=boat_size_problem, unpriced=unpriced, unheard=unheard, endpoint_outside=endpoint_outside)
     if out["errors"]:
         return jsonify(ok=False, error=" ".join(e["message"] for e in out["errors"])), 400
     # a run of controls calls no model: it is handed no key, so none need be set
@@ -187,12 +187,20 @@ def _start_standard(recipe: dict, into: str = ""):
 _PRICED = {"at": float("-inf"), "rows": {}}
 
 
+def _priced() -> dict:
+    if time.monotonic() - _PRICED["at"] > 5:     # the builder asks at every keystroke: the list is read at most every five seconds
+        _PRICED.update(at=time.monotonic(), rows=prices.table())
+    return _PRICED["rows"]
+
+
+def unheard(model: str) -> list:
+    return prices.unheard(_priced().get(model))
+
+
 def unpriced(models: list) -> list:
     """Which of ``models`` have no price in the user's list (``nullius.prices``): what a recipe with a spending
     cap is told at its Limits step, since a run with a cap is refused without a price for each model it calls."""
-    if time.monotonic() - _PRICED["at"] > 5:     # the builder asks at every keystroke: the list is read at most every five seconds
-        _PRICED.update(at=time.monotonic(), rows=prices.table())
-    return [m for m in models if m not in _PRICED["rows"]]
+    return [m for m in models if m not in _priced()]
 
 
 _OUTSIDE = {}
