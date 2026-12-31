@@ -67,27 +67,28 @@ def _of(ws, path, launched, memo) -> dict:
     return _root(path, launched, memo)
 
 
-def _counts(ws, recs, cat) -> dict:
+def _counts(ws, recs, cat, trials=False) -> dict:
     """The runs and the checks (nop, oracle) of *ws*, as its Runs page counts
-    them (``workspace_runs.counts``). Its roots are walked, each unchanged job read from its
-    cache. A closed workspace whose jobs had all ended keeps its counts, in
+    them (``workspace_runs.counts``). Its roots are walked, each job's own records
+    read (``trials``: its trials too, from its cache when unchanged, which fills the index).
+    A closed workspace whose jobs had all ended keeps its counts, in
     memory and on disk beside its job caches (``workspace.store_counts``), while
     its roots, their heads (``workspace.heads``), ``recs``, the run records' ids
     and states, and ``cat``, the catalogue's signature, are unchanged."""
     is_open = shared.STATE["workspace"] is not None and shared.STATE["workspace"].name == ws.name
     key = None if is_open else (tuple(ws.roots), tuple(ws.job_roots), workspace.heads(workspace.walked(ws)), recs, cat)
     last = _COUNTS.get(ws.name)
-    if key is not None and last and last[0] == key:
+    if key is not None and last and last[0] == key and (last[2] or not trials):
         return last[1]
-    stored = None if key is None else workspace.stored_counts(ws, key)      # a restart: no trial read
+    stored = None if key is None else workspace.stored_counts(ws, key, trials)      # a restart: no trial read
     if stored is not None:
-        _COUNTS[ws.name] = (key, stored)
+        _COUNTS[ws.name] = (key, stored, trials)
         return stored
-    jobs, *_ = here = runs_web._grouped(None if is_open else ws)
+    jobs, *_ = here = runs_web._grouped(None if is_open else ws, trials)
     counts = workspace_runs.counts(here)
     if key is not None and all(j.state == "finished" for j in jobs):
-        _COUNTS[ws.name] = (key, counts)
-        workspace.store_counts(ws, key, counts)
+        _COUNTS[ws.name] = (key, counts, trials)
+        workspace.store_counts(ws, key, counts, trials)
     else:
         _COUNTS.pop(ws.name, None)
         if key is not None:
@@ -95,19 +96,19 @@ def _counts(ws, recs, cat) -> dict:
     return counts
 
 
-_COUNTS: dict = {}      # workspace name -> (key, _counts) of a workspace whose jobs had all ended
+_COUNTS: dict = {}      # workspace name -> (key, _counts, trials) of a workspace whose jobs had all ended
 
 
-def counts_of(wss) -> dict:
+def counts_of(wss, trials=False) -> dict:
     """``_counts`` of each of *wss* whose roots can be read, by name: on Workspaces, the start page and the API.
-    One with a root that cannot be searched has none."""
+    One with a root that cannot be searched has none. ``trials``: the API's, which lists each one's jobs from its index."""
     recs, cat = tuple((e.id, e.state) for e in execution.EXECUTIONS.values()), catalog.signature()
     out = {}
     for ws in filter(workspace.readable, wss):
         if parse.unsearched(workspace.walked(ws)):
             continue
         try:
-            out[ws.name] = _counts(ws, recs, cat)
+            out[ws.name] = _counts(ws, recs, cat, trials)
         except OSError:
             pass
     return out

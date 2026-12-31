@@ -102,11 +102,11 @@ def _start(unsearched=()):
                            counts=workspaces_web.counts_of(wss[:6]), unsearched=unsearched)
 
 
-def _grouped(ws=None):
+def _grouped(ws=None, trials=True):
     """``workspace_runs.grouped`` of the open workspace's jobs and this
     application's run records. ``ws``: another workspace's, read from its
-    cache without opening it."""
-    jobs = shared._load_jobs() if ws is None else workspace.load_jobs(ws, workspace.walked(ws), shared.run_ends())
+    cache without opening it. ``trials``: as ``workspace.load_jobs``'s, of that one."""
+    jobs = shared._load_jobs() if ws is None else workspace.load_jobs(ws, workspace.walked(ws), shared.run_ends(), trials=trials)
     return workspace_runs.grouped(jobs, execution.EXECUTIONS.values(), _real_roots(None if ws is None else workspace.walked(ws)),
                                   shared.request_memo("real_jobs"))
 

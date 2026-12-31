@@ -285,6 +285,15 @@ class Reads(Case):
             self.assertEqual(self.get("/leaderboard").json["empty"], "No workspace open")
         self.assertEqual(self.get("/leaderboard", token=None).status_code, 401)
 
+    def test_workspaces_lists_the_jobs_of_one_the_page_counted_first(self):
+        from tests.test_feasibility import write_job
+        write_job(str(self.tmp / "more"), "job-n", "my-agent", {"a": 1, "b": 0})
+        other = workspace.create(web.shared.WS_HOME, [str(self.tmp / "more")], "more", opened=False)
+        self.client.get("/workspaces").close()                                      # its counts kept, no trial read
+        self.assertEqual(workspace.job_index(other), {})
+        row = next(w for w in self.get("/workspaces").json if w["name"] == other.name)
+        self.assertEqual((row["runs"], [(j["job_id"], j["n_trials"]) for j in row["jobs"]]), (1, [("job-n", 2)]))
+
     def test_another_workspace_by_name_and_one_that_is_not_there(self):
         other = workspace.create(web.shared.WS_HOME, [str(self.tmp / "jobs" / "oracle-b")], "only-b")
         workspace.save(other)

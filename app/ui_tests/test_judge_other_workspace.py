@@ -55,6 +55,16 @@ class JudgementsOfAnotherWorkspace(unittest.TestCase):
                     self.assertEqual(parse_qs(urlsplit(got.headers["Location"]).query)["workspace"], [self.b.name])
                     self.assertEqual(client.get(got.headers["Location"]).status_code, 200)
             self.assertTrue(workspace.job_index(self.b), "reading B's job wrote no index")
+        from tests.test_feasibility import write_job
+        write_job(str(self.tmp / "b"), "job-w", "my-agent", {"a": 1})              # not in B's index
+        write_job(str(self.tmp / "c"), "job-v", "my-agent", {"a": 1})
+        c = workspace.create(web.shared.WS_HOME, [str(self.tmp / "c")], "C", opened=False)      # never opened: no index
+        self.assertEqual(client.get("/workspaces").status_code, 200)               # counts both, reads no trial
+        self.assertEqual(workspace.job_index(c), {})
+        for job, ws in (("job-w", self.b), ("job-v", c)):
+            with self.subTest(job=job):
+                got = client.get(f"/job/{job}")
+                self.assertEqual((got.status_code, parse_qs(urlsplit(got.headers.get("Location", "")).query).get("workspace")), (302, [ws.name]))
         self.assertEqual(client.get("/job/job-z").status_code, 404)
         self.assertEqual(client.get(f"/trial/job-z/{TRIAL}").status_code, 404)
 

@@ -904,12 +904,12 @@ def job_index(ws: Workspace) -> dict:
 def holding_job(home_dir: str, job_id: str) -> list:
     """The workspaces that hold the job *job_id*, or the folder a view ``<folder>~<agent>``
     is of; most recently opened first. Its index tells, of a folder still there, no job read;
-    the folder names under its roots for one never read, which has none."""
+    else the folder names under its roots: a job never read is not in it."""
     ids = {job_id, job_id.rsplit("~", 1)[0]}
 
     def holds(ws):
-        if os.path.isfile(_index_path(ws)):
-            return any(e.get("job_id") in ids and os.path.isdir(d) for d, e in job_index(ws).items())
+        if any(e.get("job_id") in ids and os.path.isdir(d) for d, e in job_index(ws).items()):
+            return True
         return readable(ws) and any(os.path.basename(d) in ids for d in parse.find_job_dirs(walked(ws)))
     return [ws for ws in list_all(home_dir) if holds(ws)]
 
@@ -1027,16 +1027,17 @@ def _write_index(ws: Workspace, index: dict) -> None:
     ondisk.write_whole(_index_path(ws), lambda fh: json.dump(data, fh, ensure_ascii=False, indent=1))
 
 
-COUNTS_VERSION = 3   # bump when what counts.json holds, or how its runs are counted, changes
+COUNTS_VERSION = 4   # bump when what counts.json holds, or how its runs are counted, changes
 
 
 def _key_digest(key) -> str:
     return hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()
 
 
-def stored_counts(ws: Workspace, key) -> dict | None:
+def stored_counts(ws: Workspace, key, trials: bool = False) -> dict | None:
     """The counts ``store_counts`` kept for *ws* under *key*, else None: no
-    trial is read. Plain JSON, job-level only: ``{"version", "key", "counts"}``."""
+    trial is read. Plain JSON, job-level only: ``{"version", "key", "trials", "counts"}``.
+    ``trials``: only those counted with the trials read, so with the index filled."""
     try:
         with open(os.path.join(ws.jobs_dir, "counts.json"), encoding="utf-8") as fh:
             data = json.load(fh)
@@ -1044,13 +1045,14 @@ def stored_counts(ws: Workspace, key) -> dict | None:
         return None
     counts = data.get("counts") if isinstance(data, dict) else None
     if (isinstance(counts, dict) and data.get("version") == COUNTS_VERSION and data.get("key") == _key_digest(key)
-            and all(isinstance(counts.get(k), int) for k in ("runs", "checks"))):
+            and (data.get("trials") is True or not trials) and all(isinstance(counts.get(k), int) for k in ("runs", "checks"))):
         return counts
     return None
 
 
-def store_counts(ws: Workspace, key, counts: dict | None) -> None:
-    """*counts* of *ws* kept beside its job caches under *key*; None removes them. Nothing
+def store_counts(ws: Workspace, key, counts: dict | None, trials: bool = False) -> None:
+    """*counts* of *ws* kept beside its job caches under *key*; None removes them.
+    ``trials``: whether the trials were read for them (``load_jobs``). Nothing
     kept once *ws*'s folder is gone, renamed or deleted (``_write_cache``)."""
     path = os.path.join(ws.jobs_dir, "counts.json")
     if counts is not None and not _jobs_folder(ws):
@@ -1062,7 +1064,7 @@ def store_counts(ws: Workspace, key, counts: dict | None) -> None:
             if counts is None:
                 os.remove(path)
             else:
-                ondisk.write_whole(path, json.dumps({"version": COUNTS_VERSION, "key": _key_digest(key), "counts": counts}))
+                ondisk.write_whole(path, json.dumps({"version": COUNTS_VERSION, "key": _key_digest(key), "trials": trials, "counts": counts}))
         except OSError:                         # none to remove, or its folder moved away meanwhile
             pass
 
@@ -1200,18 +1202,24 @@ def _load_job(ws: Workspace, job_dir: str, index: dict, runs: Callable | None, k
     return job, False
 
 
-def load_jobs(ws: Workspace, roots, runs: Callable | None = None, keep: bool = True) -> list:
+def load_jobs(ws: Workspace, roots, runs: Callable | None = None, keep: bool = True, trials: bool = True) -> list:
     """Every job under *roots*, each from the cache when its files are
     unchanged. Same order and de-duplication as ``parse.load_all``.
     ``runs``: as ``load_job``'s. ``keep``: False writes nothing: a parse the
-    cache does not hold is not kept, nor what changed in the index."""
+    cache does not hold is not kept, nor what changed in the index. ``trials``: False reads
+    a job's own records only, enough to count it (``workspace_runs.counts``), and notes
+    nothing of it in the index; one whose config leaves its agent to its trials is read whole."""
     # the rail's index read once and written once, not once per job: what changed in it here,
     # applied to the file as it is then
     index = job_index(ws)
     before = dict(index)
     dirs = parse.find_job_dirs(roots)
+
+    def read(d):
+        job = None if trials else parse.parse_job(d, trials=False)
+        return job if job and job.agent_name and not job.agents else load_job(ws, d, index, runs, keep)[0]
     with verifier.held():
-        jobs = [load_job(ws, d, index, runs, keep)[0] for d in dirs]
+        jobs = [read(d) for d in dirs]
     if not keep:
         return parse.split_agents(jobs)
     # a job folder gone from disk, or no longer found under these roots, leaves the index
