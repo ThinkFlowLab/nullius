@@ -110,7 +110,7 @@ _NOT_SENT = _HOP | {"host", "content-length", "accept-encoding", "cookie", "cook
 # A credential, whatever the vendor calls it: the relay's key replaces it.
 # The account headers go with them - the relay's key says whose account it is.
 _CREDENTIAL = re.compile(r"authorization|api[-_]?key|auth|token|secret|password|credential|"
-                         r"^openai-organization$|^openai-project$", re.I)
+                         r"cookie|private[-_]?key|^openai-organization$|^openai-project$", re.I)
 # Not passed back: the hop's, cookies, and what this server writes itself.
 _NOT_RETURNED = _HOP | {"set-cookie", "set-cookie2", "content-length", "date", "server"}
 # A kept connection the provider closed while it sat idle fails like this as

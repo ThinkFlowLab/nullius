@@ -1,30 +1,47 @@
 <section class="conversation-reader" id="conversation-reader"
          data-endpoint="{{ url_for('conversation_data', job_id=job.job_id, trial_name=trial.trial_name) }}"{% if n_calls %} data-default-kind="calls"{% endif %}
          aria-label="Conversation reader">
-  {% if (traj and not traj.error) or n_calls %}
+  {% set recorded = (traj and not traj.error) or n_calls %}
+  {% if recorded %}
   <div class="reader-heading">
     <span class="reader-total mono">{% if n_calls %}{{ n_calls }} call{{ 's' if n_calls != 1 }}{% if traj and not traj.error %} · {% endif %}{% endif %}{% if traj and not traj.error %}{{ traj.n_steps }} steps{% endif %}</span>
   </div>
-  {% endif %}
-  {% if (not traj or traj.error) and not n_calls %}
-  <div class="panel"><p class="muted" style="margin:0">{% if traj and traj.error %}Trajectory unreadable: {{ traj.error }}{% elif trial.agent_type == 'control' %}This control has no recorded conversation.{% else %}No trajectory recorded for this trial.{% endif %}</p></div>
-  {% else %}
   <form class="reader-search" role="search">
     <label for="conversation-search" class="reader-sr">Search the full conversation</label>
     <input id="conversation-search" name="q" type="search" placeholder="Search messages, tools, results…" maxlength="500" autocomplete="off">
     <button type="submit" class="btn sm">Search</button>
     <button type="button" class="linkish" data-clear-search>Clear</button>
   </form>
+  {% else %}
+  <div class="panel"><p class="muted" style="margin:0">{% if traj and traj.error %}Trajectory unreadable: {{ traj.error }}{% elif trial.agent_type == 'control' %}This control has no recorded conversation.{% else %}No trajectory recorded for this trial.{% endif %}</p></div>
+  {% endif %}
+  {% if recorded or case_details %}
   <div class="reader-toolbar">
     <div class="reader-filters" role="group" aria-label="Conversation filter">
+      {% if recorded %}
       {% if n_calls %}<button type="button" data-kind="calls" aria-pressed="true">Calls</button>
       {% endif %}<button type="button" data-kind="all" aria-pressed="{{ 'false' if n_calls else 'true' }}">All steps</button>
       <button type="button" data-kind="messages" aria-pressed="false">Messages</button>
       <button type="button" data-kind="tools" aria-pressed="false">Tools</button>
       <button type="button" data-kind="errors" aria-pressed="false" title="Tool failures flagged by the existing trajectory reader, not benchmark verdicts">Errors</button>
+      {% endif %}
+      {% if case_details %}<button type="button" data-kind="case" aria-pressed="false" aria-controls="case-details">Case details</button>{% endif %}
     </div>
+    {% if recorded %}
     <form class="reader-jump"><label for="conversation-jump">Source step</label><input id="conversation-jump" name="step" placeholder="e.g. 42" aria-label="Source step id" autocomplete="off"><button type="submit" class="btn sm">Go</button></form>
+    {% endif %}
   </div>
+  {% endif %}
+  {% if case_details %}
+  <div id="case-details" hidden>
+    <table class="grid compact trial-evidence" aria-label="Case details"><tbody>
+      {% for name, text in case_details %}
+      <tr><th scope="row">{{ name }}</th><td>{{ text }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  {% endif %}
+  {% if recorded %}
   <p class="reader-status muted small" role="status" aria-live="polite">Open this tab to load the conversation.</p>
   <div class="reader-layout">
     <aside class="reader-index" aria-label="Recorded steps">

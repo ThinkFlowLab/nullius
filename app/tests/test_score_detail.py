@@ -30,6 +30,11 @@ class ScoreDetail(unittest.TestCase):
                           ("gone", "none"), ("names", "a, 2, none"), ("empty", "none"), ("blank", "none")])
         self.assertEqual(got["groups"], [])
 
+    def test_only_text_shown_in_case_details_is_skipped(self):
+        self.detail({"overview": {"reason": "Mismatch", "matched": 2}})
+        group, = parse.score_detail(self.dir, omit_overview_text=True)["groups"]
+        self.assertEqual([x["name"] for x in group["flags"]], ["matched"])
+
     def test_an_object_of_plain_values_is_a_list_of_flags(self):
         got = self.detail({"first": 1, "checks": {"b": True, "a": False, "c": "not taken", "d": None}})
         self.assertEqual([f["name"] for f in got["fields"]], ["first"])
@@ -97,6 +102,26 @@ class ScoreDetail(unittest.TestCase):
         got = self.detail({"input_tokens": 12, "flags": {"token_count": 4, "held": True}})
         self.assertEqual(got["fields"][0]["text"], "12")
         self.assertEqual(got["groups"][0]["flags"][0]["text"], "4")
+
+
+class Overview(unittest.TestCase):
+    """The detail's own words for Case details in Conversation."""
+
+    def said(self, detail):
+        with tempfile.TemporaryDirectory() as trial:
+            os.makedirs(os.path.join(trial, "verifier"))
+            with open(os.path.join(trial, "verifier", "score.json"), "w") as f:
+                json.dump({"reward": 1, "detail": detail}, f)
+            return parse.score_overview(trial)
+
+    def test_names_and_text_in_their_order_and_nothing_else(self):
+        self.assertEqual(self.said({"overview": {"question": "q?", "right_answer": "a", "n": 3, "none": ""}}),
+                         [("Question", "q?"), ("Right answer", "a")])
+        for bad in ({}, {"overview": "text"}, {"overview": ["x"]}):
+            self.assertEqual(self.said(bad), [])
+
+    def test_a_key_in_the_text_is_redacted(self):
+        self.assertNotIn("0123456789abcdef", str(self.said({"overview": {"question": "sk-or-v1-0123456789abcdef0123456789abcdef"}})))
 
 
 if __name__ == "__main__":

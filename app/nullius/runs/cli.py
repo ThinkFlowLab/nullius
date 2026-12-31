@@ -160,9 +160,10 @@ def trial_detail(job: parse.Job, trial: parse.Trial) -> dict:
     doc = {"job_id": job.job_id, "trial": _trial_record(trial),
            "vocab": {"gained": vocab.gained, "held": vocab.held, "has_patch": vocab.has_patch},
            "traffic": parse.traffic(job, trial), "trajectory": None, "steps": []}
-    if not trial.has_trajectory:
+    traj = trajectory.load(trial.trajectory_path) if trial.has_trajectory else None
+    doc["case_details"] = parse.case_details(trial.dir, traj)
+    if traj is None:
         return doc
-    traj = trajectory.load(trial.trajectory_path)
     doc["trajectory"] = {
         "error": traj.error, "n_steps": traj.n_steps, "n_tool_calls": traj.n_tool_calls,
         "n_failed_calls": traj.n_failed_calls, "category_freq": dict(traj.category_freq),
@@ -227,6 +228,10 @@ def _print_trial(job: parse.Job, trial: parse.Trial) -> None:
     print(f"  task {t.task_base} · {t.outcome_label} ({t.outcome}) · "
           f"model {t.model_name or job.model_name or NO_VALUE} · reward "
           f"{NO_VALUE if t.reward is None else t.reward}")
+    if doc["case_details"]:
+        print("  Case details")
+        for label, value in doc["case_details"]:
+            print(f"    {label}: {value}")
     checks = []
     if vocab["gained"]:
         checks.append(f"{vocab['gained']} {t.f2p_pass} of {t.f2p_pass + t.f2p_fail}")
@@ -371,7 +376,7 @@ def _show(args) -> int:
             return _request(trial, args.call)
         if args.calls:
             traj = trajectory.load(trial.trajectory_path) if trial.has_trajectory else None
-            _emit(by_call.document(by_call.view(trial.dir, traj)))
+            _emit(dict(by_call.document(by_call.view(trial.dir, traj)), case_details=parse.case_details(trial.dir, traj)))
             return EXIT_OK
         if args.json:
             _emit(trial_detail(job, trial))

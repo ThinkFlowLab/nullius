@@ -100,6 +100,23 @@
   }
 
   const reader = document.getElementById('conversation-reader');
+  const casePanel = reader?.querySelector('#case-details');
+  const caseButton = reader?.querySelector('[data-kind="case"]');
+  function showCase(open) {
+    if (!casePanel) return false;
+    casePanel.hidden = !open;
+    caseButton.setAttribute('aria-pressed', String(open));
+    const current = new URL(location.href);
+    if (open) {
+      reader.removeAttribute('aria-busy');
+      reader.querySelectorAll('[data-kind]:not([data-kind="case"])').forEach(node => node.setAttribute('aria-pressed', 'false'));
+      current.searchParams.set('c_kind', 'case');
+    } else if (current.searchParams.get('c_kind') === 'case') {
+      current.searchParams.delete('c_kind');
+    } else return false;
+    history.replaceState(null, '', current);
+    return open;
+  }
   let conversationStarted = false;
   let loadConversation = () => {};
   if (reader?.querySelector('.reader-layout')) {
@@ -234,7 +251,9 @@
     };
     loadConversation = async () => {
       conversationStarted = true;
-      controller?.abort(); controller = new AbortController();
+      controller?.abort();
+      if (showCase(state.kind === 'case')) return;
+      controller = new AbortController();
       const signal = controller.signal;
       let row = null, key = null;
       const from = document.activeElement;
@@ -313,6 +332,9 @@
     reader.querySelectorAll('[data-kind]').forEach(node => node.addEventListener('click', () => change({kind: node.dataset.kind, position: null, page: 1, section: null, chunk: 0})));
     reader.querySelector('.reader-jump').addEventListener('submit', event => { event.preventDefault(); const value = event.currentTarget.querySelector('input').value.trim(); if (value) change({step: value, position: null, section: null, chunk: 0}); });
     pages.querySelectorAll('[data-page]').forEach(node => node.addEventListener('click', () => { if (latest) change({page: latest.page + (node.dataset.page === 'next' ? 1 : -1), position: null, section: null, chunk: 0}); }));
+  } else if (casePanel) {
+    showCase(new URL(location.href).searchParams.get('c_kind') === 'case');
+    caseButton.addEventListener('click', () => showCase(casePanel.hidden));
   }
 
   const tabs = Array.from(document.querySelectorAll('.trial-tabs [role=tab]'));
