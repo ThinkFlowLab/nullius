@@ -11,6 +11,48 @@ import unittest
 from nullius.runs import parse
 
 
+class PartsRight(unittest.TestCase):
+    """How many of a unit's parts were right, where it passes only with all of them."""
+
+    def test_a_sound_count_and_nothing_else(self):
+        self.assertEqual(parse._parts_right({"parts": {"n": 4, "right": 3}}), 3)
+        self.assertEqual(parse._parts_right({"parts": {"n": 4, "right": 0}}), 0)
+        for bad in (None, {}, {"parts": None}, {"parts": {"n": 4}}, {"parts": {"n": 4, "right": 5}}, {"parts": {"n": 4, "right": True}},
+                    {"parts": {"right": 1}}, {"parts": {"n": 4, "right": -1}}, {"parts": {"n": 0, "right": 0}}):
+            self.assertIsNone(parse._parts_right(bad), bad)
+
+
+class SolvedParts(unittest.TestCase):
+    """Part counts are independent of whole-task solve rates."""
+
+    def test_solved_and_correct_parts_have_their_own_denominators(self):
+        from tests.test_comparison import job, trial
+        j = job([trial("a", n_parts=4, parts_right=4), trial("b", "failed_verification", n_parts=4, parts_right=1),
+                 trial("c", "api_error", exception_type="ApiError")])
+        self.assertEqual((j.parts_each, j.part_totals["n_parts_right"], j.part_totals["n_parts"], j.n_resolved), (4, 5, 12, 1))
+        self.assertEqual((j.raw_solve_rate, j.adjusted_solve_rate), (1/3, 1/2))
+        j.trials[-1].parts_right = 4
+        self.assertEqual(j.part_totals["n_parts_right"], 5)
+
+    def test_a_report_can_pass_without_a_numeric_reward_or_part_count(self):
+        from tests.test_comparison import job, trial
+        j = job([trial("a", reward=None), trial("b", "failed_verification", n_parts=4, parts_right=3)])
+        self.assertEqual((j.raw_solve_rate, j.adjusted_solve_rate), (0.5, 0.5))
+        self.assertFalse(j.part_totals)
+
+    def test_a_partial_nop_is_an_unexpected_reward(self):
+        from nullius.runs.feasibility import summary_of
+        from types import SimpleNamespace
+        trial = SimpleNamespace(trial_name="a", outcome="failed_verification", reward=0, parts_right=1,
+                                exception_type="", p2p_fail=0, p2p_failures=[])
+        job = SimpleNamespace(job_id="j", agent_label="nop", is_control=True, trials=[trial], parts_each=4,
+                              is_running=False, is_preparing=False)
+        summary = summary_of(job)
+        self.assertEqual((summary.n_behaved, summary.n, summary.n_unexpected, summary.state), (0, 1, 1, "warn"))
+        trial.parts_right = 0
+        self.assertTrue(summary_of(job).ok)
+
+
 class ScoreDetail(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()

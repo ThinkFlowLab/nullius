@@ -106,6 +106,7 @@ def totals_of(job: parse.Job, cohort: str) -> dict:
         "parts_by": job.parts_by,
         "scored_only": job.scored_only,
         "n_resolved": job.n_resolved,
+        **job.part_totals,
         "raw_solve_rate": job.raw_solve_rate,
         "adjusted_solve_rate": job.adjusted_solve_rate,
         "n_infra": job.n_infra,
@@ -156,6 +157,8 @@ def document(view: comparison.Comparison, filters: dict | None = None) -> dict:
             "trials": [t.trial_name if t else None for t in row.trials],
             "outcomes": [t.outcome if t else None for t in row.trials],
             "scores": [t.score if t else None for t in row.trials],
+            **({"parts": [list(a.parts) if a and a.parts else None for a in row.tried]}
+               if any(a and a.parts for a in row.tried) else {}),
         } for row in view.tasks],
     }
     if filters:
@@ -231,6 +234,9 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
             continue
         if key == "n_resolved":
             rows.append((label, [NO_VALUE if c["totals"]["scored_only"] else _cell(key, c["totals"][key]) for c in columns]))
+            totals = [c["totals"] for c in columns]
+            if any("n_parts" in t for t in totals):
+                rows.append(("Parts right", [f"{t['n_parts_right']}/{t['n_parts']}" if "n_parts" in t else NO_VALUE for t in totals]))
             continue
         rows.append((label, [_cell(key, c["totals"][key]) for c in columns]))
     label_width = max(len(label) for label, _ in rows)
@@ -244,8 +250,11 @@ def _print(view: comparison.Comparison, filters: dict | None = None) -> None:
     task_width = max(len(row["task"]) for row in doc["tasks"])
     for row in doc["tasks"]:
         cells = []
-        for outcome, score, attempts in zip(row["outcomes"], row["scores"], row["attempts"]):
+        parts = row.get("parts") or [None] * len(columns)
+        for outcome, score, attempts, right in zip(row["outcomes"], row["scores"], row["attempts"], parts):
             cell = outcome or NO_VALUE
+            if right:
+                cell += f" {right[0]}/{right[1]}"
             if score is not None:
                 cell += f" {score:.2f}"
             if attempts > 1:

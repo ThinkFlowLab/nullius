@@ -9,7 +9,7 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='runs/live-board.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='catalogue/catalogue.css') }}">{# the dialogs' frame #}
 <link rel="stylesheet" href="{{ url_for('static', filename='runs/board.css') }}">{% endblock %}
-{% block body %}{% set oc = job.counts %}{% set scored_only = job.scored_only %}
+{% block body %}{% set parts_each = job.parts_each %}{% set oc = job.counts %}{% set scored_only = job.scored_only %}
 
 {#- What tells this run from another, as its records say it (job.identity), as (name, value) rows of the card each
     belongs to; a fact not recorded has no row. The caps stay under Run totals. -#}
@@ -248,6 +248,8 @@
       <span class="bar1"><span style="flex:{{ ran }}"><i style="width:{{ (100 * job.n_resolved / ran) if ran else 0 }}%"></i></span>{% if job.n_infra %}<span class="x" style="flex:{{ job.n_infra }}"></span>{% endif %}</span>
       {% endif %}
       <b>{{ job.n_resolved|count }}/{{ ran|count }}</b>
+      {% set totals = job.part_totals %}
+      {% if totals %}<span>Parts right <b>{{ totals.n_parts_right|count }}/{{ totals.n_parts|count }}</b></span>{% endif %}
     </div>
     {% else %}
     <div class="hero none" id="adjusted-rate" data-tip="No trial in this run carries a verdict; nothing was scored">{{ NO_VALUE }}</div>
@@ -549,6 +551,8 @@
           <span class="group-pass">
             {%- if t.score is not none and (scored_only or t.outcome == 'scored') %}<b title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ t.score|score }}</b>
             {%- elif scored_only or t.is_infra or t.outcome in ('unknown', 'scored') %}<b class="faint">{{ NO_VALUE }}</b>
+            {%- elif t.parts_right is not none %}<b title="Of the task's {{ t.n_parts }} parts, those right; it passes when all are">{{ t.parts_right }}/{{ t.n_parts }}</b>
+            {%- elif parts_each > 1 %}<b title="No verifier score. This attempt counts as zero correct parts in the run total.">0/{{ parts_each }}</b>
             {%- else %}<b>{{ 1 if t.outcome == 'resolved' else 0 }}/1</b>{% endif -%}
             <span class="sqs" aria-hidden="true">{{ square(t) }}</span><span class="oc-word{{ ' sr' if plain else '' }}">{{ t.outcome_label }}</span></span>
           {%- if t.score is not none and not (scored_only or t.outcome == 'scored') %} <span class="badge trial-score" title="{% if t.n_parts %}The mean score of its {{ t.n_parts }} parts{% else %}Its graded score{% endif %}, as the benchmark's own scorer gave it">{{ '%.2f'|format(t.score) }}</span>{% endif %}

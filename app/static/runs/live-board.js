@@ -149,7 +149,7 @@
     const queued = Array.isArray(s.this_run) ? (s.trials || []).filter(t => t.state === 'queued' && s.this_run.includes(t.trial)).length
       : C.total != null ? Math.max(0, C.total - C.completed - C.running - later) : null;
     const rate = s.elapsed_sec > 60 && C.completed ? C.completed / (s.elapsed_sec / 60) : null;
-    const ran = C.completed - (oc.infra_error || 0) - (oc.budget || 0);
+    const ran = C.completed - (C.n_infra ?? ((oc.infra_error || 0) + (oc.budget || 0) + (C.cancelled || 0)));
     const when = state === 'finished' ? 'on the feed' : 'so far';   // the feed's outcomes, not the classifier's: Results has those
     // A benchmark that gives a score and no pass or fail has no solve rate: the mean score, over every part scored, stands there.
     const scored = (s.trials || []).filter(t => t.state === 'done' && t.outcome === 'scored' && t.score != null);
@@ -158,14 +158,15 @@
     const rates = scored.length && !oc.resolved && !oc.unresolved
       ? stat(`Mean score <small>${when}</small>`, (scored.reduce((x, t) => x + t.score * (t.parts || 1), 0) / weight).toFixed(2), 'rate')
         + (banded ? stat(`Full score <small>${when}</small>`, `${oc['scored-full']}<small>/${oc.scored}</small>`, 'rate') : '')
-      : stat(`Raw solve rate <small>${when}</small>`, C.completed ? pct(oc.resolved / C.completed) : NONE, 'rate', !C.completed)
-        + stat(`Adjusted <small>${when}</small>`, ran > 0 ? pct(oc.resolved / ran) : NONE, 'rate', !(ran > 0));
+      : stat(`Raw solve rate <small>${when}</small>`, C.completed ? pct((C.resolved ?? oc.resolved) / C.completed) : NONE, 'rate', !C.completed)
+        + stat(`Adjusted <small>${when}</small>`, ran > 0 ? pct((C.resolved ?? oc.resolved) / ran) : NONE, 'rate', !(ran > 0));
+    const parts = C.n_parts ? stat('Parts right', `${C.n_parts_right}/${C.n_parts}`) : '';
     return stat('Done', `${C.completed}<small>/${C.total == null ? '?' : C.total}</small>`)
       + stat('Running', String(C.running))
       + (C.not_run ? stat('Not run', String(C.not_run)) : stat('Queued', queued == null ? NONE : String(queued), '', queued == null)
         + (later ? stat('Not run', String(later)) : ''))
       + stat('Rate', rate ? `${rate.toFixed(1)}<small>/min</small>` : NONE, '', !rate)
-      + rates;
+      + rates + parts;
   }
   function renderMix(s, oc, filter) {
     const total = (s.counts && s.counts.total) || (s.trials || []).length || 1;

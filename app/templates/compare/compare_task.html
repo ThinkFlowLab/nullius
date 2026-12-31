@@ -45,6 +45,7 @@
         title="Harbor control: applies the gold patch or does nothing. Never calls a model, and never ranked.">control</span>{% endif %}
       {% if p.trial %}
         <span class="tag oc-{{ p.trial.outcome }}">{{ p.trial.outcome_label }}</span>
+        {% if p.trial.parts_right is not none %}<span class="badge trial-score" title="Of the task's {{ p.trial.n_parts }} parts, those right; it passes when all are">{{ p.trial.parts_right }}/{{ p.trial.n_parts }}</span>{% endif %}
         {% if p.trial.is_regression %}<span class="badge danger"><svg class="ic" aria-hidden="true"><use href="#i-triangle-alert"/></svg> broke {{ p.trial.p2p_fail }}</span>{% endif %}
       {% else %}<span class="tag">not run</span>{% endif %}
       </span>

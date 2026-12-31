@@ -132,6 +132,20 @@ class Fold(unittest.TestCase):
         self.assertIsNone(board["mean_reward"])
         self.assertEqual(board["totals"]["cost_usd"], 0.25)
 
+    def test_manual_reruns_preserve_parts_and_cancelled_trials_are_not_eligible(self):
+        lines = [ev(1, "job.start", trial=None, n_total=2, agents=["agent"]),
+                 ev(2, "trial.phase", task="task", agent="agent", phase="agent_run"),
+                 ev(3, "trial.end", outcome="unresolved", reward=0, parts=4, right=3),
+                 ev(4, "trial.end", trial="other", outcome="cancelled"),
+                 ev(5, "job.end", trial=None),
+                 ev(6, "job.start", trial=None, n_total=2, agents=["agent"], tasks=["task"]),
+                 ev(7, "trial.queued", position=0), ev(8, "trial.phase", phase="agent_run")]
+        for n in (5, 8):
+            c = board_of(*lines[:n]).snapshot()["counts"]
+            self.assertEqual((c["completed"] - c.get("n_infra", c["cancelled"]), c["n_parts_right"], c["n_parts"]), (1, 3, 8))
+        c = board_of(*lines, ev(9, "trial.end", outcome="resolved", reward=1, parts=4, right=4)).snapshot()["counts"]
+        self.assertEqual((c["resolved"], c["n_parts_right"]), (1, 4))
+
     def test_manual_reruns_keep_the_previous_result_in_the_totals_until_replaced(self):
         for outcome, reward in (("resolved", 1.0), ("unresolved", 0.0), ("scored", 0.5)):
             with self.subTest(outcome=outcome):
@@ -238,6 +252,21 @@ class Fold(unittest.TestCase):
         self.assertEqual(c, {"total": 4, "running": 1, "pending": 1, "completed": 2, "resolved": 1,
                              "unresolved": 0, "errored": 1, "cancelled": 0})
         self.assertEqual(b.mean_reward(), 0.5)
+
+    def test_invalid_part_counts_fall_back_to_the_whole_verdict(self):
+        def snapshot(parts, right):
+            event = ev(1, "trial.end", outcome="unresolved", reward=0, parts=parts, right=right)
+            return board_of(event).snapshot()["trials"][0]
+
+        for parts, right in ((4, 5), (4, -1), (0, 0), ("4", 3), (4, 2.5), (4, True), (4, None)):
+            with self.subTest(parts=parts, right=right):
+                trial = snapshot(parts, right)
+                self.assertEqual(trial["outcome"], "unresolved")
+                self.assertNotIn("parts", trial)
+                self.assertNotIn("right", trial)
+        for right in (0, 3):
+            trial = snapshot(4, right)
+            self.assertEqual((trial["parts"], trial["right"]), (4, right))
 
     def test_a_trial_scored_without_a_pass_or_fail_is_neither(self):
         """This application's own outcome, for a runner whose benchmark gives

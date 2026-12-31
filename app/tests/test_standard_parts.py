@@ -35,6 +35,19 @@ class Parts(unittest.TestCase):
                         exception=None, calls=[], trajectory=None)
         return d
 
+    def test_pass_parts_agree_on_disk_and_in_the_live_feed(self):
+        bench = dict(BENCH, score={"kind": "pass", "says": "all correct"})
+        score = {"reward": 0, "parts": {"n": 4, "right": 3}}
+        job.write_trial(os.path.join(self.job, "case"), job="job", bench=bench, other={"key": "original", "_kind": "upstream"},
+                        model="m", unit="case", t0=0, t1=1, produce=(0, 1), score=score, exception=None, calls=[], trajectory=None)
+        parsed = parse.parse_job(self.job)
+        self.assertEqual((parsed.n_resolved, parsed.part_totals["n_parts_right"], parsed.adjusted_solve_rate), (0, 3, 0.0))
+        for reward, right in ((1.0, 3), (0.0, 4)):
+            bad = {"reward": reward, "parts": {"n": 4, "right": right}}
+            self.assertNotIn("right", job.feed_outcome("pass", bad, None))
+        end = job.feed_outcome("pass", score, None)
+        self.assertEqual((end["outcome"], end["right"], end["parts"]), ("unresolved", 3, 4))
+
     def test_a_stopped_score_says_so_in_the_result(self):
         for name, score in (("stopped", {"reward": 0.5, "stopped": "batch cap"}), ("whole", {"reward": 0.5})):
             job.write_trial(os.path.join(self.job, name), job="job", bench=BENCH, other={"key": "original", "_kind": "upstream"},

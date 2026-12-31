@@ -126,6 +126,27 @@ class Classification(unittest.TestCase):
         jobs = self.sweep({"u": 1}, {}, prefix="alone")
         self.assertEqual(feasibility.report(jobs[0], jobs).rows[0].verdict, feasibility.UNEXPECTED_REWARD)
 
+    def test_partial_nop_credit_fails_the_check_even_when_the_whole_case_failed(self):
+        jobs = self.sweep({"t": 0}, {"t": 1})
+        nop = jobs[0].trials[0]
+        nop.n_parts, nop.parts_right = 4, 1
+        self.assertEqual(feasibility.summary_of(jobs[0]).n_unexpected, 1)
+        row = feasibility.report(jobs[0], jobs).rows[0]
+        self.assertEqual((row.verdict, row.nop.parts_right), (feasibility.UNEXPECTED_REWARD, 1))
+        nop.parts_right = 0
+        self.assertTrue(feasibility.report(jobs[0], jobs).rows[0].validated)
+
+    def test_partial_nop_credit_still_warns_when_the_summary_counts_whole_trials(self):
+        nop, oracle = self.sweep({"a": 0, "b": 0}, {"a": 1, "b": 1})
+        a, b = nop.trials
+        a.n_parts, a.parts_right = 4, 1
+        for b.n_parts, b.parts_right in ((3, 0), (None, None)):
+            with self.subTest(other_size=b.n_parts):
+                summary = feasibility.summary_of(nop)
+                self.assertEqual((summary.n, summary.n_behaved, summary.n_unexpected), (2, 1, 1))
+                self.assertEqual(summary.state, "warn")
+                self.assertEqual(feasibility.report(nop, [nop, oracle]).rows[0].verdict, feasibility.UNEXPECTED_REWARD)
+
     def test_the_agent_job_finds_its_controls_and_keeps_its_own_tasks(self):
         jobs = self.sweep({"a": 0, "b": 0}, {"a": 1, "b": 1}, agent={"a": 1, "b": 0, "c": 0}, n_tasks=3)
         agent = jobs[2]
