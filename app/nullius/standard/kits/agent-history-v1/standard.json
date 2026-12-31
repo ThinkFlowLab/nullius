@@ -1,0 +1,26 @@
+{
+  "schema": "nullius.benchmark/v1",
+  "key": "agent-history-v1",
+  "kit_version": 1,
+  "label": "Kit: agent.history/v1",
+  "summary": "A dated history told message by message, then asked about in a new conversation that keeps it.",
+  "family": "agent",
+  "needs": ["agent.history/v1"],
+  "driver": {"command": ["python3", "{here}/driver.py"]},
+  "datasets": [{"id": "kit", "units": 2}],
+  "units": {"noun": "check", "nouns": "checks"},
+  "score": {"kind": "pass", "says": "the answer in the new conversation holds what the history told"},
+  "limits": {"turn_seconds": 300},
+  "check_details": {
+    "h1": {
+      "label": "Recall a city",
+      "task": "Two dated messages, the first telling where the user's sister lives; a new conversation asks which city.",
+      "passes": "Both messages told, then the question; the answer contains Lyon."
+    },
+    "h2": {
+      "label": "Recall a date",
+      "task": "Two dated messages, the first telling of an adoption; a new conversation asks when it was.",
+      "passes": "Both messages told, then the question; the answer gives 2023/03/14 in a common form."
+    }
+  }
+}

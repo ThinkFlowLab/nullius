@@ -33,7 +33,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
-from nullius import ondisk
+from nullius import ondisk, redact
 from nullius.standard.calls import ledger, relay
 from nullius.standard.contract import definitions
 from nullius.traces import otel, trajectory as traj
@@ -249,6 +249,23 @@ def _control(other: dict) -> dict:
     if other.get("_kind") != "control":
         return {}
     return {"control": {"name": other["key"], "source": other.get("source", ""), "from": other.get("from", "")}}
+
+
+def _agent_env(other: dict, options: Optional[dict]) -> dict:
+    """What an agent's or a Module's definition sets in its environment (``model.env`` and its own ``env``) as this
+    run set it: each option slot (``{opt_<name>}``) filled with the run's value, every other slot - its key, its
+    address, its install - left as written, so no key is ever recorded; each value redacted besides. Empty for a
+    control or a setup, which have no environment of their own."""
+    if other.get("_kind") not in ("agent", "module"):
+        return {}
+    slots = definitions.option_slots(other, definitions.options_of(other, options or {})[0])
+    out = {}
+    for k, v in {**((other.get("model") or {}).get("env") or {}), **(other.get("env") or {})}.items():
+        v = str(v)
+        for name, val in slots.items():
+            v = v.replace("{" + name + "}", str(val))
+        out[str(k)] = redact.redact(v)
+    return {"agent_env": dict(sorted(out.items()))} if out else {}
 
 
 def _setup(other: dict) -> dict:
@@ -772,6 +789,8 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
     ``definitions``.
     ``network``: the run's network tier and, for an allowlist, its entries (``network_requirements.tier``),
     said only for a run that set one.
+    ``agent_env``: what the agent's or Module's definition sets in its environment, its option slots filled
+    (:func:`_agent_env`), said when it sets anything.
     ``uuid``: the job's identity, made once; a run resumed into the same
     folder keeps the one already written when it is the same job (``job_uuid``)."""
     uid = job_uuid(job_dir, benchmark=bench["key"], plugged=other.get("_ref") or other["key"], model=model,
@@ -786,7 +805,7 @@ def write_config(job_dir: str, *, job: str, bench: dict, other: dict, model: str
                                 **({"wheels": wheels} if wheels else {}),
                                 **({"definitions": digests} if digests else {}),
                                 **({"network": network} if network else {}),
-                                **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other),
+                                **({"simulator": simulator} if simulator else {}), **({"options": options} if options else {}), **({"benchmark_options": bench_options} if bench_options else {}), **_control(other), **_setup(other), **_agent_env(other, options),
                                 **({"launch": launch} if launch else {}), **({"suite": suite} if suite else {}), **({"shard": shard} if shard else {}),
                                 **({"units_file": units_file} if units_file else {}),
                                 **({"task_set": task_set} if task_set else {}),

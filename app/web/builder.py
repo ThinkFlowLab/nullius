@@ -115,14 +115,16 @@ def new_run_agents():
     procedure = standard_recipe.procedure_label(b)
     name, b = b["label"], dict(b, label=definitions.title(b))     # its own agents keep its plain name, whatever its version
     kind = b["family"]
-    found = [e for e in standard_recipe.entries(kind, benches=[b], every=True, own=True)["entries"]
+    # a Module benchmark that also takes an agent (agent_needs) offers both
+    kinds = [kind] + (["agent"] if kind == "module" and b.get("agent_needs") else [])
+    found = [e for k in kinds for e in standard_recipe.entries(k, benches=[b], every=True, own=True)["entries"]
              if not e["d"].get("example") and not e["fits"][0]["why"]]
     found.sort(key=lambda e: 0 if e["d"].get("benchmark") == b["key"] else 2 if e["d"].get("benchmark") else 1)   # its own, the catalogue's, others' own
     # a benchmark with agents of its own runs them as its procedure; another offers its procedure as one more card
     setups = [] if any(e["d"].get("benchmark") == b["key"] for e in found) else [k for k in (b.get("setups") or {}) if k == "original"]
     setup_items = [_setup_card(b, k, procedure) for k in setups]
-    by_way = _picker_ways(kind, [b], own=True)
-    items = [_pick_card(b, by_way(e, e["fits"][0]["way"]), e["fits"][0]["ways"]) for e in found]
+    by_way = {k: _picker_ways(k, [b], own=True) for k in kinds}
+    items = [_pick_card(b, by_way[e["d"].get("_kind") or kind](e, e["fits"][0]["way"]), e["fits"][0]["ways"]) for e in found]
     names = dict(definitions.FROM, benchmark=f"{name}'s own", elsewhere="Other benchmarks' agents")
     choices = {"protocol": [(p, p) for p in standard_recipe.PROTOCOLS if any(p in i["protocol"] for i in items)],
                "fit": [(v, t) for v, t in (("fit", "Can run it"), ("unfit", "Cannot")) if any(i["fit"]["value"] == v for i in items)],
@@ -130,7 +132,7 @@ def new_run_agents():
                "origin": [(o, t) for o, t in ORIGINS.items() if any(i["origin"]["value"] == o for i in items)],
                "proves": [(p, s.get("label") or p) for p, s in ports.PORTS.items() if any(x["value"] == p for i in items for x in i["proves"])]}
     # a filter only where its cards differ
-    return render_template("builder/agents.html", items=items, setups=setup_items, kind=kind, choices={k: v for k, v in choices.items() if len(v) > 1},
+    return render_template("builder/agents.html", items=items, setups=setup_items, kind=kind, mixed=len(kinds) > 1, choices={k: v for k, v in choices.items() if len(v) > 1},
                            layout="table" if request.args.get("view") == "table" else "cards")
 
 
@@ -189,7 +191,9 @@ def _pick_card(b: dict, e: dict, ways: list) -> dict:
     score worth running again - none of which keeps it from running ``b``. The caller filters structural mismatches."""
     d = e["d"]
     rows = {r["port"]: r for r in e["ports"]}
-    needed = [rows[p] for p in b.get("needs") or [] if p in rows]
+    agent = d.get("_kind") == "agent" or str(d.get("schema", "")).startswith("nullius.agent")
+    needs = (b.get("agent_needs") if agent and b["family"] == "module" else None) or b.get("needs") or []
+    needed = [rows[p] for p in needs if p in rows]
     title = definitions.title(d)
     version = str((d.get("upstream") or {}).get("version") or "")
     title += f" {version}" if version and version not in title else ""
@@ -207,7 +211,7 @@ def _pick_card(b: dict, e: dict, ways: list) -> dict:
         if d.get("benchmark") else {"text": definitions.FROM[origin], "value": origin}
     return {"pick": {"value": d["_ref"]}, "id": "pick-" + d["_ref"].replace(":", "-").replace("@", "-"),
             "data": {"ways": json.dumps(ways)} if "way" in (d.get("options") or {}) else {},
-            "icon": agent_mark_url(d["key"]) if b["family"] == "agent" else module_mark_url(d["key"]), "title": {"text": title, "title": d.get("summary", "")},
+            "icon": agent_mark_url(d["key"]) if agent else module_mark_url(d["key"]), "title": {"text": title, "title": d.get("summary", "")},
             "search": " ".join([title, d["key"], version, *e["protocol"], d.get("summary", "")]),
             "protocol": e["protocol"],
             "origin": origin_tag("benchmark" if d.get("benchmark") else definitions.origin_of(d)),

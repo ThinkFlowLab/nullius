@@ -1960,6 +1960,13 @@ def problems(d: dict, kind: str) -> List[str]:
             bad.append(f"family: one of {FAMILIES}")
         needs = d.get("needs")
         bad += _ports("needs", needs, d.get("family"))
+        if "agent_needs" in d:                   # a Module benchmark that also takes an agent, through these ports
+            if d.get("family") != "module":
+                bad.append("agent_needs: only a Module benchmark takes an agent besides; an agent benchmark's ports are its needs")
+            elif not d["agent_needs"]:
+                bad.append("agent_needs: at least one port")
+            else:
+                bad += _ports("agent_needs", d["agent_needs"], "agent")
         if needs == [] and "original" not in (d.get("setups") or {}):
             bad.append("needs: at least one port, or an original setup to run as")
         bad += _host(d)

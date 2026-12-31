@@ -133,7 +133,9 @@ class Fits(unittest.TestCase):
             for b in (x for x in every if x["family"] == kind):
                 ref = definitions.ref_of(b) if "_version" in b else b["key"]
                 with self.subTest(ref):
-                    got = {e["d"]["_ref"]: e["fits"][0] for e in recipe.entries(kind, benches=[b], every=True, own=True)["entries"]
+                    # a Module benchmark that also takes an agent (agent_needs) lists both
+                    kinds = [kind] + (["agent"] if b.get("agent_needs") else [])
+                    got = {e["d"]["_ref"]: e["fits"][0] for k in kinds for e in recipe.entries(k, benches=[b], every=True, own=True)["entries"]
                            if not e["d"].get("example")}
                     self.assertEqual({k: f["why"] for k, f in got.items()}, {k: v for k, v in fits[ref].items() if k in offered})
                     self.assertEqual({f["ref"] for f in got.values()}, {ref})

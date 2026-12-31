@@ -7,6 +7,11 @@ direct answers (500). Recalled text is not truncated: upstream truncation
 requires structured sessions. Reader calls retain upstream's unbounded
 five-second rate-limit retries; an empty reply fails the question.
 
+For an agent (agent.history/v1), setup sends each history user turn with its
+session's date and the assistant reply that followed it, one message at a
+time, then a new conversation that keeps the agent's memory, where the
+question is asked on its date; the agent's answer is scored as a memory's is.
+
 For Original, answer runs retrieval when selected, then run_generation.py
 on one question using the shell script's model and option mappings. The
 retrieval log is converted to a JSON list for the reader. Hypotheses stay
@@ -17,7 +22,12 @@ The oracle control supplies the dataset's answer, including its explanation
 for abstention questions.
 
 Questions retain dataset order and question_id; the question_type option
-keeps one type's questions, abstention ones included. Large datasets are streamed
+keeps one type's questions, abstention ones included. The dataset
+longmemeval_s-blind is the same file with its questions named u1, u2, ... in
+the file's order, so a trial's folder (which an agent sees in its own paths)
+does not name the question: the driver reads an alias back to its question
+only where it reads the file, every name it gives the unit stays the alias,
+and the score names the question (detail.question_id). Large datasets are streamed
 once into a line-per-question index so workers need not load the whole file.
 """
 import ast
@@ -143,16 +153,38 @@ def index():
     return INDEX
 
 
-def entry(qid):
+# The dataset longmemeval_s-blind: the same questions named u1 to u500 in the file's order, so a trial's folder - which
+# an agent can see in its own paths - does not name the question. No question_id of the released files has this form.
+BLIND = ("longmemeval_s-blind",)
+ALIAS_RE = re.compile(r"u([1-9][0-9]*)")
+
+
+def question_id(unit):
+    """The question a unit names: its own id, or for a blind alias ``u<n>`` the n-th question of the file."""
+    m = ALIAS_RE.fullmatch(unit or "")
+    if not m:
+        return unit
+    ids = list(index())
+    n = int(m.group(1))
+    if n > len(ids):
+        raise ValueError(f"unknown unit {unit}: the file has {len(ids)} questions")
+    return ids[n - 1]
+
+
+def entry(unit):
+    """The question a unit names (``question_id``), as the file holds it."""
     with open(lines_path(), "rb") as f:
-        f.seek(index()[qid])
+        f.seek(index()[question_id(unit)])
         return json.loads(f.readline())
 
 
 def units(dataset, setup=None):
     # a setup's unit is a question too, as run_generation reads them; one type keeps its abstention
-    # questions too (their question_type is the type's), in dataset order, before any --limit
+    # questions too (their question_type is the type's), in dataset order, before any --limit; a blind alias
+    # keeps the question's place in the whole file whatever the type kept
     kind = os.environ.get("NULLIUS_OPTION_QUESTION_TYPE", "all")
+    if dataset in BLIND:
+        return {"units": [f"u{n}" for n, q in enumerate(index(), 1) if kind == "all" or TYPES[q] == kind]}
     return {"units": [q for q in index() if kind == "all" or TYPES[q] == kind]}
 
 
@@ -164,12 +196,37 @@ def describe(dataset, **_):
         date = q.get("question_date")
         out[unit] = {"title": q["question"], "text": f"{q['question']}\n\nQuestion date: {date}" if date else q["question"],
                      "categories": {"question_type": str(q["question_type"]),
-                                    "abstention": "yes" if unit.endswith("_abs") else "no"}}
+                                    "abstention": "yes" if q["question_id"].endswith("_abs") else "no"}}
     return {"units": out}
 
 
-def setup(unit, dir):
+# An agent's whole work on a question (setup's agent_seconds): each history message a turn of its own, then the question
+AGENT_SECONDS_PER_MESSAGE, AGENT_SECONDS_QUESTION, AGENT_SECONDS_MAX = 30, 900, 6 * 3600
+
+
+def agent_history(q):
+    """agent.history/v1's plan for one question: each user turn of the history sessions, in order, with its session's
+    date and the assistant turn that answered it (an empty user turn is left out), then the question on its date."""
+    messages = []
+    dates = q.get("haystack_dates") or [""] * len(q["haystack_sessions"])
+    for date, turns in zip(dates, q["haystack_sessions"]):
+        for i, t in enumerate(turns):
+            if (t.get("role") or "user") != "user" or not str(t.get("content") or "").strip():
+                continue
+            m = {"text": str(t["content"]), "date": date or ""}
+            nxt = turns[i + 1] if i + 1 < len(turns) else None
+            if nxt and nxt.get("role") == "assistant" and str(nxt.get("content") or "").strip():
+                m["reply"] = str(nxt["content"])
+            messages.append(m)
+    ask = {"text": q["question"], "date": q.get("question_date") or ""}
+    seconds = min(AGENT_SECONDS_MAX, AGENT_SECONDS_QUESTION + AGENT_SECONDS_PER_MESSAGE * len(messages))
+    return {"history": {"messages": messages, "question": ask}, "agent_seconds": seconds}
+
+
+def setup(unit, dir, participant=None):
     q = entry(unit)
+    if participant == "agent":
+        return agent_history(q)
     dates = q.get("haystack_dates") or [""] * len(q["haystack_session_ids"])
     sessions = []
     for sid, turns, date in zip(q["haystack_session_ids"], q["haystack_sessions"], dates):
@@ -201,14 +258,16 @@ def score(unit, dir, transcript, answer, judge=None, setup=None, **_):
         return score_setup(unit, dir, judge)
     q = entry(unit)
     # evaluate_qa's own loop, for one question: its prompt, its client call (backoff included), its reading of the reply
-    prompt = evaluate_qa.get_anscheck_prompt(q["question_type"], q["question"], q["answer"], answer or "", abstention="_abs" in unit)
+    prompt = evaluate_qa.get_anscheck_prompt(q["question_type"], q["question"], q["answer"], answer or "",
+                                             abstention="_abs" in q["question_id"])
     client = OpenAI(api_key=judge["key"], base_url=judge["base_url"])
     completion = evaluate_qa.chat_completions_with_backoff(client, model=judge["model"], messages=[{"role": "user", "content": prompt}],
                                                            n=1, temperature=0, max_tokens=10)
     said = completion.choices[0].message.content.strip()
     ok = "yes" in said.lower()
     return {"reward": 1.0 if ok else 0.0, "passed": ok,
-            "detail": {"question_type": q["question_type"], "judge": judge["model"], "judge_said": said, "reference": q["answer"]}}
+            "detail": {"question_id": q["question_id"], "question_type": q["question_type"], "judge": judge["model"],
+                       "judge_said": said, "reference": q["answer"]}}
 
 
 def oracle(unit, dir):
@@ -388,7 +447,8 @@ def score_setup(unit, dir, judge):
     ok = bool(rows[0]["autoeval_label"]["label"])
     q = entry(unit)
     return {"reward": 1.0 if ok else 0.0, "passed": ok,
-            "detail": {"question_type": q["question_type"], "judge": judge["model"], "asked_as": rows[0]["autoeval_label"]["model"],
+            "detail": {"question_id": q["question_id"], "question_type": q["question_type"], "judge": judge["model"],
+                       "asked_as": rows[0]["autoeval_label"]["model"],
                        "reference": q["answer"], "answer": rows[0]["hypothesis"],
                        "options": {n: _opt(n, d) for n, d in (("retriever", "full-history-session"), ("topk", "1000"),
                                    ("reading", "con"), ("separate_notes", "false"), ("history_format", "json"), ("useronly", "false"),

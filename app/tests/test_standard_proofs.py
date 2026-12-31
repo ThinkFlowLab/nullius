@@ -112,7 +112,7 @@ class ProofFiles(unittest.TestCase):
         cli = definitions.by_way(acp, "cli")
         every = [p for p in ports.PORTS if ports.family(p) == "agent"]
         self.assertEqual((sorted(cli["start"]), cli["offers"], cli["proven"], definitions.job_word(cli)),
-                         (["command", "resume"], every, {}, "bot-1.0.0-cli"))
+                         (["command", "resume"], [p for p in every if p != "agent.history/v1"], {}, "bot-1.0.0-cli"))
         record = dict(PROOF, version="1.0.0")
         definitions.save(cli, lambda cur: cur.update(proven={"agent.task/v1": record}))
         definitions.save(definitions.by_way(self.get("agent", "bot@1.0.0")),

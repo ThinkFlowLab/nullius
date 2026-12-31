@@ -727,6 +727,52 @@ class LongMemEval(unittest.TestCase):
             self.assertTrue(prompt.startswith(start), prompt)
             self.assertIn("\n\nMEM\n\nCurrent Date: 2023/05/30\nQuestion: How many days?\n", prompt)
 
+    BLIND_Q = [{"question_id": "e47becba", "question_type": "single-session-user", "question": "Where did I buy it?",
+                "answer": "Downtown.", "question_date": "2023/05/30 (Tue) 23:40", "haystack_session_ids": ["answer_280352e9"],
+                "haystack_dates": ["2023/05/20 (Sat) 02:21"],
+                "haystack_sessions": [[{"role": "user", "content": "I bought a racket downtown."},
+                                       {"role": "assistant", "content": "Nice!"}]]},
+               {"question_id": "118b2229_abs", "question_type": "multi-session", "question": "Which car?",
+                "answer": "Never said.", "question_date": "2023/05/30 (Tue) 23:41", "haystack_session_ids": ["s_9"],
+                "haystack_dates": ["2023/05/21 (Sun) 10:00"],
+                "haystack_sessions": [[{"role": "user", "content": "I like trains."}]]}]
+
+    def test_the_blind_dataset_names_each_question_u_n_and_never_gives_the_unit_its_id(self):
+        """longmemeval_s-blind: units u1, u2... in the file's order, so a trial's folder does not name its question;
+        what the driver gives a unit (an agent's plan, a memory's plan) never holds the question's id, and the score
+        names the question and its type."""
+        with open(self.data, "w") as f:
+            json.dump(self.BLIND_Q, f)
+        seen, base = _fake_model(self, "Yes.")
+        p = _driver(self, self.b, self.up, self.data)
+        self.assertEqual(p.request("units", dataset="longmemeval_s-blind")["units"], ["u1", "u2"])
+        self.assertEqual(p.request("units", dataset="longmemeval_s")["units"], ["e47becba", "118b2229_abs"])
+        listed = p.request("describe", dataset="longmemeval_s-blind")["units"]
+        self.assertEqual((list(listed), listed["u2"]["title"], listed["u2"]["categories"]),
+                         (["u1", "u2"], "Which car?", {"question_type": "multi-session", "abstention": "yes"}))
+        for unit, qid in (("u1", "e47becba"), ("u2", "118b2229")):
+            agent = p.request("setup", unit=unit, dir=self.tmp, participant="agent")
+            memory = p.request("setup", unit=unit, dir=self.tmp)
+            for plan in (agent, memory):
+                self.assertNotIn(qid, json.dumps(plan))                      # neither the id nor its _abs form
+            self.assertEqual(memory["memory"]["recall"][0]["id"], unit)       # a memory is asked under the alias
+        self.assertEqual(agent["history"]["question"], {"text": "Which car?", "date": "2023/05/30 (Tue) 23:41"})
+        self.assertEqual(p.request("setup", unit="u1", dir=self.tmp, participant="agent")["history"]["messages"],
+                         [{"text": "I bought a racket downtown.", "date": "2023/05/20 (Sat) 02:21", "reply": "Nice!"}])
+        judge = {"model": "gpt-4o-2024-08-06", "base_url": base, "key": "k"}
+        got = p.request("score", unit="u2", dir=self.tmp, transcript=[], answer="I don't know.", judge=judge)
+        self.assertEqual((got["detail"]["question_id"], got["detail"]["question_type"], got["passed"]),
+                         ("118b2229_abs", "multi-session", True))
+        by_id = p.request("score", unit="118b2229_abs", dir=self.tmp, transcript=[], answer="I don't know.", judge=judge)
+        self.assertEqual(by_id["detail"]["question_id"], "118b2229_abs")
+        self.assertEqual(seen[0]["messages"], seen[1]["messages"])           # the alias is judged as its question: abstention
+        self.assertEqual(p.request("oracle", unit="u1", dir=self.tmp), {"answer": "Downtown."})
+        with self.assertRaisesRegex(Exception, "unknown unit u3: the file has 2 questions"):
+            p.request("setup", unit="u3", dir=self.tmp, participant="agent")
+        # one type kept: an alias keeps the question's place in the whole file
+        t = _driver(self, self.b, self.up, self.data, NULLIUS_OPTION_QUESTION_TYPE="multi-session")
+        self.assertEqual(t.request("units", dataset="longmemeval_s-blind")["units"], ["u2"])
+
 
 class SimpleQA(unittest.TestCase):
     """A listed model is asked by its own row of simple_evals.py's models table, and the grader by its
