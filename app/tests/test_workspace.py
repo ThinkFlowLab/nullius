@@ -712,6 +712,17 @@ class Cache(unittest.TestCase):
             self.assertEqual(list(verifier._blocks()), ["good"])
             self.assertEqual(len(workspace.load_job(self.ws, self.job_dir)[0].trials), 2)
 
+    def test_a_block_whose_sources_are_no_names_is_left_out_alone(self):
+        from types import SimpleNamespace
+        from nullius.catalogue import catalog
+        bench = [SimpleNamespace(key=k, report={"sources": v}) for k, v in
+                 (("int", [2]), ("none", [None]), ("str", "name"), ("dict", {"a": 1}), ("empty", [""]), ("good", ["good"]), ("bare", None))]
+        bench.append(SimpleNamespace(key="notdict", report=["x"]))
+        with patch.object(catalog, "load", return_value=SimpleNamespace(benchmarks=bench)), \
+                patch.object(catalog, "signature", return_value=("test",)), patch.dict(verifier._CACHE, clear=True):
+            self.assertEqual(sorted(verifier._blocks()), ["bare", "good"])
+            self.assertEqual(len(workspace.load_job(self.ws, self.job_dir)[0].trials), 2)
+
     def test_lock_json_moves_both_signatures(self):
         harbor = lambda: workspace.load_job(self.ws, self.job_dir)[0].harbor_version
         for running in (1, 0):

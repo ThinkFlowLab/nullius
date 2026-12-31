@@ -411,6 +411,15 @@ def _layout(selected: dict) -> list:
     return bad
 
 
+def report_sources(report):
+    """A report block's ``sources`` as a list (empty when absent), or ``None`` when malformed."""
+    sources = report.get("sources") if isinstance(report, dict) else None
+    if sources is None or sources == []:
+        return []
+    ok = isinstance(sources, list) and all(isinstance(s, str) and s.strip() for s in sources)
+    return sources if ok else None
+
+
 def validate(cat: Catalog) -> list:
     """Everything that would make a tab lie. Empty means consistent.
     """
@@ -429,7 +438,9 @@ def validate(cat: Catalog) -> list:
     # a report block's sources name the job's dataset: one name, one way to read it
     claimed = {}
     for b in cat.benchmarks:
-        for s in (b.report or {}).get("sources") or []:
+        if b.report and report_sources(b.report) is None:
+            bad.append(f"{b.key}: report.sources is a list of names")
+        for s in report_sources(b.report) or []:
             if s.strip().lower() in claimed:
                 bad.append(f"{b.key}: report source {s!r} is {claimed[s.strip().lower()]}'s too")
             claimed.setdefault(s.strip().lower(), b.key)
