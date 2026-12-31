@@ -293,6 +293,28 @@ class Client:
             return None
         raise KeyError(f"{method} is not served")
 
+    def persistence(self, sid: str, before=None, *, timeout: float = 10) -> dict:
+        """Read one optional observation. Keep the raw payload out of the transcript."""
+        if before is not None and before.get("status") == "invalid":
+            return {"status": "invalid"}
+        if before is not None and not before.get("cursor"):
+            return {"status": "unavailable"}
+        params = {"sessionId": sid}
+        action = "snapshot"
+        if before is not None:
+            action = "events"
+            params["cursor"] = before["cursor"]
+        try:
+            r = self.request("_evaluation/persistence/" + action, params, timeout=timeout)
+            if (r.get("version") != 1 or r.get("sessionId") != sid
+                    or not isinstance(r.get("cursor"), str) or not 0 < len(r["cursor"]) <= 128
+                    or (before is not None and r["cursor"] != before["cursor"])
+                    or len(json.dumps(r)) > 256 * 1024):
+                return {"status": "invalid"}
+            return r
+        except (AgentFailed, TimeoutError):
+            return {"status": "unavailable"}
+
     def new_session(self, cwd: str, mcp: Optional[List[dict]] = None) -> str:
         servers = [{"name": s["name"], "command": s["command"], "args": s.get("args") or [],
                     "env": [{"name": k, "value": v} for k, v in (s.get("env") or {}).items()]} for s in mcp or []]
