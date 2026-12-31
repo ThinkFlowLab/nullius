@@ -1,0 +1,132 @@
+{
+  "schema": "nullius.agent/v1",
+  "key": "openskydive",
+  "label": "openSkydive",
+  "company": "ThinkFlowLab",
+  "summary": "openSkydive's desktop agent, started by its own bridge on a written task.",
+  "start": {
+    "acp": [
+      "{install}/.venv/bin/python",
+      "{here}/agent.py"
+    ]
+  },
+  "env": {
+    "OSD_INSTALL": "{install}",
+    "PYTHONDONTWRITEBYTECODE": "1"
+  },
+  "model": {
+    "apis": [
+      "chat"
+    ],
+    "env": {
+      "OSD_BASE_URL": "{base_url}",
+      "OSD_KEY": "{key}",
+      "OSD_MODEL": "{model}",
+      "OSD_AGENT": "{opt_agent}",
+      "OSD_PROVIDER": "{opt_model_settings}",
+      "OSD_REASONING": "{opt_reasoning_effort}"
+    }
+  },
+  "options": {
+    "agent": {
+      "label": "Agent",
+      "summary": "Which of the product's agents runs: `jiuwen`, its default, or `classic`.",
+      "values": [
+        "jiuwen",
+        "classic"
+      ],
+      "default": "jiuwen",
+      "names": {
+        "jiuwen": "Jiuwen",
+        "classic": "Classic"
+      }
+    },
+    "model_settings": {
+      "label": "Model settings",
+      "summary": "The product's settings for the model's server: `openrouter`, its default provider, or `custom` for another OpenAI-compatible server.",
+      "values": [
+        "openrouter",
+        "custom"
+      ],
+      "default": "openrouter",
+      "names": {
+        "openrouter": "OpenRouter",
+        "custom": "Custom server"
+      }
+    },
+    "reasoning_effort": {
+      "summary": "The reasoning effort asked of the model, with the OpenRouter model settings only; `default` leaves the product's own choice.",
+      "values": [
+        "default",
+        "none",
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default": "default"
+    }
+  },
+  "default": "e4a7bbe",
+  "versions": {
+    "e4a7bbe": {
+      "lacks": {
+        "acp": [
+          "agent.task/v1",
+          "agent.workspace/v1",
+          "agent.tools/v1",
+          "agent.conversation/v1",
+          "agent.search/v1",
+          "agent.browser/v1"
+        ]
+      },
+      "upstream": {
+        "repository": "https://github.com/ThinkFlowLab/openSkydive",
+        "origin": "experiment",
+        "tested": "e4a7bbebdf94393c8dd5d5573394b4ec22641b49",
+        "tested_date": "2026-12-23",
+        "license": "Apache-2.0"
+      },
+      "install": {
+        "python": "3.12",
+        "files": [
+          "runtime/build.py",
+          "runtime/desktop/computer-use-mcp",
+          "runtime/desktop/python",
+          "runtime/desktop/setup",
+          "runtime/locks/backend.pip",
+          "runtime/locks/bridge.pip",
+          "runtime/locks/desktop.conda",
+          "runtime/locks/desktop.pip",
+          "runtime/locks/pack.conda",
+          "runtime/locks/toolchain.conda",
+          "runtime/locks/toolchain.pip"
+        ],
+        "commands": [
+          [
+            "uv",
+            "run",
+            "--quiet",
+            "--no-project",
+            "--python-preference",
+            "only-managed",
+            "--python",
+            "3.12",
+            "python",
+            "-I",
+            "{install}/files/runtime/build.py",
+            "--install",
+            "{install}",
+            "--repository",
+            "https://github.com/ThinkFlowLab/openSkydive",
+            "--commit",
+            "e4a7bbebdf94393c8dd5d5573394b4ec22641b49",
+            "--cache",
+            "{cache}"
+          ]
+        ]
+      }
+    }
+  }
+}

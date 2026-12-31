@@ -547,8 +547,9 @@ def _install(d: dict, where: str = "install") -> List[str]:
     pins, ``pip`` resolved beside them, rather than its loose requirements;
     ``virtual``, with ``locked``, those pins without the project itself, as
     ``uv sync`` installs a project that declares no build system;
+    ``files``, files of an agent's or a Module's folder those steps use, copied to ``{install}/files``;
     ``commands``, the upstream's own install steps, run in the folder once its
-    packages are in (``{install}`` names it).
+    packages are in (``{install}`` names it, ``{cache}`` a folder the entry's installs share).
     A benchmark's driver has the same block, ``driver.install`` (:func:`driver_install`):
     ``where`` is the name its problems are said under."""
     inst = d.get("install") or {}
@@ -619,6 +620,19 @@ def _install_block(d: dict, inst: dict) -> List[str]:
     named = [str(x.get("path") or x.get("url")).rsplit("/", 1)[-1] for x in inst.get("wheels") or [] if isinstance(x, dict)]
     for name in sorted({n for n in named if named.count(n) > 1}):
         bad.append(f"install.wheels: {name} twice: the install keeps one file a name")
+    files = inst.get("files")
+    if files is not None:
+        if not own or not isinstance(files, list) or not files or not all(isinstance(x, str) and _RELATIVE.match(x) for x in files):
+            bad.append("install.files: files of an agent's or a Module's folder, relative")
+        elif here:
+            for x in files:
+                parts = x.split("/")
+                if not os.path.isfile(os.path.join(here, x)):
+                    bad.append(f"install.files: {x} is not in the definition's folder")
+                elif any(os.path.islink(os.path.join(here, *parts[:n + 1])) for n in range(len(parts))):
+                    bad.append(f"install.files: {x} is a link: put the file itself in the definition's folder")
+        if not inst.get("commands"):
+            bad.append("install.files: goes with commands, the steps that use them")
     for m in inst.get("prefetch") or []:
         if not _HF.match(str(m)):
             bad.append(f"install.prefetch: {m!r} is not a hub model id (owner/name)")
@@ -629,7 +643,7 @@ def _install_block(d: dict, inst: dict) -> List[str]:
             bad.append("install.commands: a list of commands")
         else:
             for i, cmd in enumerate(inst["commands"]):
-                bad += _command(f"install.commands[{i}]", cmd, {"install"}, _INSTALL_WORD)
+                bad += _command(f"install.commands[{i}]", cmd, {"install", "cache"}, _INSTALL_WORD)
     return bad
 
 
