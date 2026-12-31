@@ -18,7 +18,7 @@ A pair is an **agent benchmark** × an **agent**, or a **Module benchmark** × a
 | --- | --- |
 | Nullius → agent | **ACP**, the Agent Client Protocol: JSON-RPC 2.0 over stdio; the working directory, a session's MCP servers, multi-turn prompts, tool calls and results as events. Or the agent's **CLI**: one run a prompt, its answer on stdout |
 | Environment → agent | **MCP**: stdio servers, given in ACP's `session/new`, or to a CLI as a file (`{mcp}`) |
-| Agent → model | OpenAI-compatible HTTP (`/chat/completions`, `/responses`), Anthropic's `/messages` or Gemini's own `/models/<model>:generateContent`, through the relay |
+| Agent → model | OpenAI-compatible HTTP (`/chat/completions`, `/responses`), Anthropic's `/messages`, Gemini's own `/models/<model>:generateContent`, or native `/decisions`, through the relay |
 | Nullius → driver, Module | **JSON lines over stdio**: one request, one reply; any language |
 
 ## The ports, version 1

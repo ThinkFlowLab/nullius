@@ -16,22 +16,24 @@ from nullius import ondisk, paths
 from . import relay
 
 TTL = 3600
-ROUTES = {"/v1/messages", "/v1/chat/completions", "/v1/responses"}
+ROUTES = {"/v1/messages", "/v1/chat/completions", "/v1/responses", "/v1/decisions"}
 
 
 class Rejected(ValueError):
     """The selected route did not accept the upstream's synthetic request."""
 
 
-def response_matches(path, body, streamed):
+def response_matches(path, body, streamed, questions=None):
     """A response in the requested API, including its streamed form."""
+    path = path.split("?", 1)[0]
     try:
         parts = [json.loads(line[5:].strip()) for line in relay.stream_lines(body)
                  if line.startswith("data:") and line[5:].strip() not in ("", "[DONE]")] if streamed else [json.loads(body)]
     except (ValueError, UnicodeError):
         return False
     parts = [p for p in parts if isinstance(p, dict)]
-    path = path.split("?", 1)[0]
+    if path.endswith("/decisions"):
+        return not streamed and any(relay.decision_answers(p.get("answers"), questions) for p in parts)
     if path.endswith("/messages"):
         return any(p.get("type") == ("message_stop" if streamed else "message") for p in parts)
     if path.endswith("/responses"):
@@ -41,7 +43,7 @@ def response_matches(path, body, streamed):
 
 
 def check(requests, models, *, base, key, key_header, folder, identity, serving=None,
-          reasoning=None, prices=None, ledger=None, timeout=60, upstreams=None, role_headers=None):
+          reasoning=None, prices=None, ledger=None, timeout=60, upstreams=None, role_headers=None, route_paths=None):
     """Return each role's checked/cached status. Calls are recorded and budgeted;
     missing roles are reported by the caller, never inferred compatible. A role in
     ``upstreams`` ({role: (base, key)}, ``relay.Relay``'s) is asked on its own provider, its key sent
@@ -66,6 +68,8 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             fingerprint = json.dumps([identity, on_base, hashlib.sha256(on_key.encode()).hexdigest(),
                                       (role_headers or {}).get(role, key_header),
                                       serving, reasoning, model, spec["path"], spec["body"], headers], sort_keys=True)
+            if route_paths and role in route_paths:
+                fingerprint += route_paths[role]
             path = os.path.join(cache, hashlib.sha256(fingerprint.encode()).hexdigest() + ".json")
             try:
                 with open(path) as f:
@@ -79,7 +83,7 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             if r is None:
                 r = relay.Relay(base, key, folder, model=models.get("agent"), key_header=key_header, serving=serving,
                                 reasoning=reasoning, prices=prices, ledger=ledger, unit_caps=False,
-                                timeout=timeout, upstreams=upstreams or None, role_headers=role_headers).start()
+                                timeout=timeout, upstreams=upstreams or None, route_paths=route_paths, role_headers=role_headers).start()
             # the agent's route as the run's, unpinned: its key goes as key_header says, not as a bearer
             url = r.url("preflight-" + role, model=None if role == "agent" else model).removesuffix("/v1") + spec["path"]
             body = json.dumps(spec["body"]).encode()
@@ -87,7 +91,8 @@ def check(requests, models, *, base, key, key_header, folder, identity, serving=
             try:
                 with urllib.request.urlopen(request, timeout=timeout + 5) as response:
                     body = response.read()
-                    matches = response_matches(spec["path"], body, "text/event-stream" in response.headers.get("Content-Type", ""))
+                    streamed = "text/event-stream" in response.headers.get("Content-Type", "")
+                    matches = response_matches(spec["path"], body, streamed, spec["body"].get("questions") or {})
             except (OSError, urllib.error.URLError, http.client.HTTPException) as e:
                 status = e.code if isinstance(e, urllib.error.HTTPError) else "unreachable"
                 advice = {401: "check the provider credentials", 403: "check the provider permissions",

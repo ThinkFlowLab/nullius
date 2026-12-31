@@ -208,13 +208,14 @@ def _plan(targets, arms, preps, times, rule, yes, compare) -> dict:
             "arms": [{"name": a.name, "changes": [{"name": c["name"], "args": c["args"]} for c in p.changes]}
                      for a, p in zip(arms, preps[0])],
             "requests": [[{"arm": a.name, "model": p.model, "provider": p.provider, "served_by": p.serving.get(p.model),
+                           **({"destination": p.endpoint + p.destination_path} if p.route_paths else {}),
                            "sha256": p.sha256} for a, p in zip(arms, row)] for row in preps],
             "times": times, "rule": rule_record(rule), "yes": yes_record(yes), "compare": compare}
 
 
 def _differs(kept: dict, plan: dict) -> Optional[str]:
     """What of the plan changed since the first start, in words; None when nothing did."""
-    models = lambda p: [[(r["model"], r["provider"], r["served_by"]) for r in row] for row in p.get("requests") or []]
+    models = lambda p: [[(r["model"], r["provider"], r["served_by"], r.get("destination")) for r in row] for row in p.get("requests") or []]
     for what, same in (("targets", kept.get("targets") == plan["targets"]),
                        ("arms", [a["name"] for a in kept.get("arms") or []] == [a["name"] for a in plan["arms"]]),
                        ("number of sends for each target and arm", kept.get("times") == plan["times"]),
@@ -410,9 +411,9 @@ def study(out: str, targets: Sequence[Target], arms: Sequence[Arm] = (), times: 
         return {"dry_run": True, "out": out, "goes_on": kept is not None,
                 "targets": [dict(plan["targets"][i], target=f"t{i + 1}", path=row[0].source.path, bytes=len(row[0].raw),
                                  recorded_cost_usd=row[0].source.record.get("cost_usd"),
-                                 arms=[{"arm": a.name, "sha256": p.sha256, "bytes": len(p.raw), "unchanged": p.sha256 == p.source.sent_sha256,
-                                        "model": p.model, "provider": p.provider, "served_by": p.serving.get(p.model),
-                                        "estimate_usd": p.per_call_usd(), "booked_usd": p.most_usd} for a, p in zip(arms, row)])
+                                 arms=[{**request, "bytes": len(p.raw), "unchanged": p.sha256 == p.source.sent_sha256,
+                                        "estimate_usd": p.per_call_usd(), "booked_usd": p.most_usd}
+                                       for request, p in zip(plan["requests"][i], row)])
                             for i, row in enumerate(preps)],
                 "arms": plan["arms"], "times": times, "rule": plan["rule"], "yes": plan["yes"], "compare": compare,
                 "sends": {"all": len(targets) * len(arms) * times, "answered": len(answered), "to_send": len(todo)},
@@ -492,12 +493,12 @@ def _send(out, doc, preps, names, todo, keys, led, times, rule, concurrency, sto
         p = preps[i - 1][j]
         price = tuple((k, tuple(tuple(sorted(a.items())) for a in v) if k == "above" else v)
                       for k, v in sorted(p.price.items()))
-        g = (p.provider, p.endpoint, p.key_header, p.model, tuple(p.serving.get(p.model) or ()), price)
+        g = (p.provider, p.endpoint, p.destination_path, p.key_header, p.model, tuple(p.serving.get(p.model) or ()), price)
         if g not in groups:
             name = f"s{start}-g{len(groups) + 1}"
             most[g] = {}
             groups[g] = relay.Relay(p.endpoint, keys[p.provider], os.path.join(out, "relay", name), prices={p.model: p.price},
-                                    model=p.model, key_header=p.key_header, ledger=led.path, serving=p.serving or None,
+                                    model=p.model, key_header=p.key_header, ledger=led.path, serving=p.serving or None, route_paths=p.route_paths,
                                     exchanges="whole", booking=lambda raw, own=most[g]: own.get(rp._sha(raw)))
         most[g][p.sha256] = max(most[g].get(p.sha256, 0.0), p.most_usd)
         group_of[(i, j)] = groups[g]

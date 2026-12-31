@@ -635,9 +635,9 @@ def count(labels: List[str], recorded: Optional[str] = None, by_tool: bool = Tru
 
 # -- prepared: what would be sent ----------------------------------------------------------------------------
 def protocol(path: str) -> str:
-    """The protocol a recorded path speaks: ``messages``, ``responses`` or ``chat``."""
-    p = path.split("?")[0].rstrip("/")
-    return "messages" if p.endswith("/messages") else "responses" if p.endswith("/responses") else "chat"
+    """The protocol of a recorded call."""
+    route = path.split("?", 1)[0].rstrip("/").rsplit("/", 1)[-1]
+    return route if route in ("messages", "responses", "decisions") else "chat"
 
 
 def _stored_conversation(req: dict) -> Optional[str]:
@@ -668,13 +668,21 @@ class Prepared:
     estimate_usd: float                          # one call, as a run's ledger would book it
     most_usd: Optional[float] = None             # what a send is booked at: the most it can cost; None, unbounded
     most_output: Optional[int] = None            # the output tokens that bound it
+    route_paths: Optional[dict] = None
+
+    @property
+    def destination_path(self) -> str:
+        return (self.route_paths or {}).get("agent", self.source.path)
 
     def unbounded(self, change: str = "--param {}=N") -> str:
         """Why the most a send can cost is unknown, and what bounds it: ``change``, the request's own limit set
         (``{}`` its field), or the model's output limit in the price list."""
-        return (f"nothing bounds the length of an answer to {self.model}, so the most a send can cost is unknown: "
-                f"{change.format(LIMIT_FIELD[protocol(self.source.path)])} bounds it, or the model's output limit in the "
-                f"price list (nullius prices set {self.model} INPUT OUTPUT --max-output N)")
+        proto = protocol(self.source.path)
+        why = f"nothing bounds the length of an answer to {self.model}, so the most a send can cost is unknown: "
+        price = f"nullius prices set {self.model} INPUT OUTPUT --max-output N"
+        if proto == "decisions":
+            return why + f"set the model output limit with {price}"
+        return why + f"{change.format(LIMIT_FIELD[proto])} bounds it, or the model's output limit in the price list ({price})"
 
     def per_call_usd(self) -> float:
         """One call's estimate, no upper bound: as a run's ledger would book it and, for a request sent unchanged,
@@ -695,7 +703,7 @@ class Prepared:
                            "model": self.source.model, "provider": self.source.provider, "cost_usd": recorded_cost},
                 "changes": self.changes,
                 "request": {"sha256": self.sha256, "bytes": len(self.raw), "unchanged": self.sha256 == self.source.sent_sha256,
-                            "path": self.source.path, "model": self.model, "provider": self.provider, "endpoint": self.endpoint,
+                            "path": self.destination_path, "model": self.model, "provider": self.provider, "endpoint": self.endpoint,
                             "served_by": self.serving.get(self.model), "key_setting": self.key_setting,
                             "key_header": self.key_header, "fields": relay.request_fields(self.request)},
                 "price": self.price, "times": times, "max_usd": max_usd,
@@ -784,6 +792,9 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     base = endpoint or rec["base"]
     if not base:
         raise Refused(f"{rec['name']} has no endpoint set (Settings)")
+    route_paths = {}
+    if proto == "decisions" and not endpoint:
+        base = relay.route_base(providers.url(rec, proto), route_paths)
     problem = settings.endpoint_url_problem(base)
     if problem:
         raise Refused(f"endpoint: {problem}")
@@ -806,7 +817,7 @@ def prepare(src: Source, changes: List[Change] = (), *, prices: Optional[Dict[st
     return Prepared(source=src, request=req, raw=raw, sha256=_sha(raw), changes=done, model=name, provider=chosen,
                     endpoint=base, key_setting=rec["key"], key_header=providers.key_header(chosen, proto),
                     serving=serving, price=row, estimate_usd=ledgers.bound(req, raw, row, src.path, seen),
-                    most_usd=cost, most_output=tokens)
+                    most_usd=cost, most_output=tokens, route_paths=route_paths)
 
 
 # -- sending -------------------------------------------------------------------------------------------------
@@ -907,6 +918,7 @@ def send(prep: Prepared, times: int, max_usd: float, out: str, *, rule: Optional
     led = ledgers.Ledger.create(os.path.join(out, "ledger", "ledger.json"), cap)
     rl = relay.Relay(prep.endpoint, key, os.path.join(out, "relay"), prices={prep.model: prep.price}, model=prep.model,
                      key_header=prep.key_header, ledger=led.path, serving=prep.serving or None, exchanges="whole",
+                     route_paths=prep.route_paths,
                      booking=lambda raw: prep.most_usd if _sha(raw) == prep.sha256 else None).start()
     width = max(3, len(str(times)))
     stop, why, lock = threading.Event(), [], threading.Lock()

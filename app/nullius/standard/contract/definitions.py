@@ -175,7 +175,7 @@ _PIP = re.compile(r"^[A-Za-z0-9_.-]+==[A-Za-z0-9_.+!-]+$")
 _PIP_GIT = re.compile(r"[A-Za-z0-9_.-]+ @ git\+https://[A-Za-z0-9.-]+/(?:[A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+@[0-9a-fA-F]{40}")
 FAMILIES = ("agent", "module")
 _MODEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$")
-APIS = ("chat", "responses", "messages", "gemini")
+APIS = ("chat", "responses", "messages", "gemini", "decisions")
 SCORES = ("pass", "score")
 # What may cut an agent's work on a unit short and still leave it scored, for a benchmark that says so
 # (``limits.scored_cuts``): the agent's time, the run's cap on its model calls, and the benchmark's own loop

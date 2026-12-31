@@ -1474,6 +1474,50 @@ class RunTest(unittest.TestCase):
             for d in r.drivers:
                 d.close()
 
+    def test_decisions_participant_keeps_default_judge_on_chat_endpoint(self):
+        from nullius.standard import cli as launcher
+
+        b = dict(definitions.get("benchmark", "fakebench", ROOT),
+                 simulator={"model": "gpt-4o", "says": "test user"},
+                 score={"kind": "pass", "judge": {"model": "gpt-4o", "says": "test judge"}})
+        o = dict(definitions.get("agent", "fake", ROOT), model={"apis": ["decisions"]})
+        handed = {"OPENAI_API_KEY": "placeholder"}
+
+        def launch(roles):
+            return run.Run(b, o, model="typesafe/jev-1.14", provider="openrouter", jobs_root=self.tmp,
+                           env=launcher.run_env("openrouter", handed), role_env=launcher.role_env(roles, True, handed),
+                           judge_provider=roles.get("judge"), simulator_provider=roles.get("simulator"), unsandboxed=True)
+
+        r = launch({})
+        self.assertEqual(r.base, "https://openrouter.ai/api/alpha")
+        self.assertEqual(r.bench_base, "https://openrouter.ai/api/v1")
+        self.assertEqual(r.upstreams, {role: (r.bench_base, "placeholder") for role in ("judge", "simulator")})
+        self.assertEqual(launch(r.role_providers).upstreams, r.upstreams)
+        self.assertEqual(r.role_providers, {})
+        r.embed_model = "embed-1"
+        with mock.patch.object(run.install, "packages", return_value=""), mock.patch.object(relay, "Relay") as gateway:
+            r.ready()
+        self.assertEqual(gateway.call_args.args[0], "https://openrouter.ai/api/v1")
+
+        base = "https://gateway.example/v1"
+        shared = run.Run(b, o, model="m", provider="custom", jobs_root=self.tmp,
+                         env={"MODEL_API_URL": base + "/"}, unsandboxed=True)
+        self.assertEqual((shared.base, shared.bench_base), (base, base))
+        self.assertEqual(shared.upstreams, {})
+
+        chat = "https://gateway.example/chat-v1"
+        routes = {"decisions": "/decisions", "chat": chat + "/chat/completions"}
+        env = {"MODEL_API_URL": base, "MODEL_API_KEY": "agent-key",
+               "NULLIUS_MODEL_ENDPOINTS": json.dumps(routes)}
+        split = run.Run(b, o, model="m", provider="custom", jobs_root=self.tmp, env=env, unsandboxed=True)
+        self.assertEqual(split.upstreams, {role: (chat, "agent-key") for role in ("judge", "simulator")})
+        self.assertEqual(split.role_providers, {})
+        explicit = run.Run(b, o, model="m", provider="custom", jobs_root=self.tmp, env=env, unsandboxed=True,
+                           judge_provider="custom:TEAM", simulator_provider="custom:TEAM",
+                           role_env={role: {"MODEL_TEAM": json.dumps({"base": base, "endpoints": routes}),
+                                            "MODEL_TEAM_API_KEY": "role-key"} for role in ("judge", "simulator")})
+        self.assertEqual(explicit.upstreams, {role: (chat, "role-key") for role in ("judge", "simulator")})
+
     def test_the_official_judge_and_simulator_are_named_as_the_provider_serves_them(self):
         b = dict(definitions.get("benchmark", "fakebench", ROOT), simulator={"model": "gpt-4.1-2025-04-14", "says": "a customer"})
         b["score"] = dict(b["score"], judge={"model": "gpt-4o-2024-08-06", "says": "a judge"})

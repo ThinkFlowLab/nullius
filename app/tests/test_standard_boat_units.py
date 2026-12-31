@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
-from nullius import secrets
+from nullius import providers, secrets
 from nullius.standard import cli
 from nullius.standard.backends import container
 from nullius.standard.contract import definitions
@@ -122,6 +122,17 @@ class RelayPlacement(unittest.TestCase):
         self.assertEqual(set(got), {"OPENAI_API_KEY", "OPENAI_BASE_URL", secrets.HANDED})
         self.assertEqual(got["OPENAI_API_KEY"], "fake-model-key")
         self.assertEqual(secrets.unpack(got[secrets.HANDED]), {"HF_TOKEN": b"fake-hf-token"})
+
+    def test_boat_hands_the_selected_custom_routes_to_the_vm(self):
+        args = SimpleNamespace(provider="custom", from_run=True)
+        env = {"OPENAI_BASE_URL": "https://example/v1", "OPENAI_API_KEY": "fixture",
+               providers.RUN_ENDPOINTS: json.dumps({"decisions": "https://example/alpha/decisions"}),
+               "MODEL_OTHER": '{"base":"https://other.invalid"}'}
+        with patch.dict(os.environ, env, clear=True), patch.object(cli, "licences", return_value=(None, None)):
+            got = cli.boat_credentials(args, OSWORLD1, {"_kind": "upstream"}, {})
+        self.assertNotIn("MODEL_OTHER", got)
+        self.assertEqual(run.provider_endpoint("custom", cli.run_env("custom", got), ["decisions"]),
+                         ("https://example/alpha", "fixture"))
 
     def test_a_simulators_provider_is_handed_only_on_a_dataset_it_plays_the_default_one_included(self):
         first, other = [d["id"] for d in OSWORLD1["datasets"][:2]]

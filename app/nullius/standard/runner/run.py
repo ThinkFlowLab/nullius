@@ -179,7 +179,7 @@ def setup_request(bench: dict, kind: str, attempt: Optional[int] = None) -> tupl
     return sent, limits.get("setup_seconds") or DRIVER_SECONDS
 
 
-def provider_endpoint(provider: str, env=os.environ) -> tuple:
+def provider_endpoint(provider: str, env=os.environ, apis=(), *, route_paths=None) -> tuple:
     """(base, key) of a run provider (``providers.PROVIDERS``), from its record: ``custom`` is the one at
     MODEL_API_URL, which a run's launcher fills from the run's own provider (``cli.run_env``); ``custom:ID``
     a named one, a role's (MODEL_<ID>_API_URL)."""
@@ -188,9 +188,19 @@ def provider_endpoint(provider: str, env=os.environ) -> tuple:
         raise Refused(f"provider {provider!r} is not one of {list(providers.PROVIDERS)}")
     rec = providers.record(provider, env)
     base = rec["base"]
-    key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if kind == "custom" else "")
     if not base:
         raise Refused(f"{providers.endpoint_vars(endpoint)[0]} is not set in Settings")
+    if "decisions" in apis and providers.serves(rec, "decisions") is not False:
+        base = relay.route_base(providers.url(rec, "decisions"), route_paths if route_paths is not None else {})
+        # The relay appends each protocol's usual path to the same base, even for side models.
+        for api in apis:
+            if api == "decisions" or providers.serves(rec, api) is False:
+                continue
+            if providers.key_header(provider, api) != providers.key_header(provider, "decisions"):
+                raise Refused("a participant mixing Decisions and other APIs needs one authentication scheme")
+            if providers.url(rec, api) != providers.join(base, providers.PROTOCOLS[api]["path"]):
+                raise Refused("a participant mixing Decisions and other APIs needs a provider serving them on one base URL")
+    key = env.get(rec["key"]) or (settings.MODEL_KEY_PLACEHOLDER if kind == "custom" else "")
     if not key:
         raise Refused(f"{rec['key']} is not set in Settings")
     if not key.isprintable() or any(ord(c) > 255 for c in key) or key != key.strip():
@@ -1154,7 +1164,9 @@ class Run:
                               + (", ".join(called) or "no model"))
         self.bench_relay = None
         keyless = other.get("_kind") == "control" and not self.judge_model and not self.embed_model and not self.rerank_model
-        self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env)
+        apis = (other.get("model") or {}).get("apis") or ()
+        self.route_paths = {}
+        self.base, self.key = (None, None) if keyless else provider_endpoint(provider, env, apis, route_paths=self.route_paths)
         self.provider_env = env                  # where the provider's model list is asked (``known_models``)
         # a control's provider serves only its judge: checked as the judge, below
         self.key_header = "authorization" if keyless or other.get("_kind") == "control" else key_header(provider, other, env)
@@ -1164,6 +1176,7 @@ class Run:
             raise Refused(f"--reasoning {', '.join(spoken)}: called in Gemini's own API, whose calls go as the agent sends them; "
                           "leave its reasoning to the agent")
         # by role, its own provider: (base, key) its relay routes call (``relay.Relay``'s upstreams), and where it is read
+        self.bench_base = providers.record(provider, env)["base"].rstrip("/") if not keyless and "decisions" in apis else self.base
         self.role_providers, self.role_env, self.upstreams, self.role_headers = {}, {}, {}, {}
         for role in ("judge", "simulator"):
             if not getattr(self, role + "_model") or role == "simulator" and other.get("_kind") == "control":
@@ -1175,13 +1188,20 @@ class Run:
             except Refused as refused:            # left on an agent's provider: its own flag moves it (prove, a control's, has none)
                 raise Refused(str(refused) + ("" if role in asked or other.get("_kind") == "control"
                                               else f", or give it one with --{role}-provider")) from None
+            base, key = provider_endpoint(p, e)
+            if providers.protocol_for(p, role_apis[role], e) == "chat":
+                base = relay.route_base(providers.url(providers.record(p, e), "chat"), self.route_paths, role)
+            if role in asked or base != self.base or role in self.route_paths:
+                self.upstreams[role] = base, key
             if role in asked:
-                self.upstreams[role] = provider_endpoint(p, e)
                 self.role_providers[role], self.role_env[role] = p, e
         if other.get("_kind") == "control" and not keyless:
             self.key_header = self.role_headers.get("judge") or key_header(provider, other, env)
         if (self.network or {}).get("tier") == "offline":
-            for who, base in [(provider, self.base), *[(self.role_providers[r], b) for r, (b, _) in self.upstreams.items()]]:
+            routes = [(provider, self.base)] + [(self.role_providers.get(r, provider), b) for r, (b, _) in self.upstreams.items()]
+            if self.embed_model or self.rerank_model:
+                routes.append((provider, self.bench_base))
+            for who, base in routes:
                 why = base and network_requirements.outside(base)
                 if why:
                     raise Refused(f"--network offline: {who}'s endpoint, {why}: an offline run calls a model on this "
@@ -1976,7 +1996,7 @@ class Run:
         # An option whose driver embeds or reranks: its calls go through a relay of the run's
         # own, recorded in the job's .work/relay-benchmark beside the units', never counted as the agent's.
         if (self.embed_model or self.rerank_model) and self.bench_relay is None:
-            self.bench_relay = relay.Relay(self.base, self.key, os.path.join(self.job_dir, ".work", "relay-benchmark"),
+            self.bench_relay = relay.Relay(self.bench_base, self.key, os.path.join(self.job_dir, ".work", "relay-benchmark"),
                                            prices=self.prices, model=self.rerank_model or self.embed_model, ledger=self.ledger_file(),
                                            unit_caps=False, serving=self.serving, timeout=self.call_seconds).start()      # embeddings and rerank: a bearer key
 
@@ -2573,7 +2593,7 @@ class Run:
                                       identity=[self.bench, self.other, self.bench_options, self.options],
                                       serving=self.serving, reasoning=self.reasoning, prices=self.prices,
                                       ledger=self.ledger_file(), timeout=min(self.call_seconds, 60),
-                                      upstreams=getattr(self, "upstreams", {}), role_headers=getattr(self, "role_headers", None))
+                                      upstreams=getattr(self, "upstreams", {}), route_paths=getattr(self, "route_paths", None), role_headers=getattr(self, "role_headers", None))
         except preflight.Rejected as e:
             raise Refused(str(e)) from e
         for role, model in models.items():
@@ -2655,6 +2675,7 @@ class Run:
         record = os.path.join(trial, ".work", "relay")
         # whether the relay keeps its agent's calls whole, and its bound: the class's defaults for a stand-in of a run
         keep = {"exchanges": getattr(self, "exchanges", Run.exchanges),
+                "route_paths": getattr(self, "route_paths", None),
                 "exchanges_max_mb": getattr(self, "exchanges_max_mb", Run.exchanges_max_mb),
                 "reasoning": getattr(self, "reasoning", None)}
         side = tuple((self.other.get("model") or {}).get("side_models") or ())
