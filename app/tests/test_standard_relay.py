@@ -10,6 +10,7 @@ import math
 import os
 import resource
 import select
+import selectors
 import shutil
 import signal
 import socket
@@ -1355,9 +1356,9 @@ class PassThroughTest(unittest.TestCase):
         _past_descriptor_1023(self)
         self.test_one_connection_carries_many_calls()
 
-    def test_one_connection_carries_many_calls_where_select_has_no_poll(self):
-        with mock.patch.object(select, "poll"):       # put back after the test
-            del select.poll                          # as on Windows
+    def test_one_connection_carries_many_calls_without_poll(self):
+        with mock.patch.object(select, "poll"), mock.patch.object(selectors, "PollSelector"):   # put back after the test
+            del select.poll, selectors.PollSelector                                             # as on Windows
             self.test_one_connection_carries_many_calls()
 
     def test_a_connection_the_provider_closed_is_replaced_once(self):
