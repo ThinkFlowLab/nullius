@@ -713,6 +713,14 @@ def _holding(path: str) -> list:
     return memo["all"][path] if path in memo["all"] else workspace.holding(shared.WS_HOME, path)
 
 
+def _folders() -> dict:
+    """``execution.executions_by_folder``, once per request: a page asks it of every launch it lists."""
+    memo = shared.request_memo("folders")
+    if "folders" not in memo:
+        memo["folders"] = execution.executions_by_folder()
+    return memo["folders"]
+
+
 def _undeletable(runs) -> str:
     """Why Delete cannot take these runs, in a few words; '' when it can."""
     if not runs:
@@ -721,7 +729,7 @@ def _undeletable(runs) -> str:
         return "not while it runs"
     names = [e.plan.name for e in runs]
     try:
-        execution.deletable(names, runs[0].root)
+        execution.deletable(names, runs[0].root, _folders())
     except (OSError, ValueError):
         return "its run record cannot be read"
     try:

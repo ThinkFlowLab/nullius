@@ -2803,13 +2803,22 @@ def run_size(ex: "Execution") -> int:
     return size
 
 
-def _live(name: str, path: str) -> str:
+def executions_by_folder() -> Dict[str, list]:
+    """The executions here by their folder, its links resolved."""
+    found: Dict[str, list] = {}
+    for ex in list(EXECUTIONS.values()):
+        found.setdefault(os.path.realpath(ex.dir), []).append(ex)
+    return found
+
+
+def _live(name: str, path: str, here: List["Execution"]) -> str:
     """Why the run *name*, its folder *path*, is live, '' when it is not: only from what a
     process holds, never from a record a process that ended left. Its execution here going
     (not one stopping on a host that has not answered the Stop, ``unanswered``) or copying
-    its job back, or a rerun of one of its jobs holding that job's lock (``rerun.running``)."""
+    its job back, or a rerun of one of its jobs holding that job's lock (``rerun.running``).
+    ``here``: the executions of that folder (``executions_by_folder``)."""
     from nullius.standard.runner import rerun
-    for ex in [e for e in list(EXECUTIONS.values()) if os.path.realpath(e.dir) == path]:
+    for ex in here:
         if ex.state in ALIVE and not ex.unanswered:
             return f"{name} is {ex.state}: stop it before you delete it"
         if ex.copying:
@@ -2824,14 +2833,16 @@ def _live(name: str, path: str) -> str:
     return ""
 
 
-def _deletable(name: str, root: Optional[str]) -> tuple:
+def _deletable(name: str, root: Optional[str], folders: Optional[Dict[str, list]] = None) -> tuple:
     """A run's folder, record and execution here, when it is not live (``_live``);
-    ValueError (live, or not a run) or OSError (its record unreadable) otherwise."""
+    ValueError (live, or not a run) or OSError (its record unreadable) otherwise.
+    ``folders``: ``executions_by_folder``, when the caller has it already."""
     path = run_folder(name, root)
     with open(os.path.join(path, RECORD), encoding="utf-8") as fh:
         rec = json.load(fh)
-    ex = next((e for e in EXECUTIONS.values() if e.plan.name == name and os.path.realpath(e.dir) == path), None)
-    why = _live(name, path)
+    here = (executions_by_folder() if folders is None else folders).get(path, [])
+    ex = next((e for e in here if e.plan.name == name), None)
+    why = _live(name, path, here)
     if why:
         raise ValueError(why)
     return path, rec, ex
@@ -2847,10 +2858,10 @@ def refused_roots(names: List[str], root: Optional[str], holding: Callable) -> N
                 raise ValueError(f"{n} is in workspace {ws.name}, whose roots are not all paths: repair its workspace.json")
 
 
-def deletable(names: List[str], root: Optional[str] = None) -> None:
+def deletable(names: List[str], root: Optional[str] = None, folders: Optional[Dict[str, list]] = None) -> None:
     """Raise as ``deletion`` would for the runs *names*, without working out what goes."""
     for n in dict.fromkeys(names):
-        _deletable(n, root)
+        _deletable(n, root, folders)
 
 
 def _run_deletion(name: str, home: str, root: Optional[str], holding: Callable, ends: Callable, final: bool = False) -> dict:
