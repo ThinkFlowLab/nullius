@@ -104,7 +104,7 @@ def document(jobs, *, workspace="", workspace_open=False, deferred=False, contex
             raise ValueError("; ".join([f"unknown suite {suite}", *(p for p in damaged if p.startswith(f"suite {suite.split('@')[0]}:"))]))
     if check:
         return board.check(jobs, agents, unchecked=unchecked or unchecked_default(), benchmarks=benchmarks, **chosen)
-    sources, saved = {}, weighting.load()
+    sources, saved = {} if deferred else None, weighting.load()
     result = board.build(jobs, agents, benchmarks, labelling.load(benchmarks), listings=listings(benchmarks, jobs), workspace_open=workspace_open,
                          metric_sources=sources, unchecked=unchecked or unchecked_default(), function=saved["function"], saved=saved["weights"], vector=saved["vector"], **chosen)
     recorded = {f"{j.suite.get('key')}@{j.suite.get('version')}" for j in jobs if j.suite} | {result["suite"]} - {""}

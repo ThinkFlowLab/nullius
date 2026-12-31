@@ -147,6 +147,13 @@ class LeaderboardRoutes(unittest.TestCase):
             self.assertEqual((asked.status_code, sorted(asked.get_json()["rows"][0])), (200, ["every", "key", "shared"]))
         # one board a request, and no trajectory read for a context that changed
         self.assertEqual((built.call_count, read.call_count), (2, 1))
+        # a trajectory's path: none for the page, which reads no trajectory, and one a trial for the counts
+        with patch.object(parse.Trial, "trajectory_path", property(lambda t: found.append(t.dir) or "/unused")):
+            found = []
+            self.client.get("/leaderboard")
+            self.assertEqual(found, [])
+            self.client.get("/api/leaderboard/metrics", query_string={"context": document["context"]})
+            self.assertEqual(len(found), sum(len(j.trials) for j in self.jobs))
 
     def test_a_copy_counts_once_on_the_page_as_in_the_command(self):
         version = definitions.version_identity(definitions.get("benchmark", "gsm8k"))
