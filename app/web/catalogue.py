@@ -169,12 +169,14 @@ def benchmark_page(key):
 
 def _judge_choices(page) -> list:
     """Run control checks, by dataset chosen (all of them first, when there are several): the judge's providers, those
-    set here that serve what each chosen dataset's judge speaks, and the ones that would."""
+    set here that serve what each chosen dataset's judge speaks, and the ones that would. ``judged``: a control calls
+    one with no model named; else a provider is only for the judge model the person names."""
     ds = (page or {}).get("datasets") or []
     out = []
     for chosen, sel in ([("", ds)] if len(ds) > 1 else []) + [(d["id"], [d]) for d in ds]:
-        fit = standard_recipe.fitting([d["judge_apis"] for d in sel if d.get("judge_apis")])
-        out.append({"dataset": chosen, "fit": [providers.label(p) for p in fit],
+        judged = [d for d in sel if d["control_judged"]]
+        fit = standard_recipe.fitting([d["judge_apis"] for d in judged or sel if d.get("judge_apis")])
+        out.append({"dataset": chosen, "judged": bool(judged), "fit": [providers.label(p) for p in fit],
                     "providers": [(p, providers.label(p)) for p in providers.available(os.environ) if providers.split(p)[0] in fit]})
     return out
 
@@ -519,7 +521,7 @@ def catalogue_use_bundled(group, key):
 def benchmark_prove(key):
     """Prove a benchmark of the standard, here, as a run - its units, the leak
     check and its controls (``cli prove``); then the first control's job page, which follows the run. The
-    controls call no model, so an unjudged benchmark's run is handed no key
+    controls call no model, so a run whose controls call no judge is handed no key
     at all (``execution.Plan.keyless``)."""
     shared._require_csrf()
     if not shared._local_client():
@@ -527,7 +529,7 @@ def benchmark_prove(key):
     version = request.form.get("version", "")
     back = url_for("benchmark_page", key=key, **({"v": version} if version else {})) + "#standard"
     limit = request.form.get("limit", "").strip()
-    provider, endpoint = providers.split(request.form.get("provider", "openai"))
+    provider, endpoint = providers.split(request.form.get("provider", ""))
     stamp = time.strftime(prove.STAMP)
     got = standard_recipe.proving(f"{key}@{version}" if version else key, dataset=request.form.get("dataset", ""), limit=int(limit) if limit.isdigit() else (limit or None),
                                   provider=provider, judge_model=request.form.get("judge_model", "").strip(), stamp=stamp,

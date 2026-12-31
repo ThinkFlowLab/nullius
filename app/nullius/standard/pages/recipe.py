@@ -190,6 +190,11 @@ def speaks(b: dict, role: str, datasets) -> List[List[str]]:
     return [s.get("apis") or ["chat"] for d in datasets if (s := of(b, d))]
 
 
+def control_judged(b: dict, d: dict, judge_model: str = "") -> bool:
+    """Whether a control ``b`` declares calls dataset ``d``'s judge, as its run decides (``suites.roles``)."""
+    return any("judge" in suites.roles(b, d["id"], c, judge_model) for c in b.get("controls") or {})
+
+
 def fitting(spoken, env=None) -> List[str]:
     """The run providers that serve each of ``spoken`` (``speaks``): those every chosen dataset's role can use."""
     return [p for p in PROVIDERS if all(p in providers.offered(a, env) for a in spoken)]
@@ -285,6 +290,7 @@ def _bench_page(b: dict) -> dict:
                           # what its judge's and user simulator's code speak, None where it has none (command-builder-core.js, speaksOf)
                           "judge_apis": next(iter(speaks(b, "judge", [d])), None), "simulator_apis": next(iter(speaks(b, "simulator", [d])), None),
                           "judge_retired": bool((definitions.judge_of(b, d) or {}).get("retired")),
+                          "control_judged": control_judged(b, d),
                           # the list it is cut from, when the benchmark declares one: drawn as that dataset's own task set
                           "subset_of": d.get("subset_of") or "",
                           # a cut checked where its whole is not, or failing: its proofs are its own, so a page shows them
@@ -1907,15 +1913,15 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
     units, the leak check and every control it declares - as one command,
     the control jobs it will write named ahead (``prove.job_name``).
     ``keyless``: the controls call no model, so the run is handed no key at
-    all - unless the benchmark is judged, whose judge still grades.
+    all - unless one calls its dataset's judge (``control_judged``).
     {errors, script, jobs, label, keyless}."""
     errors: List[str] = []
     b = definitions.find(_all()["benchmark"], benchmark or "")
     if b is None:
         return {"errors": [f"no benchmark {benchmark!r}"], "script": "", "jobs": [], "label": benchmark, "keyless": False}
     b = dict(b, label=definitions.title(b))
-    judged = bool((b.get("score") or {}).get("judge"))
     sets = [d for d in b["datasets"] if dataset in ("", d["id"])]
+    judged = [d for d in sets if control_judged(b, d, judge_model)]
     if not sets:
         errors.append(f"Choose one of {b['label']}'s datasets, or each of them.")
     if units_file and len(sets) > 1:
@@ -1924,7 +1930,8 @@ def proving(benchmark: str, *, dataset: str = "", limit=None, provider: str = "o
         errors.append(f"Number of {(b.get('units') or {}).get('nouns', 'units')}: a whole number of at least 1, or empty for all.")
     if _int(concurrency, 1) is None:
         errors.append("Units at a time: a whole number of at least 1.")
-    fit = fitting(speaks(b, "judge", sets))           # each chosen dataset's judge, as each control's run checks it
+    # each chosen dataset's judge, as each control's run checks it (an experiment judge declares none: chat)
+    fit = fitting(speaks(b, "judge", judged) or [["chat"]])
     if judged and provider not in PROVIDERS:
         errors.append(f"Choose the judge's provider: {', '.join(providers.label(p) for p in fit)}.")
     elif judged and provider not in fit:
