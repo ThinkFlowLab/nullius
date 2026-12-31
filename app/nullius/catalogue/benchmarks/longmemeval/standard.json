@@ -2,10 +2,13 @@
   "schema": "nullius.benchmark/v1",
   "key": "longmemeval",
   "label": "LongMemEval",
-  "summary": "Each question is a unit: its chat history goes into the memory under test a session at a time, the question is recalled against it, LongMemEval's reader prompt answers from what came back, and LongMemEval's own judge says whether the answer is right.",
+  "summary": "Each question is a unit: its chat history goes into the memory under test a session at a time, or to an agent a message at a time, the question is asked against it, and LongMemEval's own judge says whether the answer is right.",
   "family": "capability",
   "needs": [
     "cap.memory/v1"
+  ],
+  "agent_needs": [
+    "agent.history/v1"
   ],
   "upstream": {
     "repository": "https://github.com/xiaowu0162/LongMemEval",
@@ -38,7 +41,8 @@
         "sentence-transformers==2.2.2",
         "scikit-learn==1.5.1"
       ]
-    }
+    },
+    "participant": true
   },
   "datasets": [
     {

@@ -622,6 +622,75 @@ class Locomo(unittest.TestCase):
                          {("gpt-4o-mini", 0.0, '{"type": "json_object"}')})
         self.assertIn("Gold answer: Paris; the capital\nGenerated answer: Paris\n", seen[2]["messages"][0]["content"])
 
+    def test_an_agent_is_told_each_turn_then_asked_each_question_on_the_last_sessions_date(self):
+        conv = {"speaker_a": "Ana", "speaker_b": "Bo",
+                "session_1": [{"speaker": "Ana", "text": "I moved to Paris."}, {"speaker": "Bo", "text": "Look!", "blip_caption": "a cat"}],
+                "session_1_date_time": "1:56 pm on 8 May, 2023",
+                "session_2": [{"speaker": "Bo", "text": "Still in Paris?"}], "session_2_date_time": "2:00 pm on 9 May, 2023"}
+        with open(self.data, "w") as f:
+            json.dump([{"sample_id": "s", "conversation": conv, "qa": self.QA + [{"question": "Adversarial?", "category": 5}]}], f)
+        p = _driver(self, self.b, self.up, self.data)
+        got = p.request("setup", unit="s", dir=self.tmp, participant="agent")
+        h = got["history"]
+        self.assertEqual(h["messages"], [{"text": "Ana: I moved to Paris.", "date": "1:56 pm on 8 May, 2023"},
+                                         {"text": "Bo: Look! [shares a photo: a cat]", "date": "1:56 pm on 8 May, 2023"},
+                                         {"text": "Bo: Still in Paris?", "date": "2:00 pm on 9 May, 2023"}])
+        self.assertEqual([q["id"] for q in h["questions"]], [f"s:{i}" for i in range(len(self.QA))])     # category 5 left out
+        self.assertEqual(h["questions"][3], {"id": "s:3", "text": "When did she run?", "date": "2:00 pm on 9 May, 2023"})
+        self.assertIs(h["restore_memory"], True)                       # each question from the memory the conversation left
+        self.assertEqual(got["agent_seconds"], 900 + 10 * 3 + 360 * len(self.QA))
+        self.assertIn("memory", p.request("setup", unit="s", dir=self.tmp))                  # a memory's plan is unchanged
+
+    def test_the_blind_dataset_names_each_conversation_u_n_in_the_files_order_and_the_score_says_which(self):
+        """locomo10-blind: units u1, u2... so a trial's folder does not name its conversation; each request reads the
+        alias back to it, and the score names it."""
+        conv = {"speaker_a": "Ana", "speaker_b": "Bo", "session_1": [{"speaker": "Ana", "text": "Hi."}],
+                "session_1_date_time": "1:56 pm on 8 May, 2023"}
+        with open(self.data, "w") as f:
+            json.dump([{"sample_id": "conv-a", "conversation": conv, "qa": self.QA},
+                       {"sample_id": "conv-b", "conversation": conv, "qa": self.QA[:1]}], f)
+        p = _driver(self, self.b, self.up, self.data)
+        self.assertEqual(p.request("units", dataset="locomo10-blind")["units"], ["u1", "u2"])
+        self.assertEqual(p.request("units", dataset="locomo10")["units"], ["conv-a", "conv-b"])
+        listed = p.request("describe", dataset="locomo10-blind")["units"]
+        self.assertEqual((list(listed), listed["u2"]["text"], listed["u2"]["questions"][0]["id"]), (["u1", "u2"], "1 sessions, 1 questions", "conv-b:0"))
+        h = p.request("setup", unit="u2", dir=self.tmp, participant="agent")["history"]
+        self.assertEqual([q["id"] for q in h["questions"]], ["conv-b:0"])                    # u2 is the second conversation
+        self.assertEqual(h["messages"], [{"text": "Ana: Hi.", "date": "1:56 pm on 8 May, 2023"}])
+        got = p.request("score", unit="u2", dir=self.tmp, transcript=[], answer=json.dumps({"conv-b:0": "Paris"}))
+        self.assertEqual((got["detail"]["conversation"], got["detail"]["questions"]), ("conv-b", 1))
+        self.assertEqual(p.request("score", unit="conv-a", dir=self.tmp, transcript=[], answer="{}")["detail"]["conversation"], "conv-a")
+        with self.assertRaisesRegex(Exception, "unknown unit u3: the file has 2 conversations"):
+            p.request("setup", unit="u3", dir=self.tmp, participant="agent")
+        # a task set made on locomo10-blind names its conversations u<n>: each is read back to its conversation
+        q = _driver(self, self.b, self.up, self.data, NULLIUS_TASK_QUESTIONS=json.dumps({"u2": ["conv-b:0"]}))
+        self.assertEqual(q.request("units", dataset="locomo10-blind")["units"], ["u1", "u2"])
+        h = q.request("setup", unit="u2", dir=self.tmp, participant="agent")["history"]
+        self.assertEqual([x["id"] for x in h["questions"]], ["conv-b:0"])
+        self.assertEqual(len(q.request("setup", unit="u1", dir=self.tmp, participant="agent")["history"]["questions"]), len(self.QA))
+
+    def test_the_strict_judge_is_longmemevals_own_prompt_and_reading(self):
+        """judge_prompt strict: LongMemEval's get_anscheck_prompt, its temporal-reasoning prompt for category 2 and
+        its plain one otherwise, against the whole reference, temperature 0 and 10 tokens; "yes" in the reply counts."""
+        seen, base = _fake_model(self, "Yes.")
+        p = _driver(self, self.b, self.up, self.data, NULLIUS_OPTION_JUDGE_PROMPT="strict")
+        got = p.request("score", unit="s", dir=self.tmp, transcript=[], answer=json.dumps({f"s:{i}": "Paris" for i in range(len(self.QA))}),
+                        judge={"model": "gpt-4o-2024-08-06", "base_url": base, "key": "k"})
+        self.assertEqual({k: v for k, v in got["complement"].items() if k != "why"}, {"label": "Strict judge", "score": 1.0, "n": len(self.QA)})
+        self.assertEqual({(s["model"], s["temperature"], s["max_tokens"]) for s in seen}, {("gpt-4o-2024-08-06", 0, 10)})
+        self.assertNotIn("response_format", seen[0])
+        self.assertTrue(seen[2]["messages"][0]["content"].startswith(
+            "I will give you a question, a correct answer, and a response from a model. Please answer yes if the response "
+            "contains the correct answer. Otherwise, answer no."))
+        self.assertIn("Question: Which city?\n\nCorrect Answer: Paris; the capital\n\nModel Response: Paris\n\n", seen[2]["messages"][0]["content"])
+        self.assertIn("do not penalize off-by-one errors", seen[3]["messages"][0]["content"])      # category 2
+        self.assertNotIn("off-by-one", seen[2]["messages"][0]["content"])
+        _, base2 = _fake_model(self, "No, it does not.")
+        p2 = _driver(self, self.b, self.up, self.data, NULLIUS_OPTION_JUDGE_PROMPT="strict")
+        got2 = p2.request("score", unit="s", dir=self.tmp, transcript=[], answer=json.dumps({"s:2": "Rome"}),
+                          judge={"model": "gpt-4o-2024-08-06", "base_url": base2, "key": "k"})
+        self.assertEqual(got2["complement"]["score"], 0.0)
+
     def test_the_reader_is_run_chatgpt_as_published(self):
         """Its role follows the model's name, a name it does not know fails
         the question, and an API error is retried (here, once)."""

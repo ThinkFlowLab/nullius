@@ -39,6 +39,13 @@ PORTS = {
         "summary": "Several prompts in one session, each answered in its own turn, the earlier ones remembered.",
         "kit": "agent-conversation-v1",
     },
+    "agent.history/v1": {
+        "label": "History",
+        "family": "agent",
+        "summary": "Dated messages told one by one, each with the reply it had, then a new conversation that keeps "
+                   "what was told, and a dated question answered in it.",
+        "kit": "agent-history-v1",
+    },
     "agent.search/v1": {
         "label": "Search",
         "family": "agent",

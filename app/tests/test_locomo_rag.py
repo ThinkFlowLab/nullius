@@ -358,7 +358,8 @@ class Retrieval(unittest.TestCase):
     def test_a_setups_retrieval_needs_a_gpu_and_a_memorys_does_not(self):
         o = BENCH["options"]
         self.assertEqual(BENCH["host"]["cuda_gpu"]["check"], ["nvidia-smi"])
-        self.assertEqual({n for n in o if "original" in (o[n].get("setups") or [])}, {"retrieval", "retriever", "top_k"})
+        self.assertEqual({n for n in o if "original" in (o[n].get("setups") or [])},
+                         {"retrieval", "retriever", "top_k", "judge_prompt"})              # the judge's prompt needs no GPU
         for n in ("retriever", "top_k"):                                  # shown only with a retrieval
             self.assertEqual(o[n]["when"], {"retrieval": ["dialog", "observation", "summary"]})
         for mode in ("none", "dialog", "observation", "summary"):
@@ -367,10 +368,10 @@ class Retrieval(unittest.TestCase):
                 self.assertEqual((bad, definitions.option_needs(BENCH, vals)["host"]), ([], [] if mode == "none" else ["cuda_gpu"]))
                 vals, bad = definitions.bench_options_of(BENCH, "locomo10", {"retrieval": mode}, "yours")
                 self.assertEqual(definitions.option_needs(BENCH, vals)["host"], [])      # a memory loads no retriever
-                self.assertEqual((vals, bool(bad)), ({"retrieval": mode}, mode == "none"))   # none is the setups' alone
+                self.assertEqual((vals, bool(bad)), ({"retrieval": mode, "judge_prompt": "mem0"}, mode == "none"))   # none is the setups' alone
         # one option, each its own default: the whole conversation for the setups, its turns for a memory
         self.assertEqual(definitions.bench_options_of(BENCH, "locomo10", {}, "original")[0]["retrieval"], "none")
-        self.assertEqual(definitions.bench_options_of(BENCH, "locomo10", {}, "yours"), ({"retrieval": "dialog"}, []))
+        self.assertEqual(definitions.bench_options_of(BENCH, "locomo10", {}, "yours"), ({"retrieval": "dialog", "judge_prompt": "mem0"}, []))
 
 
 class When(unittest.TestCase):

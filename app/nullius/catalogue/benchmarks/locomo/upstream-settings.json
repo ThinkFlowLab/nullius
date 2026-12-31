@@ -93,6 +93,8 @@
    "nullius": "fixed:as published - the upstream's own call"},
   {"entry": "global_methods.py", "setting": "run_chatgpt role and retries", "values": "gpt-3.5 as system, gpt-4 as user; API, connection and unavailable errors retried without end, a rate limit with no wait", "default": "",
    "nullius": "fixed:as published - the run's turn_seconds bounds a unit"},
+  {"entry": "data/locomo10.json", "setting": "the conversations' ids (sample_id), which name each unit", "values": "conv-26 ... conv-50, or u1 ... u10 in the file's order", "default": "the ids",
+   "nullius": "dataset:locomo10-blind"},
   {"entry": "data/locomo10.json", "setting": "question categories 1 to 4", "values": "1,540 questions: multi-hop, temporal, open-domain, single-hop", "default": "",
    "nullius": "dataset:locomo10"},
   {"entry": "data/locomo10.json", "setting": "question category 5 (adversarial)", "values": "446 questions", "default": "",
@@ -108,5 +110,7 @@
   {"entry": "task_eval/rag_utils.py", "setting": "the encoders' device", "values": ".cuda()", "default": "",
    "nullius": "fixed:a CUDA GPU, as published - the host requirement cuda_gpu, checked by nvidia-smi; the driver's torch 2.0.1 is its CUDA 11.7 build (version 3)"},
   {"entry": "task_eval/get_facts.py, get_session_summaries.py", "setting": "the extraction model", "values": "gpt-3.5-turbo (run_chatgpt_with_examples, run_chatgpt 'chatgpt')", "default": "",
-   "nullius": "fixed:gpt-3.5-turbo in the original, whatever the reader - sent as the provider names it (the setup's side_models); the model chosen, in the model setup"}
+   "nullius": "fixed:gpt-3.5-turbo in the original, whatever the reader - sent as the provider names it (the setup's side_models); the model chosen, in the model setup"},
+  {"entry": "the experiment judge (Mem0's evaluate_llm_judge; LongMemEval's get_anscheck_prompt, src/evaluation/evaluate_qa.py at xiaowu0162/LongMemEval 9e0b455)", "setting": "the judge's prompt", "values": "mem0, strict", "default": "mem0",
+   "nullius": "option:judge_prompt"}
 ]

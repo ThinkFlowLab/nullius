@@ -2,10 +2,13 @@
   "schema": "nullius.benchmark/v1",
   "key": "locomo",
   "label": "LoCoMo",
-  "summary": "Each conversation is a unit: its sessions go into the memory under test once, each of its questions is recalled against it, and LoCoMo's reader prompt answers from what came back; each answer is scored by token F1.",
+  "summary": "Each conversation is a unit: its sessions go into the memory under test once, or to an agent a turn at a time, each of its questions is asked against it, and LoCoMo's reader prompt answers from what a memory recalled; each answer is scored by token F1.",
   "family": "capability",
   "needs": [
     "cap.memory/v1"
+  ],
+  "agent_needs": [
+    "agent.history/v1"
   ],
   "upstream": {
     "repository": "https://github.com/snap-research/locomo",
@@ -44,12 +47,21 @@
         "httpx==0.25.0",
         "pydantic==1.10.13"
       ]
-    }
+    },
+    "participant": true
   },
   "datasets": [
     {
       "id": "locomo10",
       "label": "LoCoMo-10",
+      "path": "data/locomo10.json",
+      "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
+      "units": 10
+    },
+    {
+      "id": "locomo10-blind",
+      "label": "LoCoMo-10, neutral unit names",
+      "summary": "The same file and questions, its conversations named u1 to u10 in the file's order (u1 conv-26, u2 conv-30, u3 conv-41, u4 conv-42, u5 conv-43, u6 conv-44, u7 conv-47, u8 conv-48, u9 conv-49, u10 conv-50), so an agent that sees its own folders does not see which conversation it is told. The score names the conversation.",
       "path": "data/locomo10.json",
       "sha256": "79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4",
       "units": 10
@@ -168,6 +180,24 @@
       "setups": [
         "original",
         "model"
+      ]
+    },
+    "judge_prompt": {
+      "label": "Judge prompt",
+      "summary": "The prompt the judge asks, when the run names a judge model.",
+      "values": [
+        "mem0",
+        "strict"
+      ],
+      "default": "mem0",
+      "about": {
+        "mem0": "The prompt Mem0 published for LoCoMo, CORRECT or WRONG, generous with long answers.",
+        "strict": "LongMemEval's own judge prompts, its temporal-reasoning one for category 2: yes or no, the answer must contain the reference."
+      },
+      "setups": [
+        "original",
+        "model",
+        "yours"
       ]
     }
   },

@@ -67,6 +67,18 @@ judge    - the experiment judge, only when the run names its model, whichever
            script reads it; the share it marks CORRECT is the score's
            complement, beside the F1 and never in its place. A question whose
            judge call failed is left unjudged, with its error
+agent    - an agent (agent.history/v1), the setup's plan for participant "agent": each turn of each session,
+           in order, one history message "<speaker>: <text>" (a shared photo's caption as the memory's turns
+           carry it) with its session's date, then each selected question asked in a new conversation that
+           keeps what was told, from the memory as the conversation left it (restore_memory: nothing an
+           earlier question made it remember), on the date of the conversation's last session, in the question's own words
+           (LoCoMo's reader adds its words for categories 2 and 5 to its own prompt, which an agent does not
+           get). The agent's answers are scored as a memory's are
+judge    - which prompt the judge asks (the option judge_prompt): mem0, as above; or strict, LongMemEval's
+           own judge prompts (get_anscheck_prompt in src/evaluation/evaluate_qa.py at
+           xiaowu0162/LongMemEval 9e0b455, copied below), its temporal-reasoning prompt for category 2 and
+           its plain one otherwise, against the whole reference, at temperature 0 and 10 output tokens, an
+           answer counted correct when "yes" is in the reply, as LongMemEval counts it
 oracle   - the reference control: each question's own "answer" field as that
            scorer reads it - for category 3, its first part (``gold``): there
            the field can carry the authors' reasoning after a ";", which
@@ -108,6 +120,7 @@ def selected_questions():
     selected = json.loads(os.environ.get("NULLIUS_TASK_QUESTIONS", "{}"))
     if not isinstance(selected, dict):
         raise ValueError("task set questions: expected a mapping by conversation")
+    selected = {conversation(unit): ids for unit, ids in selected.items()}   # a set made on locomo10-blind names u<n>
     for unit, ids in selected.items():
         if unit not in load():
             raise ValueError(f"task set questions: unknown conversation {unit}")
@@ -126,20 +139,41 @@ def questions(unit):
             if q.get("category") in CATEGORIES and (selected is None or f"{unit}:{i}" in selected)}
 
 
+# The dataset locomo10-blind: the same conversations named u1 to u10, in the file's order (u1 conv-26, u2 conv-30, ...),
+# so a trial's folder - which an agent can see in its own paths - does not name the conversation. Each request's unit is
+# read back to its conversation before anything else (``conversation``); the score says which one it was.
+BLIND = "locomo10-blind"
+ALIAS_RE = re.compile(r"u([1-9][0-9]*)")
+
+
+def conversation(unit):
+    """The conversation a unit names: its own id, or for a blind alias ``u<n>`` the n-th conversation of the file."""
+    m = ALIAS_RE.fullmatch(unit or "")
+    if not m:
+        return unit
+    convs = list(load())
+    n = int(m.group(1))
+    if n > len(convs):
+        raise ValueError(f"unknown unit {unit}: the file has {len(convs)} conversations")
+    return convs[n - 1]
+
+
 def units(dataset, setup=None):
     selected_questions()
+    if dataset == BLIND:
+        return {"units": [f"u{n}" for n in range(1, len(load()) + 1)]}
     return {"units": list(load())}
 
 
 def describe(dataset, **_):
     out = {}
     for unit in units(dataset)["units"]:
-        conv = load()[unit]
+        conv = load()[conversation(unit)]
         c = conv["conversation"]
         n = sum(1 for k in c if k.startswith("session_") and not k.endswith("date_time"))
         out[unit] = {"title": f"{c.get('speaker_a')} and {c.get('speaker_b')}",
-                     "text": f"{n} sessions, {len(questions(unit))} questions",
-                     "questions": [{"id": i, "text": q["question"]} for i, q in questions(unit).items()]}
+                     "text": f"{n} sessions, {len(questions(conversation(unit)))} questions",
+                     "questions": [{"id": i, "text": q["question"]} for i, q in questions(conversation(unit)).items()]}
     return {"units": out}
 
 
@@ -170,7 +204,33 @@ def sessions(conv):
     return out
 
 
-def setup(unit, dir):
+# An agent's whole work on a conversation (setup's agent_seconds): each history message, then each question
+# A question's 360 s include restoring the memory, which may restart the agent.
+AGENT_SECONDS_PER_MESSAGE, AGENT_SECONDS_QUESTION, AGENT_SECONDS_START, AGENT_SECONDS_MAX = 10, 360, 900, 24 * 3600
+
+
+def agent_history(unit):
+    """agent.history/v1's plan for one conversation: every turn of every session, in order, a message of its own
+    with its session's date; then each selected question, by its id, on the date of the last session, each from the
+    memory as the conversation left it (``restore_memory``): no question sees what an earlier one was told."""
+    conv = load()[unit]
+    c = conv["conversation"]
+    messages, n, last = [], 1, ""
+    while f"session_{n}" in c:
+        last = c.get(f"session_{n}_date_time", "")
+        for t in c[f"session_{n}"]:
+            text = t["text"] + (f" [shares a photo: {t['blip_caption']}]" if t.get("blip_caption") else "")
+            messages.append({"text": f"{t['speaker']}: {text}", "date": last})
+        n += 1
+    asked = [{"id": i, "text": q["question"], "date": last} for i, q in questions(unit).items()]
+    seconds = min(AGENT_SECONDS_MAX, AGENT_SECONDS_START + AGENT_SECONDS_PER_MESSAGE * len(messages)
+                  + AGENT_SECONDS_QUESTION * len(asked))
+    return {"history": {"messages": messages, "questions": asked, "restore_memory": True}, "agent_seconds": seconds}
+
+
+def setup(unit, dir, participant=None):
+    if participant == "agent":
+        return agent_history(unit)
     return {"memory": {"add": sessions(load()[unit]), "recall": [{"id": i, "question": q["question"]} for i, q in questions(unit).items()]}}
 
 
@@ -331,13 +391,27 @@ Do NOT include both CORRECT and WRONG in your response, or it will break the eva
 
 Just return the label CORRECT or WRONG in a json format with the key as "label".
 """
-JUDGE_LABEL = "Judge"
+# LongMemEval's own judge prompts (get_anscheck_prompt, src/evaluation/evaluate_qa.py at xiaowu0162/LongMemEval
+# 9e0b455f4ef0e2ab8f2e582289761153549043fc), word for word: the plain one (its single-session and multi-session
+# questions) and the temporal-reasoning one.
+STRICT_PROMPT = {
+    "plain": "I will give you a question, a correct answer, and a response from a model. Please answer yes if the response contains the correct answer. Otherwise, answer no. If the response is equivalent to the correct answer or contains all the intermediate steps to get the correct answer, you should also answer yes. If the response only contains a subset of the information required by the answer, answer no. \n\nQuestion: {}\n\nCorrect Answer: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+    "temporal": "I will give you a question, a correct answer, and a response from a model. Please answer yes if the response contains the correct answer. Otherwise, answer no. If the response is equivalent to the correct answer or contains all the intermediate steps to get the correct answer, you should also answer yes. If the response only contains a subset of the information required by the answer, answer no. In addition, do not penalize off-by-one errors for the number of days. If the question asks for the number of days/weeks/months, etc., and the model makes off-by-one errors (e.g., predicting 19 days when the answer is 18), the model's response is still correct. \n\nQuestion: {}\n\nCorrect Answer: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+}
+JUDGE_PROMPT_KIND = os.environ.get("NULLIUS_OPTION_JUDGE_PROMPT", "mem0")
+JUDGE_LABEL = {"mem0": "Judge", "strict": "Strict judge"}[JUDGE_PROMPT_KIND]
 JUDGE_WHY = ("The mean score counts words shared with the reference, so a right answer in other words scores low. "
              "A judge model reads the meaning instead")
 
 
 def judge_says(q, answer, judge):
-    """Mem0's evaluate_llm_judge on one answer: its request, its reading of the reply (extract_json, then "label")."""
+    """The judge on one answer, CORRECT or WRONG, by the prompt judge_prompt names."""
+    if JUDGE_PROMPT_KIND == "strict":
+        prompt = STRICT_PROMPT["temporal" if q["category"] == 2 else "plain"].format(q["question"], q["answer"], answer)
+        reply = openai.ChatCompletion.create(model=judge["model"], api_base=judge["base_url"], api_key=judge["key"],
+                                             messages=[{"role": "user", "content": prompt}], temperature=0, max_tokens=10)
+        return "CORRECT" if "yes" in (reply["choices"][0]["message"]["content"] or "").lower() else "WRONG"
+    # Mem0's evaluate_llm_judge: its request, its reading of the reply (extract_json, then "label")
     reply = openai.ChatCompletion.create(
         model=judge["model"], api_base=judge["base_url"], api_key=judge["key"],
         messages=[{"role": "user", "content": JUDGE_PROMPT.format(question=q["question"], gold_answer=q["answer"], generated_answer=answer)}],
@@ -383,7 +457,7 @@ def score(unit, dir, transcript, answer, setup=None, judge=None, **_):
                for qid, q in zip(questions(unit), qa)]
         also = judged([(q, row["answer"] or "", row) for q, row in zip(qa, per) if isinstance(row["f1"], (int, float))], judge) if judge else None
         return {"reward": sum(got) / len(got) if got else 0.0, **({"parts": parts} if got else {}), **({"complement": also} if also else {}),
-                "detail": dict({"questions": len(qa), "scored": len(got), "model": model, "per_question": per}, **rag)}
+                "detail": dict({"conversation": unit, "questions": len(qa), "scored": len(got), "model": model, "per_question": per}, **rag)}
     asked = questions(unit)
     given = json.loads(answer) if answer else {}                 # nop: nothing, so every answer empty
     got = {i: given.get(i, "") for i in asked if not isinstance(given.get(i), dict)}
@@ -400,7 +474,7 @@ def score(unit, dir, transcript, answer, setup=None, judge=None, **_):
     also = judged([(q, got[i], row) for (i, q), row in zip(asked.items(), per) if i in f1], judge) if judge else None
     return {"reward": sum(f1.values()) / len(f1) if f1 else 0.0, **({"parts": {"n": len(f1), "by": "category", "parts": parts}} if f1 else {}),
             **({"complement": also} if also else {}),
-            "detail": {"questions": len(asked), "scored": len(f1), "per_question": per}}
+            "detail": {"conversation": unit, "questions": len(asked), "scored": len(f1), "per_question": per}}
 
 
 def oracle(unit, dir):
@@ -411,6 +485,8 @@ HANDLERS = {"describe": describe, "units": units, "setup": setup, "produce": pro
 for line in sys.stdin:
     try:
         req = json.loads(line)
+        if "unit" in req:                              # a blind alias is its conversation from here on
+            req["unit"] = conversation(req["unit"])
         out = HANDLERS[req.pop("op")](**req)
     except Exception as e:
         out = {"error": f"{type(e).__name__}: {e}"}

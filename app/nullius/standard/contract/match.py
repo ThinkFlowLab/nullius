@@ -2,8 +2,9 @@
 
 A benchmark of the agent family takes an agent, one of the Module family a
 Module, and the pair fits when the other side offers every port the
-benchmark needs: the ports Nullius can give it, from how it talks to it
-(``definitions.offers_of``). What its kits scored is shown beside it and
+benchmark needs (a Module benchmark that also takes an agent names its
+ports in ``agent_needs``): the ports Nullius can give it, from how it talks
+to it (``definitions.offers_of``). What its kits scored is shown beside it and
 never refuses a run. An agent with ``only_for`` - a benchmark's own reference
 agent - fits those benchmarks alone; a benchmark's own agent
 (``definitions.own_agents``) is bound the same way to its benchmark, and
@@ -29,7 +30,8 @@ def fit(bench: dict, other: dict) -> List[str]:
     if kind == "control":
         declared = (bench.get("controls") or {}).get(other.get("key"))
         return [] if declared else [f"{bench['label']} declares no {other.get('key')} control"]
-    if kind != side:
+    agent_needs = bench.get("agent_needs") if side == "module" and kind == "agent" else None
+    if kind != side and not agent_needs:
         return [f"{bench['label']} takes {'an agent' if side == 'agent' else 'a Module'}, and {other['label']} is {'an agent' if kind == 'agent' else 'a Module'}"]
     version = str((other.get("upstream") or {}).get("version") or "")
     name = f"{other['label']} {version}" if "@" in str(other.get("_ref") or "") else other["label"]
@@ -41,11 +43,12 @@ def fit(bench: dict, other: dict) -> List[str]:
         return [f"{name} is the reference agent of {', '.join(only)}, and runs no other benchmark"]
     if "driver" in (other.get("start") or {}):     # its benchmark's driver runs it: no port to give it
         return []
-    if not bench.get("needs"):
+    needs = agent_needs or bench.get("needs")
+    if not needs:
         return [f"{bench['label']} runs only as its Original setup"]
     offers = set(other.get("offers") or [])
     return [f"needs {p} ({ports.PORTS.get(p, {}).get('summary', '')}), which {name} does not offer"
-            for p in bench.get("needs") or [] if p not in offers]
+            for p in needs if p not in offers]
 
 
 def ways(bench: dict, other: dict) -> List[str]:
@@ -78,7 +81,7 @@ def table(benches: List[dict], agents: List[dict], modules: List[dict]) -> Dict[
     out = {}
     agents = agents + definitions.benchmark_agents(benches)
     for b in benches:
-        others = agents if b.get("family") == "agent" else modules
+        others = agents if b.get("family") == "agent" else modules + (agents if b.get("agent_needs") else [])
         k = ref_of(b) if "_version" in b else b["key"]
         out[k] = {(o.get("_ref") or o["key"]): fit(b, definitions.by_way(o, way(b, o))) for o in others}
         out[k].update({c: [] for c in CONTROLS if c in (b.get("controls") or {})})

@@ -50,6 +50,7 @@ PROTOCOL_VERSION = 1
 # a unit's agent setup (``run``).
 INITIALIZE_SECONDS = 120
 SESSION_SECONDS = 180
+RESTORE_SECONDS = 600                 # a session/new that restores memory: the agent may restart to do it
 
 
 class AgentFailed(Exception):
@@ -293,16 +294,38 @@ class Client:
             return None
         raise KeyError(f"{method} is not served")
 
-    def new_session(self, cwd: str, mcp: Optional[List[dict]] = None) -> str:
+    def keeps_memory(self) -> bool:
+        """Whether the agent said, in ``initialize``, that it can open a session that keeps what an earlier one
+        was told (``agentCapabilities._meta.nullius.keepMemory``): the restart ``agent.history/v1`` needs."""
+        meta = (self.info.get("agentCapabilities") or {}).get("_meta") or {}
+        return (meta.get("nullius") or {}).get("keepMemory") is True
+
+    def restores_memory(self) -> bool:
+        """Whether the agent said, in ``initialize``, that a session that keeps an earlier one's memory can begin
+        from that memory as it stood when the first such session was opened, whatever the sessions opened since were
+        told (``agentCapabilities._meta.nullius.restoreMemory``): each question of a history asked on its own."""
+        meta = (self.info.get("agentCapabilities") or {}).get("_meta") or {}
+        return (meta.get("nullius") or {}).get("restoreMemory") is True
+
+    def new_session(self, cwd: str, mcp: Optional[List[dict]] = None, keep_memory_after: Optional[str] = None,
+                    restore: bool = False) -> str:
+        """A new session. ``keep_memory_after`` is a session whose memory the new one keeps (a new conversation,
+        the same agent that remembers): sent as ``_meta.nullius.keepMemory`` with that session's id in ``after``.
+        ``restore`` (with ``keep_memory_after``) adds ``restore: true``: the memory as it stood when the first
+        session that kept ``after``'s was opened, nothing the sessions since were told."""
         servers = [{"name": s["name"], "command": s["command"], "args": s.get("args") or [],
                     "env": [{"name": k, "value": v} for k, v in (s.get("env") or {}).items()]} for s in mcp or []]
         params = {"cwd": os.path.abspath(cwd), "mcpServers": servers}
+        if keep_memory_after is not None:
+            params["_meta"] = {"nullius": {"keepMemory": True, "after": keep_memory_after,
+                                           **({"restore": True} if restore else {})}}
+        seconds = RESTORE_SECONDS if restore and keep_memory_after is not None else SESSION_SECONDS
         try:
-            res = self.request("session/new", params, timeout=SESSION_SECONDS)
+            res = self.request("session/new", params, timeout=seconds)
         except AgentFailed as e:
             if "auth" not in str(e).lower() or not self.authenticate():
                 raise
-            res = self.request("session/new", params, timeout=SESSION_SECONDS)
+            res = self.request("session/new", params, timeout=seconds)
         sid = res.get("sessionId")
         if not sid or isinstance(sid, (list, dict)):                                     # a list or an object does not hash
             raise AgentFailed(f"session/new: no session id in its reply: {json.dumps(res)[:200]}")
@@ -320,14 +343,15 @@ class Client:
                 return True
         return False
 
-    def prompt(self, sid: str, text: str, timeout: float = 600, cut=None) -> Turn:
-        """One turn. ``cut``, an event: once it is set the turn is ended as one past its ``timeout`` is."""
+    def prompt(self, sid: str, text: str, timeout: float = 600, cut=None, meta: Optional[dict] = None) -> Turn:
+        """One turn. ``cut``, an event: once it is set the turn is ended as one past its ``timeout`` is. ``meta``
+        goes to the agent as the prompt's ``_meta.nullius``: the same message as structured fields."""
         start = len(self.events)
         t0 = time.time()
         self.events.append({"t": t0, "update": {"sessionUpdate": "user_message_chunk", "content": {"type": "text", "text": text}}})
         try:
-            res = self.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": text}]}, timeout=timeout,
-                               cut=cut)
+            res = self.request("session/prompt", {"sessionId": sid, "prompt": [{"type": "text", "text": text}],
+                                                  **({"_meta": {"nullius": meta}} if meta else {})}, timeout=timeout, cut=cut)
         except TimeoutError:
             try:
                 self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": sid}}, 3)
