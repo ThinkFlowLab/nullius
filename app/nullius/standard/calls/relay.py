@@ -83,7 +83,7 @@ import json
 import os
 import queue
 import re
-import select
+import selectors
 import socket
 import threading
 import time
@@ -1901,10 +1901,10 @@ def _keyless(rest: str) -> str:
 
 def _readable(sock) -> bool:
     """Whether a socket has something to read, or its other end closed, now. By poll: select.select refuses
-    a descriptor past 1023, which a busy local run's process holds."""
-    ready = select.poll()
-    ready.register(sock, select.POLLIN)
-    return bool(ready.poll(0))
+    a descriptor past 1023, which a busy local run's process holds. Windows has no poll, and no such limit in select."""
+    with getattr(selectors, "PollSelector", selectors.SelectSelector)() as ready:
+        ready.register(sock, selectors.EVENT_READ)
+        return bool(ready.select(0))
 
 
 def _gone(h: Optional[BaseHTTPRequestHandler]) -> bool:
