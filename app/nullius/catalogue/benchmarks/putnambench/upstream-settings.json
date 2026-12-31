@@ -1,0 +1,72 @@
+[
+ {
+  "entry": "lean4/src",
+  "setting": "Lean 4 formalisations",
+  "values": "672 statements, one file each",
+  "default": "",
+  "nullius": "dataset:putnambench"
+ },
+ {
+  "entry": "coq/src, isabelle",
+  "setting": "Coq and Isabelle formalisations",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - Stevin proves in Lean 4, and its kernel certifies Lean alone"
+ },
+ {
+  "entry": "informal/putnam.json",
+  "setting": "informal statements and solutions",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - the Lean file's own doc comment is the informal statement shown; the informal solutions are never given to the agent"
+ },
+ {
+  "entry": "lean4/src/*.lean",
+  "setting": "answer of a problem that asks for one (`abbrev ..._solution := sorry`, the answer in the comment under it)",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:filled in from that comment, as Stevin's scripts/bench.py does - the task is the proof with the answer given, not finding the answer; said in the limitations"
+ },
+ {
+  "entry": "lean4/scripts/rewrite_solutions.py",
+  "setting": "writing the answers into the files",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:not run - the driver fills the answer in itself, the same text"
+ },
+ {
+  "entry": "lean4/scripts/extract_to_json.py, generate_files_by_year.py",
+  "setting": "other layouts of the statements",
+  "values": "",
+  "default": "",
+  "nullius": "not offered - the statements are read from lean4/src as published"
+ },
+ {
+  "entry": "lean4/lean-toolchain, lean4/lakefile.lean",
+  "setting": "Lean and Mathlib versions",
+  "values": "leanprover/lean4:v4.33.1 and the Mathlib its manifest pins",
+  "default": "",
+  "nullius": "fixed:the certifying Stevin kernel's Lean and Mathlib - a statement is checked where the proof is certified, not on the upstream's pin; said in the limitations"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "statement form",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:as Stevin's scripts/bench.py states it (its wrap) - `namespace Page` after the imports and the theorem's `sorry` written `by sorry`, the form its kernel certifies"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "order of the statements",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:the names sorted, then shuffled with random.Random(0) - the order of Stevin's scripts/bench.py, so the first N statements are the same there and here"
+ },
+ {
+  "entry": "driver (ours)",
+  "setting": "prompt",
+  "values": "",
+  "default": "",
+  "nullius": "fixed:Nullius's wording - the upstream gives statements and no prompt, so the agent is told to return the whole file with its proof in one lean block, which the scorer reads; said in the good-to-know notes"
+ }
+]
